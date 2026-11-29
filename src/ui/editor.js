@@ -39,7 +39,20 @@ export async function openEditor(app, project, { readOnly = false }) {
     onStats: (s, sc) => { stats = s; scale = sc; drawLegend(); drawStats(); },
     onHover: (hov) => drawTip(hov),
     onFrame: (rect) => placeLensBar(rect),
+    onSpeed: (v) => { drawHint(`이동 속도 ${fmt(v, 1)} m/s`); clearTimeout(speedTimer); speedTimer = setTimeout(() => drawHint(), 1200); },
   });
+  let speedTimer = null;
+  const navPref = () => { try { return localStorage.getItem('onesim.nav'); } catch { return null; } };
+  ui.nav = navPref() || (readOnly ? 'orbit' : 'unreal');
+  engine.setNavMode(ui.nav);
+  const elNav = h('button.navchip', { title: '시점 조작 방식 전환', onclick: () => {
+    ui.nav = ui.nav === 'unreal' ? 'orbit' : 'unreal';
+    try { localStorage.setItem('onesim.nav', ui.nav); } catch { /* noop */ }
+    engine.setNavMode(ui.nav); drawNav(); drawHint();
+  } });
+  elStage.append(elNav);
+  function drawNav() { fill(elNav, '시점 ', h('b', ui.nav === 'unreal' ? '언리얼' : '오빗')); }
+  drawNav();
   await engine.setProject(project);
   engine.frameAll();
 
@@ -288,6 +301,7 @@ export async function openEditor(app, project, { readOnly = false }) {
           h('dt', '해상도'), h('dd', model.resLabel),
           h('dt', '방식'), h('dd', model.tech),
           h('dt', '무게'), h('dd', model.weightKg ? `약 ${model.weightKg} kg${model.weightNote ? ` (${model.weightNote})` : ''}` : '데이터시트 확인'),
+          h('dt', '본체 크기'), h('dd', model.dims ? `${model.dims.map((x) => Math.round(x * 1000)).join(' × ')} mm (W×H×D)${model.dimsNote ? ` — ${model.dimsNote}` : ''}` : '추정 크기 (데이터시트 확인)'),
           h('dt', '렌즈 시프트'), h('dd', model.shiftV[0] === model.shiftV[1] ? `없음 (오프셋 고정 V +${model.shiftV[0]}%)` : `V ${rng(model.shiftV)}% · H ${rng(model.shiftH)}%`)),
         h('p.src', '출처: ', src.map((x, i) => [i ? ' · ' : '', h('a', { href: x.url, target: '_blank', rel: 'noopener' }, x.label)]))),
       h('div.sec', h('div.sec-head', h('span', '렌즈')),
@@ -301,6 +315,7 @@ export async function openEditor(app, project, { readOnly = false }) {
       h('div.sec', h('div.sec-head', h('span', '위치 · 방향')),
         vec3('위치 (m)', p.pos, ['X', 'Y', 'Z'], 0.1, (a) => setProj(p.id, { pos: a })),
         vec3('회전 (°)', p.rot, ['틸트', '팬', '롤'], 1, (a) => setProj(p.id, { rot: a })),
+        (() => { const ex = engine.bodyExtent(p.id); return ex && h('p.muted.small', `본체 하단 ${fmt(ex.bottom)} m · 상단 ${fmt(ex.top)} m (바닥 기준, 위치 값은 렌즈 중심)`); })(),
         h('div.btnrow',
           !readOnly && h('button.btn.sm', { onclick: () => { engine.startAimPick(); drawHint('조준할 표면 지점을 클릭하세요'); } }, icon(I.target, 14), '표면 클릭해 조준'),
           h('button.btn.sm', { onclick: () => setLens(p.id, true) }, icon(I.lens, 14), '렌즈 뷰'))),
@@ -445,7 +460,10 @@ export async function openEditor(app, project, { readOnly = false }) {
     Object.assign(elLensBar.style, { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.w}px`, height: `${rect.h}px` });
   }
   function drawHint(text) {
-    elHint.textContent = text || (ui.lensExpanded ? 'Esc: 렌즈 뷰 닫기' : readOnly ? '드래그: 회전 · 휠: 줌 · 우클릭 드래그: 이동' : '드래그: 회전 · 휠: 줌 · 우클릭 드래그: 이동 · W/E: 이동/회전 · F: 선택 항목 보기');
+    const edit = readOnly ? '' : ' · W/E: 이동/회전 기즈모';
+    elHint.textContent = text || (ui.lensExpanded ? 'Esc: 렌즈 뷰 닫기'
+      : ui.nav === 'unreal' ? `우클릭 드래그: 둘러보기 (+WASD/QE 이동, 휠 속도) · Alt+드래그: 오빗 · 휠클릭: 팬 · F: 포커스${edit}`
+      : `드래그: 회전 · 휠: 줌 · 우클릭 드래그: 이동 · F: 포커스${edit}`);
   }
 
   // ── 공유 ────────────────────────────────────────────
@@ -474,6 +492,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   function onKey(e) {
     if (e.target.closest('input, textarea, select')) return;
     if (document.querySelector('.report, .modal')) { if (e.key === 'Escape') document.querySelector('.modal')?.remove(); return; }
+    if (engine.fly.flying) return;   // 비행 중 WASD/QE는 이동 키
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); undo(); }
     else if ((e.ctrlKey || e.metaKey) && k === 'd') { e.preventDefault(); duplicateSel(); }

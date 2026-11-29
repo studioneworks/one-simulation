@@ -7,6 +7,7 @@ import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-
 import { MAX_PROJECTORS, MODES, createSharedUniforms, createSurfaceMaterial, createPatternTexture } from './surfaceMaterial.js';
 import { buildSampleBuilding } from './sample.js';
 import { buildSpider, buildHang, bodyDims } from './mount.js';
+import { FlyNav } from './nav.js';
 import { getModel, getLens } from '../data/projectors.js';
 import { idbGet } from '../store.js';
 
@@ -75,6 +76,14 @@ export class Engine {
     this.orbit.enableDamping = true;
     this.orbit.dampingFactor = 0.12;
     this.orbit.maxPolarAngle = Math.PI * 0.495;
+    this.navMode = 'orbit';
+    this.fly = new FlyNav(this.camera, renderer.domElement, {
+      getTarget: () => this.orbit.target,
+      setTarget: (v) => this.orbit.target.copy(v),
+      canStart: (e) => !this.dragging && !this.aimPick && !(e.button === 0 && !e.altKey && this.gizmo?.axis),
+      onSpeed: (v) => this.cb.onSpeed?.(v),
+    });
+    this._clock = performance.now();
 
     this.shared = createSharedUniforms();
     this.shared.uPattern.value = createPatternTexture();
@@ -89,7 +98,7 @@ export class Engine {
       this.gizmoHelper = this.gizmo.getHelper();
       this.scene.add(this.gizmoHelper);
       this.gizmo.addEventListener('dragging-changed', (e) => {
-        this.orbit.enabled = !e.value;
+        this._syncNav(e.value);
         this.dragging = e.value;
         if (!e.value) this.cb.onCommit?.();
       });
@@ -240,6 +249,7 @@ export class Engine {
       rig.edges = new THREE.LineSegments(new THREE.EdgesGeometry(box.geometry), new THREE.LineBasicMaterial({ color: 0xffffff }));
       rig.edges.position.copy(box.position);
       body.add(box, lensMesh, rig.edges);
+      rig.bodyBox = box;
       rig.hang = null; rig.pivot = null;
       if (ceiling) {
         const spider = buildSpider(bw, bd);
@@ -473,7 +483,7 @@ export class Engine {
     };
     el.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
     el.addEventListener('pointerup', (e) => {
-      if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4 || this.dragging) { down = null; return; }
+      if (!down || e.button !== 0 || e.altKey || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4 || this.dragging) { down = null; return; }
       down = null;
       if (this.lens.expanded) return;
       const rc = new THREE.Raycaster();
@@ -549,7 +559,16 @@ export class Engine {
   }
 
   // ── 렌더 ──────────────────────────────────────────────
-  setLensView(id, expanded = false) { this.lens = { id, expanded: !!id && expanded }; this.orbit.enabled = !this.lens.expanded; }
+  setLensView(id, expanded = false) { this.lens = { id, expanded: !!id && expanded }; this._syncNav(); }
+
+  /** 'orbit'(기본 오빗) | 'unreal'(언리얼식 비행) */
+  setNavMode(mode) { this.navMode = mode === 'unreal' ? 'unreal' : 'orbit'; this._syncNav(); this._lookAtTarget(); }
+  _syncNav(busy = false) {
+    const free = !busy && !this.lens.expanded;
+    this.orbit.enabled = free && this.navMode === 'orbit';
+    this.fly.enabled = free && this.navMode === 'unreal';
+  }
+  _lookAtTarget() { if (this.navMode === 'unreal') this.camera.lookAt(this.orbit.target); }
 
   resize() {
     const w = this.container.clientWidth || 1, h = this.container.clientHeight || 1;
@@ -600,7 +619,9 @@ export class Engine {
   _tick = () => {
     this._raf = requestAnimationFrame(this._tick);
     if (!this.project) return;
-    this.orbit.update();
+    const now = performance.now(), dt = (now - this._clock) / 1000;
+    this._clock = now;
+    if (this.navMode === 'orbit') this.orbit.update(); else this.fly.update(dt);
     if (this.dirty) { this._updateDepth(); this.dirty = false; }
     const sel = this.selection?.kind === 'projector' ? (this.activeIds || []).indexOf(this.selection.id) : -1;
     this.shared.uSelected.value = sel;
@@ -672,6 +693,15 @@ export class Engine {
     return c.toDataURL('image/jpeg', 0.85);
   }
 
+  /** 본체(렌즈·행잉 리그 제외)의 월드 기준 최저·최고 높이 — 설치 간격 확인용 */
+  bodyExtent(id) {
+    const rig = this.rigs.get(id);
+    if (!rig?.bodyBox) return null;
+    rig.group.updateMatrixWorld(true);
+    const b = new THREE.Box3().setFromObject(rig.bodyBox);
+    return { bottom: b.min.y, top: b.max.y };
+  }
+
   /** 선택한 프로젝터(행잉 리그 포함)나 오브젝트를 가까이서 보기 */
   frameSelection() {
     const sel = this.selection;
@@ -688,6 +718,7 @@ export class Engine {
     if (sel.kind === 'projector') { dir.set(0.75, 0.25, 0.6).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.rigs.get(sel.id).group.rotation.y).normalize(); }
     this.orbit.target.copy(c);
     this.camera.position.copy(c).addScaledVector(dir, size * 1.25 + 0.35);
+    this._lookAtTarget();
   }
 
   frameAll() {
@@ -702,6 +733,7 @@ export class Engine {
     this.orbit.target.copy(c);
     this.camera.position.copy(c).add(new THREE.Vector3(0.55, 0.42, 0.95).normalize().multiplyScalar(size * 0.95 + 4));
     this.camera.far = Math.max(2000, size * 6); this.camera.updateProjectionMatrix();
+    this._lookAtTarget();
   }
 
   dispose() {
@@ -710,6 +742,7 @@ export class Engine {
     this._ro.disconnect();
     this.gizmo?.dispose();
     this.orbit.dispose();
+    this.fly.dispose();
     for (const g of this.objs.values()) this._disposeObj(g);
     for (const t of this.depthTargets) t.dispose();
     this.renderer.dispose();

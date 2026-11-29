@@ -48,6 +48,7 @@ export function openReport({ project, engine, stats, scale }) {
             ['방식', o.model.tech],
             ['광출력', `${fmtInt(o.model.lumens)} lm` + (p.brightness < 100 ? ` (설정 ${p.brightness}% → ${fmtInt(o.flux)} lm)` : '')],
             ['무게', o.model.weightKg ? `약 ${o.model.weightKg} kg` : '데이터시트 확인'],
+            o.model.dims && ['본체 크기 (W×H×D)', `${o.model.dims.map((x) => Math.round(x * 1000)).join(' × ')} mm`],
           ]), h('h3', '렌즈'), kv([
             ['렌즈', `${o.lens.name} (${o.lens.type})`],
             ['투사비', `${fmt(p.tr)}:1 (범위 ${o.lens.tr[0]}–${o.lens.tr[1]})`],
