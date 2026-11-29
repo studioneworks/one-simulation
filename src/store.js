@@ -1,5 +1,5 @@
 // 프로젝트 저장소: 메타/본문은 localStorage, 가져온 3D 모델 파일은 IndexedDB
-import { MODELS, getModel, getLens } from './data/projectors.js';
+import { MODELS, getModel, getLens, shiftRange } from './data/projectors.js';
 
 const INDEX_KEY = 'beamplot.index';
 const P_KEY = (id) => `beamplot.p.${id}`;
@@ -39,13 +39,17 @@ export function newProjector(project, patch = {}) {
   const n = project.projectors.length;
   const model = getModel(patch.modelId || MODELS[0].id);
   const lens = getLens(model, patch.lensId);
+  const sr = shiftRange(model, lens);
+  const fit = (v, [lo, hi]) => Math.min(hi, Math.max(lo, v));
+  if (patch.shiftV != null) patch.shiftV = fit(patch.shiftV, sr.v);
+  if (patch.shiftH != null) patch.shiftH = fit(patch.shiftH, sr.h);
   return {
     id: uid(),
     name: `프로젝터 ${n + 1}`,
     modelId: model.id,
     lensId: lens.id,
-    tr: +(lens.tr[0] + (lens.tr[1] - lens.tr[0]) * 0.35).toFixed(3),
-    shiftV: 0, shiftH: 0,
+    tr: lens.digitalZoom ? lens.tr[0] : +(lens.tr[0] + (lens.tr[1] - lens.tr[0]) * 0.35).toFixed(3),
+    shiftV: fit(0, sr.v), shiftH: fit(0, sr.h),
     pos: [0, 1.5, 22], rot: [0, 0, 0], // rot: [틸트(x), 팬(y), 롤(z)] 도 단위
     brightness: 100,
     color: PROJECTOR_COLORS[n % PROJECTOR_COLORS.length],

@@ -286,7 +286,7 @@ export async function openEditor(app, project, { readOnly = false }) {
           h('dt', '해상도'), h('dd', model.resLabel),
           h('dt', '방식'), h('dd', model.tech),
           h('dt', '무게'), h('dd', model.weightKg ? `약 ${model.weightKg} kg${model.weightNote ? ` (${model.weightNote})` : ''}` : '데이터시트 확인'),
-          h('dt', '렌즈 시프트'), h('dd', `V ${rng(model.shiftV)}% · H ${rng(model.shiftH)}%`)),
+          h('dt', '렌즈 시프트'), h('dd', model.shiftV[0] === model.shiftV[1] ? `없음 (오프셋 고정 V +${model.shiftV[0]}%)` : `V ${rng(model.shiftV)}% · H ${rng(model.shiftH)}%`)),
         h('p.src', '출처: ', src.map((x, i) => [i ? ' · ' : '', h('a', { href: x.url, target: '_blank', rel: 'noopener' }, x.label)]))),
       h('div.sec', h('div.sec-head', h('span', '렌즈')),
         field('렌즈', h('select', { disabled: readOnly, onchange: (e) => { const l = getLens(model, e.target.value); setProj(p.id, { lensId: l.id, tr: (l.tr[0] + l.tr[1]) / 2 }, true); } },

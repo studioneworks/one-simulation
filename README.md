@@ -7,7 +7,7 @@ Three.js(WebGL2) 기반 정적 사이트이며 서버가 필요 없습니다.
 
 - **프로젝트 목록** — 새 프로젝트, 샘플 씬, 저장된 프로젝트(브라우저 저장), 복제·삭제, 프로젝트 파일 가져오기
 - **3D 씬** — GLB / GLTF(단일 파일) / OBJ 모델 가져오기, 스크린·박스 기본 도형, 이동·회전 기즈모
-- **프로젝터 배치** — Epson · Panasonic 20개 모델과 렌즈 DB, 투사비(줌)·렌즈 시프트·밝기, 표면 클릭 조준, 최대 8대
+- **프로젝터 배치** — Epson · Panasonic 21개 모델과 렌즈 DB(교환 렌즈식, 초단초점 렌즈, 렌즈 일체형 단초점 포함), 투사비(줌)·렌즈 시프트·밝기, 표면 클릭 조준, 최대 8대
 - **표시 모드** — 배치(투사 영역), 테스트 패턴, 조도 히트맵 Absolute / Norm / Deviation
 - **측광** — 프로젝터별 13점 조도, 평균·최소·최대·균일도, 마우스 호버 시 지점별 조도와 프로젝터별 기여
 - **렌즈 뷰** — 프로젝터 시점(렌즈 시프트 반영)의 PIP / 확대 보기
@@ -47,7 +47,7 @@ npm run build:single   # dist-single/index.html 단일 파일
 
 모든 수치는 제조사 공개 문서에서 옮겼습니다(2026-11 확인). 전체 URL은 `src/data/projectors.js`의 `SOURCES`에 있습니다.
 
-- Epson EB-PQ2220B / PQ2216B / PQ2213B Specifications (Rev.02), EB-PU2220 Series Specifications
+- Epson EB-PQ2220B / PQ2216B / PQ2213B Specifications (Rev.02), EB-PU2220 Series Specifications, EB-L200SW Specification (Rev.1.0)
 - Panasonic PT-RQ35K2, PT-RQ25K, PT-REQ12, PT-REZ12, PT-MZ20K 시리즈 사양·옵션 렌즈 페이지, Projector Lineup Catalog (2025-02)
 
 알려진 단순화: Epson 렌즈 시프트는 문서의 “수직 최대 / 그때의 수평” 표기 중 수직 최대값과 본체 수평 범위를 독립 범위로 사용합니다.

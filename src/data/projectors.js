@@ -18,6 +18,11 @@ export const SOURCES = {
     label: 'Epson EB-PU2220 Series Specifications',
     url: 'https://files.support.epson.com/pdf/specs/specifications_ebpu2220series_en_r103.pdf',
   },
+  epsonL200: {
+    label: 'Epson EB-L200SW Specification (Rev.1.0)',
+    url: 'https://download3.ebz.epson.net/dsc/f/03/00/13/38/19/7ea3cf85f6183b5b528a8f8a36807b3a02d34f6f/Specification_EB-L200SW_EN_Rev.1.0.pdf',
+    url2: 'https://www.epson.eu/en_EU/products/projector/short-throw/epson-eb-l200sw/p/30533',
+  },
   panaRQ35: {
     label: 'Panasonic PT-RQ35K2 Series — Specifications / Optional lenses',
     url: 'https://docs.connect.panasonic.com/projector/products/rq35k/spec/',
@@ -76,6 +81,11 @@ const s = (v, h) => ({ shiftV: Array.isArray(v) ? v : [-v, v], shiftH: Array.isA
 export const LENS_SETS = {
   'epson-pq': epsonLenses(true),
   'epson-pu': epsonLenses(false),
+  // 렌즈 일체형 단초점. 광학 줌 없이 디지털 줌(1.0–1.35)만 있어 줌을 조이면 화면만 작아지고 조도는 그대로다.
+  // 오프셋 10:1(Epson EU 제품 페이지) → 화면 중심이 렌즈 축보다 높이의 약 41% 위.
+  'epson-l200sw': [
+    L('내장 단초점 렌즈', '단초점 고정 렌즈 (F1.6, 6.4mm) · 디지털 줌', [0.48, 0.65], { shiftV: [41, 41], shiftH: [0, 0], digitalZoom: true, note: '렌즈 시프트 없음 · 오프셋 10:1 고정 · 투사비는 디지털 줌 범위' }),
+  ],
   'pana-rq35': [
     L('ET-D75LE95', '초단초점 (미러, 고정)', 0.364, s([68, 78], 12)),
     L('ET-D3LEU100', '초단초점 (고정)', 0.370, { shiftH: [0, 25] }),
@@ -134,6 +144,7 @@ export const MODELS = [
   M({ id: 'epson-eb-pu2220b', brand: 'Epson', model: 'EB-PU2220B', lumens: 20000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 24.4, shiftV: [-60, 60], shiftH: [-18, 18], lensSet: 'epson-pu', defaultLens: 'ELPLM15', sources: ['epsonPU'] }),
   M({ id: 'epson-eb-pu2216b', brand: 'Epson', model: 'EB-PU2216B', lumens: 16000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 24.2, shiftV: [-60, 60], shiftH: [-18, 18], lensSet: 'epson-pu', defaultLens: 'ELPLM15', sources: ['epsonPU'] }),
   M({ id: 'epson-eb-pu2213b', brand: 'Epson', model: 'EB-PU2213B', lumens: 13000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 23.7, shiftV: [-60, 60], shiftH: [-18, 18], lensSet: 'epson-pu', defaultLens: 'ELPLM15', sources: ['epsonPU'] }),
+  M({ id: 'epson-eb-l200sw', brand: 'Epson', model: 'EB-L200SW', lumens: 3800, res: [1280, 800], resLabel: 'WXGA (1280×800)', tech: '3LCD 레이저 · 단초점 일체형', weightKg: 4.5, shiftV: [41, 41], shiftH: [0, 0], lensSet: 'epson-l200sw', defaultLens: '내장 단초점 렌즈', sources: ['epsonL200'] }),
   // ── Panasonic ─────────────────────────────────────────
   M({ id: 'pana-pt-rq35k', brand: 'Panasonic', model: 'PT-RQ35K2', lumens: 30500, res: [3840, 2400], resLabel: '4K (3840×2400, Quad Pixel Drive)', tech: '3-Chip DLP 레이저', weightKg: 69.8, shiftV: [-55, 55], shiftH: [-20, 20], lensSet: 'pana-rq35', defaultLens: 'ET-D3LES20', sources: ['panaRQ35', 'panaCatalog'] }),
   M({ id: 'pana-pt-rz34k', brand: 'Panasonic', model: 'PT-RZ34K2', lumens: 30500, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3-Chip DLP 레이저', weightKg: 68.6, shiftV: [-55, 55], shiftH: [-20, 20], lensSet: 'pana-rq35', defaultLens: 'ET-D3LES20', sources: ['panaRQ35', 'panaCatalog'] }),

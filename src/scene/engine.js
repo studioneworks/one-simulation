@@ -30,7 +30,7 @@ export function optics(p) {
   const lens = getLens(model, p.lensId);
   const aspect = model.res[0] / model.res[1];
   const W = 1 / p.tr, H = W / aspect;               // 1m 거리에서의 화면 폭/높이
-  return { model, lens, aspect, W, H, cx: (p.shiftH / 100) * W, cy: (p.shiftV / 100) * H, flux: model.lumens * (p.brightness / 100) };
+  return { model, lens, aspect, W, H, cx: (p.shiftH / 100) * W, cy: (p.shiftV / 100) * H, flux: model.lumens * (p.brightness / 100) * (lens.digitalZoom ? (lens.tr[0] / p.tr) ** 2 : 1) };
 }
 
 export class Engine {
