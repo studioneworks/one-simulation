@@ -1,4 +1,5 @@
 import { h, icon, I, fmt, fmtInt, EMBED } from './dom.js';
+import { DESKTOP, desk } from '../desktop.js';
 import { optics, fmtLux } from '../scene/engine.js';
 import { SOURCES } from '../data/projectors.js';
 import { LOGO } from './home.js';
@@ -16,7 +17,7 @@ export function openReport({ project, engine, stats, scale }) {
     h('div.report-bar',
       h('b', '테크 라이더 리포트'),
       h('span', EMBED ? '이 미리보기 환경에서는 인쇄가 막혀 있습니다. 직접 호스팅한 버전에서 PDF로 저장할 수 있습니다.' : '인쇄 대화상자에서 “PDF로 저장”을 선택하면 PDF로 내보낼 수 있습니다.'),
-      !EMBED && h('button.btn.primary', { onclick: () => window.print() }, icon(I.doc), '인쇄 / PDF 저장'),
+      !EMBED && h('button.btn.primary', { onclick: () => (DESKTOP ? desk.print().catch(() => window.print()) : window.print()) }, icon(I.doc), '인쇄 / PDF 저장'),
       h('button.btn', { onclick: () => el.remove() }, '닫기')),
     h('div.paper',
       h('header.rp-head', h('span.brand', h('span.logo', { html: LOGO }), h('b', 'One Simulation')), h('span', date)),

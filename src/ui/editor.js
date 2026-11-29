@@ -4,6 +4,7 @@ import { MAX_PROJECTORS } from '../scene/surfaceMaterial.js';
 import { BRANDS, MODELS, SOURCES, getModel, getLens, lensesFor, shiftRange, clamp } from '../data/projectors.js';
 import { saveProject, newProjector, uid, idbPut, idbDel, encodeShare, exportBundle, requestPersistence, EXTRA_EXT, MAX_EXTRAS } from '../store.js';
 import { go } from '../main.js';
+import { DESKTOP, desk } from '../desktop.js';
 import { LOGO } from './home.js';
 import { openReport } from './report.js';
 
@@ -77,6 +78,7 @@ export async function openEditor(app, project, { readOnly = false }) {
       const json = JSON.stringify(project);
       if (json !== history[history.length - 1]) { history.push(json); if (history.length > 60) history.shift(); }
       const ok = saveProject(project, engine.snapshot(360));
+      if (DESKTOP) return;   // 상태 표시는 디스크 기록 결과(desk 이벤트)로 갱신
       drawTopStatus(ok ? '브라우저에 저장됨' : '⚠ 브라우저 저장 실패 — 파일로 저장하세요');
       if (!ok && !warnedSave) { warnedSave = true; toast('브라우저 저장 공간에 기록하지 못했습니다. “파일 저장”으로 보관해 주세요.'); }
     }, 500);
@@ -86,6 +88,20 @@ export async function openEditor(app, project, { readOnly = false }) {
   let warnedSave = false;
   /** 프로젝트(+가져온 3D 모델)를 .onesim 파일 하나로 저장. 지원 브라우저에서는 같은 파일에 덮어쓴다 */
   async function saveFile(saveAs = false) {
+    if (DESKTOP) {
+      if (saveAs) {   // 라이브러리 밖으로 사본 내보내기
+        try {
+          const { blob } = await exportBundle(project);
+          const path = await desk.exportFile(project.name, await blob.text());
+          if (path) toast(`내보냄: ${path}`);
+        } catch { toast('내보내지 못했습니다.'); }
+        return;
+      }
+      clearTimeout(saveTimer);
+      saveProject(project, engine.snapshot(360));
+      toast((await desk.flush(project.id)) ? '프로젝트 폴더에 저장했습니다.' : '저장하지 못했습니다.');
+      return;
+    }
     const { blob, missing } = await exportBundle(project);
     const name = `${project.name.replace(/[\\/:*?"<>|]/g, '_')}.onesim`;
     try {
@@ -254,7 +270,7 @@ export async function openEditor(app, project, { readOnly = false }) {
           h(`button${ui.gizmo === 'rotate' ? '.on' : ''}`, { title: '회전 (E)', onclick: () => setGizmo('rotate') }, icon(I.rotate))),
         !readOnly && h('button.iconbtn', { title: '실행 취소 (Ctrl+Z)', onclick: undo }, icon(I.undo)),
         h('button.iconbtn', { title: '전체 보기 (F)', onclick: () => engine.frameAll() }, icon(I.frame)),
-        !readOnly && !EMBED && h('button.btn', { title: '프로젝트와 3D 모델을 파일 하나로 저장 (Ctrl+S)', onclick: () => saveFile() }, icon(I.save), '파일 저장'),
+        !readOnly && !EMBED && h('button.btn', { title: DESKTOP ? '프로젝트 폴더에 지금 저장 (⌘S) · 다른 곳으로 내보내기는 ⇧⌘S' : '프로젝트와 3D 모델을 파일 하나로 저장 (Ctrl+S)', onclick: (e) => saveFile(DESKTOP && e.shiftKey) }, icon(I.save), DESKTOP ? '저장' : '파일 저장'),
         h('button.btn', { onclick: () => openReport({ project, engine, stats, scale }) }, icon(I.doc), '리포트'),
         !readOnly && h('button.btn.primary', { onclick: openShare }, icon(I.share), '공유'),
         readOnly && h('button.btn', { onclick: () => go('#/') }, '내 프로젝트')));
@@ -580,13 +596,14 @@ export async function openEditor(app, project, { readOnly = false }) {
     const dlg = h('div.modal', { onclick: (e) => e.target === dlg && dlg.remove() },
       h('div.dialog',
         h('div.dlg-head', h('b', '읽기 전용 뷰 공유'), h('button.iconbtn', { onclick: () => dlg.remove() }, icon(I.close))),
-        h('p', '받는 사람은 씬을 돌려 보고, 모드를 바꾸고, 렌즈 뷰와 조도를 확인할 수 있지만 편집은 할 수 없습니다. 씬 데이터가 ' + (EMBED ? '코드' : '링크') + ' 자체에 담기므로 서버 업로드가 없습니다.'),
-        h('textarea.text.mono', { readOnly: true, rows: 3, value: EMBED ? code : url, onfocus: (e) => e.target.select() }),
+        h('p', '받는 사람은 씬을 돌려 보고, 모드를 바꾸고, 렌즈 뷰와 조도를 확인할 수 있지만 편집은 할 수 없습니다. 씬 데이터가 ' + (EMBED || DESKTOP ? '코드' : '링크') + ' 자체에 담기므로 서버 업로드가 없습니다.'),
+        h('textarea.text.mono', { readOnly: true, rows: 3, value: EMBED || DESKTOP ? code : url, onfocus: (e) => e.target.select() }),
         h('div.btnrow',
-          !EMBED && h('button.btn.primary', { onclick: () => copy(url, '링크') }, '링크 복사'),
-          h(`button.btn${EMBED ? '.primary' : ''}`, { onclick: () => copy(code, '공유 코드') }, EMBED ? '공유 코드 복사' : '코드만 복사'),
-          !EMBED && h('a.btn', { href: url, target: '_blank', rel: 'noopener' }, '새 탭에서 열기'),
-          !EMBED && h('button.btn.ghost', { onclick: () => saveFile(true) }, '프로젝트 파일 저장')),
+          !EMBED && !DESKTOP && h('button.btn.primary', { onclick: () => copy(url, '링크') }, '링크 복사'),
+          h(`button.btn${EMBED || DESKTOP ? '.primary' : ''}`, { onclick: () => copy(code, '공유 코드') }, EMBED || DESKTOP ? '공유 코드 복사' : '코드만 복사'),
+          !EMBED && !DESKTOP && h('a.btn', { href: url, target: '_blank', rel: 'noopener' }, '새 탭에서 열기'),
+          !EMBED && h('button.btn.ghost', { onclick: () => saveFile(true) }, DESKTOP ? '프로젝트 파일 내보내기' : '프로젝트 파일 저장')),
+        DESKTOP && h('p.muted.small', '받는 사람은 One Simulation 홈 화면의 “공유받은 씬 열기”에 이 코드를 붙여 넣으면 됩니다.'),
         EMBED && h('p.muted.small', '이 미리보기 버전에서는 코드로 공유합니다. 직접 호스팅하면 주소 하나로 열리는 읽기 전용 링크가 만들어집니다.'),
         hasModel && h('p.warn', '가져온 3D 모델 파일은 링크에 포함되지 않습니다. 받는 사람에게는 기본 도형과 프로젝터만 보입니다.'),
         h('p.muted.small', '코드는 홈 화면의 “공유받은 씬 열기”에 붙여 넣어 열 수 있습니다.')));
@@ -624,7 +641,13 @@ export async function openEditor(app, project, { readOnly = false }) {
   function drawAll() { drawTop(); drawLeft(); drawRight(); drawLegend(); drawLensBar(); drawHint(); }
   drawAll();
 
+  const offDesk = DESKTOP && !readOnly ? desk.on((ev) => {
+    if (ev.id !== project.id) return;
+    drawTopStatus(ev.type === 'saved' ? `폴더에 저장됨 · ${ev.file}` : ev.type === 'error' ? '⚠ 저장 실패' : '저장 중…');
+  }) : null;
+  if (DESKTOP && !readOnly) drawTopStatus('프로젝트 폴더에 자동 저장');
   return () => {
+    offDesk?.();
     disposed = true;
     clearTimeout(saveTimer);
     if (!readOnly) { try { saveProject(project, engine.snapshot(360)); } catch { /* noop */ } }

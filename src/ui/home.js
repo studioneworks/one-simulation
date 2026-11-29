@@ -1,5 +1,6 @@
 import { h, icon, I, toast, armed, fill, EMBED } from './dom.js';
-import { listProjects, saveProject, deleteProject, loadProject, blankProject, sampleProject, uid, importBundle } from '../store.js';
+import { listProjects, saveProject, deleteProject, loadProject, blankProject, sampleProject, uid, importBundle, duplicateFromLibrary } from '../store.js';
+import { DESKTOP, desk } from '../desktop.js';
 import { MODELS } from '../data/projectors.js';
 import { go, openShared } from '../main.js';
 
@@ -31,7 +32,12 @@ export function renderHome(app) {
             h('button.btn', { onclick: () => create(sampleProject()) }, icon(I.box), '샘플 씬 열기'),
             !EMBED && h('button.btn.ghost', { onclick: () => fileInput.click() }, icon(I.upload), '프로젝트 파일 열기'), fileInput)),
         h('section',
-          h('h2', '저장된 프로젝트', h('small', `${projects.length}개 · 이 브라우저(이 주소)에만 저장됩니다. 보관·이동은 편집 화면의 “파일 저장”을 쓰세요.`)),
+          DESKTOP
+            ? h('h2', '프로젝트', h('small', `${projects.length}개 · ${desk.library()}`),
+                h('span.libbtns',
+                  h('button.btn.sm', { onclick: () => desk.reveal() }, 'Finder에서 보기'),
+                  h('button.btn.sm', { onclick: async () => { if (await desk.chooseLibrary()) { toast('프로젝트 폴더를 바꿨습니다.'); draw(); } } }, '폴더 변경')))
+            : h('h2', '저장된 프로젝트', h('small', `${projects.length}개 · 이 브라우저(이 주소)에만 저장됩니다. 보관·이동은 편집 화면의 “파일 저장”을 쓰세요.`)),
           projects.length
             ? h('div.cards', projects.map((p) =>
                 h('article.card', { onclick: () => go(`#/p/${p.id}`) },
@@ -40,7 +46,8 @@ export function renderHome(app) {
                     h('b', p.name),
                     h('small', `프로젝터 ${p.projectors ?? 0}대 · ${new Date(p.updated).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })}`)),
                   h('div.card-actions',
-                    h('button.iconbtn', { title: '복제', onclick: (e) => { e.stopPropagation(); const c = loadProject(p.id); if (!c) return; c.id = uid(); c.name += ' 사본'; c.objects = c.objects.filter((o) => o.type !== 'model'); saveProject(c, p.thumb); draw(); } }, icon(I.copy)),
+                    DESKTOP && h('button.iconbtn', { title: '백업에서 복원', onclick: (e) => { e.stopPropagation(); openBackups(p, draw); } }, icon(I.undo)),
+                    h('button.iconbtn', { title: '복제', onclick: (e) => { e.stopPropagation(); if (DESKTOP) { duplicateFromLibrary(p.id).then(draw, () => toast('복제하지 못했습니다.')); return; } const c = loadProject(p.id); if (!c) return; c.id = uid(); c.name += ' 사본'; c.objects = c.objects.filter((o) => o.type !== 'model'); saveProject(c, p.thumb); draw(); } }, icon(I.copy)),
                     h('button.iconbtn.danger', { title: '삭제', onclick: armed(() => { deleteProject(p.id); draw(); }) }, icon(I.trash))))))
             : h('div.empty', '아직 저장된 프로젝트가 없습니다. 새 프로젝트를 만들거나 샘플 씬으로 시작해 보세요.')),
         h('section.open-share',
@@ -50,6 +57,24 @@ export function renderHome(app) {
   draw();
   app.append(root);
   return () => root.remove();
+}
+
+/** 맥 앱: 자동 백업 목록에서 골라 되돌리기 */
+async function openBackups(p, done) {
+  let list = [];
+  try { list = await desk.backups(p.id); } catch { /* 빈 목록 */ }
+  const dlg = h('div.modal', { onclick: (e) => e.target === dlg && dlg.remove() },
+    h('div.dialog',
+      h('h3', `백업 · ${p.name}`),
+      h('p.muted.small', '저장할 때 10분 간격으로 이전 상태를 자동 보관합니다(최근 20개). 되돌리기 직전 상태도 백업으로 남습니다.'),
+      list.length
+        ? h('div.backups', list.map((b) => h('button.btn', { onclick: (async () => {
+            try { await desk.restore(p.id, b.secs); toast('백업으로 되돌렸습니다.'); } catch { toast('되돌리지 못했습니다.'); }
+            dlg.remove(); done();
+          }) }, `${new Date(b.secs * 1000).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })} · ${(b.bytes / 1024 / 1024).toFixed(1)} MB`)))
+        : h('p.muted', '아직 백업이 없습니다.'),
+      h('div.btnrow', h('button.btn', { onclick: () => dlg.remove() }, '닫기'))));
+  document.body.append(dlg);
 }
 
 export const LOGO = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M3 12L21 4v16z" fill="currentColor" opacity=".28"/><path d="M3 12L21 4M3 12l18 8M21 4v16" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="3.5" cy="12" r="2.2" fill="currentColor"/></svg>';

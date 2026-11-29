@@ -1,5 +1,6 @@
 // 프로젝트 저장소: 메타/본문은 localStorage, 가져온 3D 모델 파일은 IndexedDB
 import { MODELS, getModel, getLens, shiftRange } from './data/projectors.js';
+import { DESKTOP, desk } from './desktop.js';
 
 const INDEX_KEY = 'beamplot.index';
 const P_KEY = (id) => `beamplot.p.${id}`;
@@ -15,6 +16,10 @@ export const uid = () => Math.random().toString(36).slice(2, 10);
 export const PROJECTOR_COLORS = ['#ffb020', '#3ec5ff', '#ff5d8f', '#7be07b', '#b48cff', '#ff8a3d', '#40e0c0', '#f4e04d'];
 
 export function listProjects() {
+  if (DESKTOP) return desk.index();
+  return browserIndex();
+}
+function browserIndex() {
   try { return JSON.parse(ls.get(INDEX_KEY) || '[]'); } catch { return []; }
 }
 export function loadProject(id) {
@@ -23,8 +28,13 @@ export function loadProject(id) {
 /** 브라우저 저장소에 기록. 용량 초과·차단 등으로 실패하면 false */
 export function saveProject(p, thumb) {
   p.updated = Date.now();
-  const prev = listProjects().find((e) => e.id === p.id);
-  const idx = listProjects().filter((e) => e.id !== p.id);
+  if (DESKTOP) {   // 맥 앱: 프로젝트 폴더의 .onesim 파일이 원본, localStorage는 작업 사본만
+    ls.set(P_KEY(p.id), JSON.stringify(p));
+    desk.queue(p, thumb);
+    return true;
+  }
+  const prev = browserIndex().find((e) => e.id === p.id);
+  const idx = browserIndex().filter((e) => e.id !== p.id);
   idx.unshift({ id: p.id, name: p.name, updated: p.updated, projectors: p.projectors.length, thumb: thumb || prev?.thumb || null });
   const a = ls.set(P_KEY(p.id), JSON.stringify(p));
   let b = ls.set(INDEX_KEY, JSON.stringify(idx));
@@ -41,7 +51,8 @@ export function requestPersistence() {
 export function deleteProject(id) {
   const p = loadProject(id);
   ls.del(P_KEY(id));
-  ls.set(INDEX_KEY, JSON.stringify(listProjects().filter((e) => e.id !== id)));
+  if (DESKTOP) desk.remove(id).catch(() => {});
+  else ls.set(INDEX_KEY, JSON.stringify(browserIndex().filter((e) => e.id !== id)));
   for (const o of p?.objects || []) if (o.modelKey) idbDel(o.modelKey);
 }
 
@@ -239,8 +250,8 @@ function unb64(str) {
   for (let i = 0; i < bin.length; i++) data[i] = bin.charCodeAt(i);
   return data.buffer;
 }
-export async function exportBundle(project) {
-  const parts = ['{"format":"one-simulation","version":1,"project":', JSON.stringify(project), ',"models":{'];
+export async function exportBundle(project, { thumb = null } = {}) {
+  const parts = ['{"format":"one-simulation","version":1,', thumb ? `"thumb":${JSON.stringify(thumb)},` : '', '"project":', JSON.stringify(project), ',"models":{'];
   let first = true, missing = 0;
   for (const o of project.objects) {
     if (o.type !== 'model') continue;
@@ -255,12 +266,12 @@ export async function exportBundle(project) {
   return { blob: new Blob(parts, { type: 'application/json' }), missing };
 }
 /** .onesim 번들 또는 예전 .json 프로젝트 텍스트 → 새 프로젝트(모델은 새 키로 IndexedDB에 저장) */
-export async function importBundle(text) {
+export async function importBundle(text, { keep = false } = {}) {
   const raw = JSON.parse(text);
   const isBundle = raw && raw.format === 'one-simulation' && raw.project;
   const src = isBundle ? raw.project : raw;
   const models = isBundle && raw.models && typeof raw.models === 'object' ? raw.models : {};
-  const project = sanitizeProject(src);
+  const project = sanitizeProject(src, { keepId: keep });
   const kept = [];
   for (const o of project.objects) {
     if (o.type !== 'model') { kept.push(o); continue; }
@@ -270,10 +281,29 @@ export async function importBundle(text) {
     for (const x of Array.isArray(m.extras) ? m.extras.slice(0, MAX_EXTRAS) : []) {
       if (x && typeof x.name === 'string' && typeof x.data === 'string' && EXTRA_EXT.test(x.name)) extras.push({ name: x.name.slice(0, 200), data: unb64(x.data) });
     }
-    o.modelKey = `m_${uid()}`;
+    if (!keep) o.modelKey = `m_${uid()}`;   // keep: 라이브러리의 같은 프로젝트를 다시 여는 경우 키 유지
     await idbPut(o.modelKey, { name: m.name.slice(0, 200), data: unb64(m.data), extras });
     kept.push(o);
   }
   project.objects = kept;
+  return project;
+}
+
+/** 맥 앱: 프로젝트 폴더의 파일에서 프로젝트를 연다(모델은 IndexedDB 작업 사본으로 풀어 둔다) */
+export async function openFromLibrary(id) {
+  try {
+    const project = await importBundle(await desk.read(id), { keep: true });
+    if (project.id !== id) return null;
+    ls.set(P_KEY(id), JSON.stringify(project));
+    return project;
+  } catch { return loadProject(id); }
+}
+/** 맥 앱: 라이브러리의 프로젝트를 모델까지 포함해 복제 */
+export async function duplicateFromLibrary(id) {
+  const project = await importBundle(await desk.read(id));
+  project.name = `${project.name} 사본`.slice(0, 80);
+  const thumb = desk.index().find((e) => e.id === id)?.thumb || null;
+  saveProject(project, thumb);
+  await desk.flush(project.id);
   return project;
 }

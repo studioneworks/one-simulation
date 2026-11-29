@@ -85,3 +85,14 @@ npm run build:single   # dist-single/index.html 단일 파일
 
 프로젝터 인스펙터의 '퀵 코너'에서 네 모서리를 안쪽으로 당겨(값 입력 또는 렌즈 뷰의 모서리 점 드래그) 영상을 원하는 면에 맞춥니다.
 테스트 패턴과 조도 히트맵에 그대로 반영되고, 사용 패널 면적·유효 해상도·유효 광출력 손실을 함께 보여 줍니다.
+
+## 맥 앱
+
+웹 버전과 같은 화면을 [Tauri](https://tauri.app)로 감싼 데스크톱 앱입니다. [Releases](https://github.com/studioneworks/one-simulation/releases/latest)에서 `.dmg`를 받습니다.
+
+- **프로젝트 폴더** — 프로젝트는 `문서/One Simulation` 폴더(홈 화면에서 변경 가능)에 `.onesim` 파일로 저장됩니다. 편집하면 자동 저장되고, ⌘S는 즉시 저장, ⇧⌘S는 다른 위치로 내보내기입니다.
+- **백업** — 저장할 때 10분 간격으로 이전 상태를 폴더 안 `.backups/`에 보관합니다(프로젝트당 최근 20개). 홈 화면 카드의 되돌리기 버튼으로 복원합니다. 삭제한 프로젝트는 `.trash/`로 옮겨집니다.
+- **파일 열기** — Finder에서 `.onesim`을 더블클릭하면 앱으로 열립니다. 폴더 밖의 파일은 프로젝트 폴더로 가져옵니다.
+- **처음 열 때** — Apple 개발자 서명이 없는 빌드라 "손상되었기 때문에 열 수 없습니다" 또는 "확인되지 않은 개발자" 경고가 뜹니다. 앱을 응용 프로그램 폴더로 옮긴 뒤 터미널에서 `xattr -cr "/Applications/One Simulation.app"`을 한 번 실행하면 열립니다.
+
+직접 빌드: Rust와 Xcode 명령줄 도구를 설치하고 `npm ci && npm run app:build` (개발 실행은 `npm run app:dev`). 태그 `v*`를 푸시하면 GitHub Actions가 유니버설 `.dmg`를 빌드해 Release에 올립니다.

@@ -1,0 +1,55 @@
+name: Build Mac app
+
+# 태그(v*)를 푸시하면 유니버설(.dmg, Apple Silicon + Intel) 앱을 빌드해 Release에 올린다.
+# Actions 탭에서 수동 실행하면 빌드 결과만 아티팩트로 남긴다.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Rust targets
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+      - run: npm ci
+      - name: Build universal app
+        run: npx tauri build --target universal-apple-darwin
+      - name: Collect dmg
+        run: |
+          mkdir -p out
+          cp src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg "out/One-Simulation-mac-universal.dmg"
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: One-Simulation-mac
+          path: out/*.dmg
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/*.dmg --title "One Simulation $GITHUB_REF_NAME" --notes "맥 앱(Apple Silicon + Intel). 서명되지 않은 빌드라 처음 열 때는 README의 '맥 앱' 안내를 따라 주세요." \
+            || gh release upload "$GITHUB_REF_NAME" out/*.dmg --clobber

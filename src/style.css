@@ -237,3 +237,7 @@ select, .num { height: 28px; background: var(--bg); border: 1px solid var(--line
 .qcrow input { width: 100%; }
 .lensbar .qc { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: var(--accent); border: 2px solid #111; box-shadow: 0 0 0 1.5px var(--accent), 0 2px 8px #000; cursor: grab; touch-action: none; z-index: 3; }
 .lensbar .qc:active { cursor: grabbing; }
+
+.libbtns { display: inline-flex; gap: 6px; margin-left: 10px; vertical-align: middle; }
+.backups { display: grid; gap: 6px; max-height: 50vh; overflow: auto; margin: 10px 0; }
+.backups .btn { justify-content: flex-start; font-variant-numeric: tabular-nums; }

@@ -1,7 +1,8 @@
 import './style.css';
 import { renderHome } from './ui/home.js';
 import { openEditor } from './ui/editor.js';
-import { loadProject, decodeShare } from './store.js';
+import { loadProject, decodeShare, openFromLibrary, importBundle, saveProject } from './store.js';
+import { DESKTOP, desk } from './desktop.js';
 import { h, toast } from './ui/dom.js';
 
 const app = document.getElementById('app');
@@ -40,12 +41,38 @@ async function route() {
   }
   const m = hash.match(/^#\/p\/(\w+)/);
   if (m) {
-    const project = loadProject(m[1]);
+    const project = DESKTOP ? await openFromLibrary(m[1]) : loadProject(m[1]);
     if (project) { cleanup = await openEditor(app, project, {}); return; }
     toast('프로젝트를 찾을 수 없습니다.');
   }
+  if (DESKTOP) await desk.refresh();
   cleanup = renderHome(app);
 }
 
 window.addEventListener('hashchange', () => { if (location.hash !== current) { current = location.hash || '#/'; route(); } });
-route();
+
+/** 맥 앱: Finder에서 더블클릭한 .onesim 열기. 라이브러리 안의 파일이면 그대로, 밖의 파일이면 라이브러리로 가져온다 */
+async function openFiles(paths) {
+  for (const path of paths.slice(0, 5)) {
+    try {
+      const { text, in_library: inLib } = await desk.readExternal(path);
+      await desk.flushAll();
+      if (inLib) {
+        await desk.refresh();
+        const id = JSON.parse(text)?.project?.id;
+        if (desk.index().some((e) => e.id === id)) { go(`#/p/${id}`); continue; }
+      }
+      const project = await importBundle(text);
+      saveProject(project);
+      await desk.flush(project.id);
+      toast('프로젝트 폴더로 가져왔습니다.');
+      go(`#/p/${project.id}`);
+    } catch { toast('One Simulation 프로젝트 파일이 아니거나 읽을 수 없습니다.'); }
+  }
+}
+
+if (DESKTOP) {
+  document.documentElement.classList.add('desktop');
+  desk.on((ev) => { if (ev.type === 'error') toast('프로젝트 폴더에 저장하지 못했습니다. 폴더 권한과 디스크 공간을 확인해 주세요.'); });
+  desk.init({ onOpenFiles: openFiles }).catch(() => {}).finally(() => { if (!current) route(); });
+} else route();
