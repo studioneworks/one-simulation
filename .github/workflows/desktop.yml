@@ -1,10 +1,11 @@
 name: Build Mac app
 
-# 태그(v*)를 푸시하면 유니버설(.dmg, Apple Silicon + Intel) 앱을 빌드해 Release에 올린다.
-# Actions 탭에서 수동 실행하면 빌드 결과만 아티팩트로 남긴다.
+# main에 앱 관련 변경이 올라오면 유니버설(.dmg, Apple Silicon + Intel) 앱을 빌드해
+# package.json 버전의 Release(v<버전>)에 올린다(같은 버전이면 파일만 교체).
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: ['src/**', 'src-tauri/**', 'index.html', 'package.json', 'vite.config.js', '.github/workflows/desktop.yml']
   workflow_dispatch:
 
 permissions:
@@ -47,9 +48,10 @@ jobs:
           name: One-Simulation-mac
           path: out/*.dmg
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" out/*.dmg --title "One Simulation $GITHUB_REF_NAME" --notes "맥 앱(Apple Silicon + Intel). 서명되지 않은 빌드라 처음 열 때는 README의 '맥 앱' 안내를 따라 주세요." \
-            || gh release upload "$GITHUB_REF_NAME" out/*.dmg --clobber
+          TAG="v$(node -p "require('./package.json').version")"
+          gh release create "$TAG" out/*.dmg --target "$GITHUB_SHA" --title "One Simulation $TAG" --notes "맥 앱(Apple Silicon + Intel). 서명되지 않은 빌드라 처음 열 때는 README의 '맥 앱' 안내를 따라 주세요." \
+            || gh release upload "$TAG" out/*.dmg --clobber
