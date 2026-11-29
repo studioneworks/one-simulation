@@ -1,0 +1,676 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
+import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
+import { MAX_PROJECTORS, MODES, createSharedUniforms, createSurfaceMaterial, createPatternTexture } from './surfaceMaterial.js';
+import { buildSampleBuilding } from './sample.js';
+import { getModel, getLens } from '../data/projectors.js';
+import { idbGet } from '../store.js';
+
+THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
+THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
+THREE.Mesh.prototype.raycast = acceleratedRaycast;
+
+const NEAR = 0.1, FAR = 400, DEPTH_SIZE = 2048;
+const D2R = Math.PI / 180;
+const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _m = new THREE.Matrix4(), _n3 = new THREE.Matrix3();
+
+/** 13점 측정 위치(화면 정규좌표, v는 위쪽이 1): 3×3 구역 중심 9점 + 모서리 4점 */
+export const SAMPLE_UV = (() => {
+  const pts = [];
+  for (const v of [5 / 6, 1 / 2, 1 / 6]) for (const u of [1 / 6, 1 / 2, 5 / 6]) pts.push([u, v]);
+  for (const [u, v] of [[0.05, 0.95], [0.95, 0.95], [0.05, 0.05], [0.95, 0.05]]) pts.push([u, v]);
+  return pts;
+})();
+
+export function optics(p) {
+  const model = getModel(p.modelId);
+  const lens = getLens(model, p.lensId);
+  const aspect = model.res[0] / model.res[1];
+  const W = 1 / p.tr, H = W / aspect;               // 1m 거리에서의 화면 폭/높이
+  return { model, lens, aspect, W, H, cx: (p.shiftH / 100) * W, cy: (p.shiftV / 100) * H, flux: model.lumens * (p.brightness / 100) };
+}
+
+export class Engine {
+  constructor(container, cb = {}) {
+    this.container = container;
+    this.cb = cb;
+    this.readOnly = !!cb.readOnly;
+    this.project = null;
+    this.rigs = new Map();     // projectorId → rig
+    this.objs = new Map();     // objectId → group
+    this.selection = null;
+    this.lens = { id: null, expanded: false };
+    this.stats = { points: new Map(), max: 0, peak: 0, avg: 0, min: 0 };
+    this.dirty = true;
+    this.statsTimer = null;
+    this.aimPick = false;
+
+    const renderer = (this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.autoClear = false;
+    container.appendChild(renderer.domElement);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x15171b);
+    this.surfaceRoot = new THREE.Group();
+    this.rigRoot = new THREE.Group();
+    this.helperRoot = new THREE.Group();
+    this.scene.add(this.surfaceRoot, this.rigRoot, this.helperRoot);
+    const grid = new THREE.GridHelper(200, 100, 0x3a3f48, 0x24272d);
+    grid.position.y = -0.012;
+    this.helperRoot.add(grid);
+
+    this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 2000);
+    this.camera.position.set(22, 16, 38);
+    this.orbit = new OrbitControls(this.camera, renderer.domElement);
+    this.orbit.target.set(0, 5, 0);
+    this.orbit.enableDamping = true;
+    this.orbit.dampingFactor = 0.12;
+    this.orbit.maxPolarAngle = Math.PI * 0.495;
+
+    this.shared = createSharedUniforms();
+    this.shared.uPattern.value = createPatternTexture();
+    this.depthMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+    this.depthTargets = [];
+    this.raycaster = new THREE.Raycaster();
+    this.raycaster.firstHitOnly = false;
+
+    if (!this.readOnly) {
+      this.gizmo = new TransformControls(this.camera, renderer.domElement);
+      this.gizmo.setSize(0.9);
+      this.gizmoHelper = this.gizmo.getHelper();
+      this.scene.add(this.gizmoHelper);
+      this.gizmo.addEventListener('dragging-changed', (e) => {
+        this.orbit.enabled = !e.value;
+        this.dragging = e.value;
+        if (!e.value) this.cb.onCommit?.();
+      });
+      this.gizmo.addEventListener('objectChange', () => this._gizmoChanged());
+    }
+
+    this.labelLayer = document.createElement('div');
+    this.labelLayer.className = 'vp-labels';
+    container.appendChild(this.labelLayer);
+    this.labels = [];
+
+    this._bindPointer();
+    this._ro = new ResizeObserver(() => this.resize());
+    this._ro.observe(container);
+    this.resize();
+    this._raf = requestAnimationFrame(this._tick);
+  }
+
+  // ── 프로젝트 → 씬 ──────────────────────────────────────
+  async setProject(project) {
+    this.project = project;
+    for (const g of this.objs.values()) this._disposeObj(g);
+    for (const r of this.rigs.values()) this.rigRoot.remove(r.group);
+    this.objs.clear(); this.rigs.clear();
+    await Promise.all(project.objects.map((o) => this.syncObject(o.id)));
+    for (const p of project.projectors) this.syncProjector(p.id);
+    this.applySettings();
+    this.invalidate();
+  }
+
+  mat = (color) => createSurfaceMaterial(this.shared, color);
+
+  async syncObject(id) {
+    const o = this.project.objects.find((x) => x.id === id);
+    let g = this.objs.get(id);
+    if (!o) { if (g) { this._disposeObj(g); this.objs.delete(id); } this.invalidate(); return; }
+    const sig = JSON.stringify([o.type, o.size, o.modelKey, o.color]);
+    if (!g || g.userData.sig !== sig) {
+      if (g) this._disposeObj(g);
+      g = new THREE.Group();
+      g.userData = { objId: id, sig };
+      this.objs.set(id, g);
+      this.surfaceRoot.add(g);
+      await this._buildObject(o, g);
+      g.traverse((m) => { if (m.isMesh) { m.geometry.computeBoundsTree(); m.userData.objId = id; } });
+    }
+    g.position.fromArray(o.pos);
+    g.rotation.set(o.rot[0] * D2R, o.rot[1] * D2R, o.rot[2] * D2R, 'YXZ');
+    g.scale.setScalar(o.scale || 1);
+    g.visible = o.visible !== false;
+    this.invalidate();
+  }
+
+  async _buildObject(o, g) {
+    const color = o.color ? new THREE.Color(o.color).getHex() : undefined;
+    if (o.type === 'ground') {
+      const [w, d] = o.size || [80, 80];
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.2, d), this.mat(color ?? 0x5d6068));
+      m.position.y = -0.1;
+      g.add(m);
+    } else if (o.type === 'sample-building') {
+      g.add(buildSampleBuilding(this.mat));
+    } else if (o.type === 'box') {
+      const [w, h, d] = o.size || [4, 3, 4];
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), this.mat(color ?? 0xa4a7ad));
+      m.position.y = h / 2;
+      g.add(m);
+    } else if (o.type === 'plane') {
+      const [w, h] = o.size || [8, 4.5];
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), this.mat(color ?? 0xd8d8d4));
+      m.position.y = h / 2;
+      g.add(m);
+    } else if (o.type === 'model') {
+      const file = await idbGet(o.modelKey);
+      if (!file) {
+        g.userData.missing = true;
+        return;
+      }
+      try {
+        let root;
+        if (/\.obj$/i.test(file.name)) root = new OBJLoader().parse(new TextDecoder().decode(file.data));
+        else root = (await new GLTFLoader().parseAsync(file.data.slice(0), '')).scene;
+        root.updateMatrixWorld(true);
+        const holder = new THREE.Group();
+        root.traverse((m) => {
+          if (!m.isMesh || !m.geometry?.attributes?.position) return;
+          const geo = m.geometry.clone();
+          geo.applyMatrix4(m.matrixWorld);
+          if (!geo.attributes.normal) geo.computeVertexNormals();
+          for (const k of Object.keys(geo.attributes)) if (k !== 'position' && k !== 'normal') geo.deleteAttribute(k);
+          const src = Array.isArray(m.material) ? m.material[0] : m.material;
+          const c = src?.color ? src.color.getHex() : 0x9a9da3;
+          holder.add(new THREE.Mesh(geo, this.mat(color ?? c)));
+        });
+        const box = new THREE.Box3().setFromObject(holder);
+        if (!box.isEmpty()) {
+          const c = box.getCenter(new THREE.Vector3());
+          holder.position.set(-c.x, -box.min.y, -c.z); // 바닥에 놓고 XZ 중심 정렬
+          g.userData.rawSize = box.getSize(new THREE.Vector3()).toArray();
+        }
+        g.add(holder);
+      } catch (err) {
+        console.error('모델 로드 실패', err);
+        g.userData.missing = true;
+      }
+    }
+  }
+
+  _disposeObj(g) {
+    g.traverse((m) => { if (m.isMesh) { m.geometry.disposeBoundsTree?.(); m.geometry.dispose(); m.material.dispose(); } });
+    this.surfaceRoot.remove(g);
+  }
+
+  syncProjector(id) {
+    const p = this.project.projectors.find((x) => x.id === id);
+    let rig = this.rigs.get(id);
+    if (!p) {
+      if (rig) { this.rigRoot.remove(rig.group); this.rigs.delete(id); }
+      if (this.lens.id === id) this.lens.id = null;
+      this.invalidate();
+      return;
+    }
+    if (!rig) {
+      const group = new THREE.Group();
+      group.rotation.order = 'YXZ';
+      const body = new THREE.Group();
+      const boxM = new THREE.MeshBasicMaterial({ color: 0x2b2f36 });
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.26, 0.72), boxM);
+      box.position.z = 0.36;
+      const lensM = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const lensMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.2, 20), lensM);
+      lensMesh.rotation.x = Math.PI / 2; lensMesh.position.z = -0.08;
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(box.geometry), new THREE.LineBasicMaterial({ color: 0xffffff }));
+      edges.position.copy(box.position);
+      body.add(box, lensMesh, edges);
+      body.traverse((m) => { m.userData.projId = id; });
+      const cam = new THREE.PerspectiveCamera();
+      const frustum = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 }));
+      frustum.frustumCulled = false;
+      group.add(body, cam, frustum);
+      this.rigRoot.add(group);
+      rig = { id, group, body, cam, frustum, lensM, edges };
+      this.rigs.set(id, rig);
+    }
+    rig.group.position.fromArray(p.pos);
+    rig.group.rotation.set(p.rot[0] * D2R, p.rot[1] * D2R, p.rot[2] * D2R, 'YXZ');
+    rig.group.visible = p.visible !== false;
+    rig.lensM.color.set(p.color); rig.edges.material.color.set(p.color); rig.frustum.material.color.set(p.color);
+    const o = optics(p);
+    rig.o = o;
+    rig.cam.projectionMatrix.makePerspective(
+      (o.cx - o.W / 2) * NEAR, (o.cx + o.W / 2) * NEAR, (o.cy + o.H / 2) * NEAR, (o.cy - o.H / 2) * NEAR, NEAR, FAR);
+    rig.cam.projectionMatrixInverse.copy(rig.cam.projectionMatrix).invert();
+    this.invalidate();
+  }
+
+  applySettings() {
+    const s = this.project.settings;
+    this.shared.uMode.value = MODES[s.mode] ?? 0;
+    this.shared.uDevRange.value = (s.devRange || 50) / 100;
+    this.shared.uAmbient.value = s.ambient || 0;
+    this._applyScale();
+  }
+
+  _applyScale() {
+    const s = this.project.settings, st = this.stats;
+    const peak = Math.max(st.peak || 0, st.max);
+    const autoMax = niceCeil(Math.max(peak * 1.05, 10));
+    this.scale = {
+      max: s.mode === 'norm' ? Math.max(peak, 1) : (s.maxLux || autoMax),
+      target: s.target || Math.max(st.avg, 1),
+      autoMax, autoTarget: Math.round(st.avg),
+    };
+    this.shared.uMaxLux.value = this.scale.max;
+    this.shared.uTarget.value = this.scale.target;
+  }
+
+  invalidate() {
+    this.dirty = true;
+    clearTimeout(this.statsTimer);
+    this.statsTimer = setTimeout(() => this._computeStats(), this.dragging ? 30 : 80);
+  }
+
+  // ── 측광 (CPU) ────────────────────────────────────────
+  activeRigs() {
+    return this.project.projectors.filter((p) => p.visible !== false).slice(0, MAX_PROJECTORS).map((p) => this.rigs.get(p.id)).filter(Boolean);
+  }
+
+  _hit(origin, dir, far = FAR) {
+    this.raycaster.set(origin, dir);
+    this.raycaster.near = 0.02; this.raycaster.far = far;
+    const hits = this.raycaster.intersectObject(this.surfaceRoot, true);
+    for (const h of hits) if (isShown(h.object)) return h;
+    return null;
+  }
+
+  /** 월드 좌표 한 점의 조도(lx). parts: 프로젝터별 기여 */
+  luxAt(point, normal) {
+    const parts = [];
+    let total = 0;
+    for (const rig of this.activeRigs()) {
+      const o = rig.o;
+      const local = _v.copy(point).applyMatrix4(_m.copy(rig.group.matrixWorld).invert());
+      const z = -local.z;
+      if (z <= NEAR) continue;
+      const u = (local.x / z - o.cx) / o.W + 0.5, v = (local.y / z - o.cy) / o.H + 0.5;
+      if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+      const origin = rig.group.getWorldPosition(new THREE.Vector3());
+      const toP = _v2.copy(origin).sub(point);
+      const dist = toP.length();
+      toP.divideScalar(dist);
+      const start = point.clone().addScaledVector(toP, 0.03);
+      if (this._hit(start, toP.clone(), dist - 0.06)) continue; // 가려짐
+      const cosSurf = Math.abs(normal.dot(toP));
+      const e = (o.flux / (o.W * o.H * z * z)) * cosSurf / (z / dist);
+      parts.push({ id: rig.id, lux: e });
+      total += e;
+    }
+    return { total: total + (this.project.settings.ambient || 0), parts };
+  }
+
+  rayFor(rig, u, v) {
+    const o = rig.o;
+    const dir = new THREE.Vector3((u - 0.5) * o.W + o.cx, (v - 0.5) * o.H + o.cy, -1).normalize().transformDirection(rig.group.matrixWorld);
+    return { origin: rig.group.getWorldPosition(new THREE.Vector3()), dir };
+  }
+
+  castImagePoint(rig, u, v) {
+    const { origin, dir } = this.rayFor(rig, u, v);
+    const h = this._hit(origin, dir);
+    if (!h) return null;
+    const normal = h.face.normal.clone().applyNormalMatrix(_n3.getNormalMatrix(h.object.matrixWorld)).normalize();
+    return { point: h.point.clone(), normal, distance: h.distance };
+  }
+
+  _computeStats() {
+    if (!this.project) return;
+    this.scene.updateMatrixWorld(true);
+    const points = new Map();
+    const all = [], dense = [];
+    for (const rig of this.activeRigs()) {
+      const list = SAMPLE_UV.map(([u, v]) => {
+        const hit = this.castImagePoint(rig, u, v);
+        if (!hit) return null;
+        const lux = this.luxAt(hit.point, hit.normal);
+        all.push(lux.total);
+        return { point: hit.point, lux: lux.total, own: lux.parts.find((x) => x.id === rig.id)?.lux || 0 };
+      });
+      // 스케일 자동 설정용 조밀 샘플(7×7) — 13점이 놓치는 중첩 영역의 최대값을 잡는다
+      for (let a = 0; a < 7; a++) for (let b = 0; b < 7; b++) {
+        const hit = this.castImagePoint(rig, (a + 0.5) / 7, (b + 0.5) / 7);
+        if (hit) dense.push(this.luxAt(hit.point, hit.normal).total);
+      }
+      const center = this.castImagePoint(rig, 0.5, 0.5);
+      const o = rig.o;
+      const info = { list, center: null };
+      if (center) {
+        // 중심 광선이 닿는 지점의 광축 방향 깊이 기준 화면 크기
+        const local = center.point.clone().applyMatrix4(_m.copy(rig.group.matrixWorld).invert());
+        const depth = -local.z;
+        info.center = { distance: center.distance, depth, width: o.W * depth, height: o.H * depth, pxMm: (o.W * depth * 1000) / o.model.res[0] };
+      }
+      const vals = list.filter(Boolean).map((x) => x.lux);
+      info.avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+      info.min = vals.length ? Math.min(...vals) : 0;
+      info.max = vals.length ? Math.max(...vals) : 0;
+      info.hits = vals.length;
+      points.set(rig.id, info);
+      this._updateFrustum(rig, info);
+    }
+    this.stats = {
+      points,
+      max: all.length ? Math.max(...all) : 0,
+      peak: dense.length ? Math.max(...dense) : 0,
+      min: all.length ? Math.min(...all) : 0,
+      avg: all.length ? all.reduce((a, b) => a + b, 0) / all.length : 0,
+    };
+    this._applyScale();
+    this._rebuildLabels();
+    this.cb.onStats?.(this.stats, this.scale);
+  }
+
+  _updateFrustum(rig, info) {
+    const o = rig.o;
+    const d = info.center ? Math.min(info.center.depth, 150) : 15;
+    const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => [(o.cx + (sx * o.W) / 2) * d, (o.cy + (sy * o.H) / 2) * d, -d]);
+    const pos = [];
+    for (let i = 0; i < 4; i++) {
+      pos.push(0, 0, 0, ...c[i], ...c[i], ...c[(i + 1) % 4]);
+    }
+    pos.push(0, 0, 0, o.cx * d, o.cy * d, -d);
+    rig.frustum.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  }
+
+  // ── 선택 · 기즈모 ─────────────────────────────────────
+  select(sel, silent) {
+    this.selection = sel;
+    if (this.gizmo) {
+      const target = sel ? (sel.kind === 'projector' ? this.rigs.get(sel.id)?.group : this.objs.get(sel.id)) : null;
+      if (target) this.gizmo.attach(target); else this.gizmo.detach();
+    }
+    this._rebuildLabels();
+    if (!silent) this.cb.onSelect?.(sel);
+  }
+
+  setGizmoMode(mode) { this.gizmo?.setMode(mode); }
+
+  _gizmoChanged() {
+    const sel = this.selection;
+    if (!sel) return;
+    const r = (x) => +x.toFixed(3);
+    if (sel.kind === 'projector') {
+      const p = this.project.projectors.find((x) => x.id === sel.id), g = this.rigs.get(sel.id).group;
+      p.pos = g.position.toArray().map(r);
+      p.rot = [g.rotation.x / D2R, g.rotation.y / D2R, g.rotation.z / D2R].map((x) => +x.toFixed(2));
+    } else {
+      const o = this.project.objects.find((x) => x.id === sel.id), g = this.objs.get(sel.id);
+      o.pos = g.position.toArray().map(r);
+      g.rotation.reorder('YXZ');
+      o.rot = [g.rotation.x / D2R, g.rotation.y / D2R, g.rotation.z / D2R].map((x) => +x.toFixed(2));
+    }
+    this.invalidate();
+    this.cb.onGizmo?.(sel);
+  }
+
+  /** 프로젝터 광축(시프트 포함한 화면 중심)을 월드 좌표 target으로 향하게 회전 */
+  aimAt(id, target) {
+    const p = this.project.projectors.find((x) => x.id === id), rig = this.rigs.get(id);
+    const o = rig.o;
+    const g = rig.group;
+    const dummy = new THREE.Object3D();
+    dummy.position.copy(g.position);
+    dummy.lookAt(target);            // -Z가 아니라 +Z가 target을 향함 → 뒤집기
+    dummy.rotateY(Math.PI);
+    // 시프트된 화면 중심이 target에 오도록 보정
+    dummy.rotateX(-Math.atan(o.cy));
+    dummy.rotateY(Math.atan(o.cx));
+    dummy.rotation.reorder('YXZ');
+    p.rot = [dummy.rotation.x / D2R, dummy.rotation.y / D2R, 0].map((x) => +x.toFixed(2));
+    this.syncProjector(id);
+  }
+
+  _bindPointer() {
+    const el = this.renderer.domElement;
+    let down = null;
+    const ndc = (e) => {
+      const r = el.getBoundingClientRect();
+      return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    };
+    el.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
+    el.addEventListener('pointerup', (e) => {
+      if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4 || this.dragging) { down = null; return; }
+      down = null;
+      if (this.lens.expanded) return;
+      const rc = new THREE.Raycaster();
+      rc.setFromCamera(ndc(e), this.camera);
+      if (this.aimPick) {
+        const h = rc.intersectObject(this.surfaceRoot, true).find((x) => isShown(x.object));
+        this.aimPick = false;
+        this.container.classList.remove('picking');
+        if (h && this.selection?.kind === 'projector') { this.aimAt(this.selection.id, h.point); this.cb.onGizmo?.(this.selection); this.cb.onCommit?.(); }
+        this.cb.onAimDone?.();
+        return;
+      }
+      const ph = rc.intersectObject(this.rigRoot, true).find((x) => x.object.userData.projId && isShown(x.object));
+      if (ph) return this.select({ kind: 'projector', id: ph.object.userData.projId });
+      if (this.readOnly) return this.select(null);
+      const oh = rc.intersectObject(this.surfaceRoot, true).find((x) => isShown(x.object));
+      const obj = oh && this.project.objects.find((o) => o.id === oh.object.userData.objId);
+      this.select(obj && obj.type !== 'ground' ? { kind: 'object', id: obj.id } : null);
+    });
+    let last = 0;
+    el.addEventListener('pointermove', (e) => {
+      const now = performance.now();
+      if (now - last < 40 || !this.project) return;
+      last = now;
+      const mode = this.project.settings.mode;
+      if (e.buttons || this.lens.expanded || !['absolute', 'norm', 'deviation'].includes(mode)) return this.cb.onHover?.(null);
+      const rc = this.raycaster;
+      rc.setFromCamera(ndc(e), this.camera);
+      rc.near = 0.05; rc.far = 2000;
+      const h = rc.intersectObject(this.surfaceRoot, true).find((x) => isShown(x.object));
+      if (!h) return this.cb.onHover?.(null);
+      const normal = h.face.normal.clone().applyNormalMatrix(_n3.getNormalMatrix(h.object.matrixWorld)).normalize();
+      const lux = this.luxAt(h.point, normal);
+      const r = el.getBoundingClientRect();
+      this.cb.onHover?.({ x: e.clientX - r.left, y: e.clientY - r.top, ...lux });
+    });
+    el.addEventListener('pointerleave', () => this.cb.onHover?.(null));
+  }
+
+  startAimPick() { this.aimPick = true; this.container.classList.add('picking'); }
+
+  // ── 13점 라벨 ─────────────────────────────────────────
+  _rebuildLabels() {
+    this.labelLayer.textContent = '';
+    this.labels = [];
+    const s = this.project?.settings;
+    if (!s || !s.showPoints || !['absolute', 'norm', 'deviation'].includes(s.mode)) return;
+    const id = this.selection?.kind === 'projector' ? this.selection.id : null;
+    const info = id && this.stats.points.get(id);
+    if (!info) return;
+    info.list.forEach((pt, i) => {
+      if (!pt) return;
+      const el = document.createElement('div');
+      el.className = 'pt-label';
+      el.innerHTML = `<i></i><b>${fmtLux(pt.lux)}</b>`;
+      el.title = `측정점 ${i + 1}`;
+      this.labelLayer.appendChild(el);
+      this.labels.push({ el, point: pt.point });
+    });
+  }
+
+  _placeLabels(cam, rect) {
+    const w = this.container.clientWidth, h = this.container.clientHeight;
+    for (const l of this.labels) {
+      _v.copy(l.point).project(cam);
+      const ok = _v.z > -1 && _v.z < 1 && Math.abs(_v.x) <= 1 && Math.abs(_v.y) <= 1;
+      l.el.style.display = ok ? '' : 'none';
+      if (!ok) continue;
+      const x = rect ? rect.x + ((_v.x + 1) / 2) * rect.w : ((_v.x + 1) / 2) * w;
+      const y = rect ? rect.y + ((1 - _v.y) / 2) * rect.h : ((1 - _v.y) / 2) * h;
+      l.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    }
+  }
+
+  // ── 렌더 ──────────────────────────────────────────────
+  setLensView(id, expanded = false) { this.lens = { id, expanded: !!id && expanded }; this.orbit.enabled = !this.lens.expanded; }
+
+  resize() {
+    const w = this.container.clientWidth || 1, h = this.container.clientHeight || 1;
+    this.renderer.setSize(w, h);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  _updateDepth() {
+    const rigs = this.activeRigs();
+    const r = this.renderer;
+    this.scene.updateMatrixWorld(true);
+    this.helperRoot.visible = false; this.rigRoot.visible = false;
+    const gv = this.gizmoHelper?.visible;
+    if (this.gizmoHelper) this.gizmoHelper.visible = false;
+    const bg = this.scene.background;
+    this.scene.background = null;
+    this.scene.overrideMaterial = this.depthMat;
+    const sh = this.shared;
+    rigs.forEach((rig, i) => {
+      if (!this.depthTargets[i]) {
+        const rt = new THREE.WebGLRenderTarget(DEPTH_SIZE, DEPTH_SIZE, { depthBuffer: true });
+        rt.depthTexture = new THREE.DepthTexture(DEPTH_SIZE, DEPTH_SIZE, THREE.UnsignedIntType);
+        rt.depthTexture.minFilter = rt.depthTexture.magFilter = THREE.NearestFilter;
+        this.depthTargets[i] = rt;
+      }
+      rig.cam.updateMatrixWorld(true);
+      rig.cam.matrixWorldInverse.copy(rig.cam.matrixWorld).invert();
+      r.setRenderTarget(this.depthTargets[i]);
+      r.clear();
+      r.render(this.scene, rig.cam);
+      sh.uPV.value[i].multiplyMatrices(rig.cam.projectionMatrix, rig.cam.matrixWorldInverse);
+      rig.group.getWorldPosition(sh.uPPos.value[i]);
+      sh.uPInfo.value[i].set(rig.o.flux, rig.o.W * rig.o.H, NEAR, FAR);
+      sh.uPColor.value[i].set(this.project.projectors.find((p) => p.id === rig.id).color);
+      sh.uDepth.value[i] = this.depthTargets[i].depthTexture;
+    });
+    for (let i = rigs.length; i < MAX_PROJECTORS; i++) sh.uDepth.value[i] = sh._blankDepth;
+    sh.uCount.value = rigs.length;
+    r.setRenderTarget(null);
+    this.scene.overrideMaterial = null;
+    this.scene.background = bg;
+    this.helperRoot.visible = true; this.rigRoot.visible = true;
+    if (this.gizmoHelper) this.gizmoHelper.visible = gv;
+    this.activeIds = rigs.map((x) => x.id);
+  }
+
+  _tick = () => {
+    this._raf = requestAnimationFrame(this._tick);
+    if (!this.project) return;
+    this.orbit.update();
+    if (this.dirty) { this._updateDepth(); this.dirty = false; }
+    const sel = this.selection?.kind === 'projector' ? (this.activeIds || []).indexOf(this.selection.id) : -1;
+    this.shared.uSelected.value = sel;
+    this._render();
+  };
+
+  _render() {
+    const r = this.renderer;
+    const w = this.container.clientWidth, h = this.container.clientHeight;
+    const lensRig = this.lens.id && this.rigs.get(this.lens.id);
+    r.setScissorTest(false);
+    r.setViewport(0, 0, w, h);
+    r.clear();
+    this.lensRect = null;
+    if (lensRig && this.lens.expanded) {
+      const a = lensRig.o.aspect;
+      let vw = w - 32, vh = vw / a;
+      if (vh > h - 32) { vh = h - 32; vw = vh * a; }
+      const rect = { x: (w - vw) / 2, y: (h - vh) / 2, w: vw, h: vh };
+      this._renderLens(lensRig, rect, h);
+      this._placeLabels(lensRig.cam, rect);
+      this.lensRect = rect;
+      return;
+    }
+    r.render(this.scene, this.camera);
+    this._placeLabels(this.camera);
+    if (lensRig) {
+      const a = lensRig.o.aspect;
+      const vw = Math.min(360, w * 0.32), vh = vw / a;
+      const rect = { x: 14, y: h - vh - 14, w: vw, h: vh };
+      this._renderLens(lensRig, rect, h);
+      this.lensRect = rect;
+    }
+    this.cb.onFrame?.(this.lensRect);
+  }
+
+  _renderLens(rig, rect, h) {
+    const r = this.renderer;
+    this.helperRoot.visible = false; rig.group.visible = false;
+    const gv = this.gizmoHelper?.visible;
+    if (this.gizmoHelper) this.gizmoHelper.visible = false;
+    const others = [];
+    for (const x of this.rigs.values()) if (x !== rig) { others.push([x.frustum, x.frustum.visible]); x.frustum.visible = false; }
+    r.setScissorTest(true);
+    r.setScissor(rect.x, h - rect.y - rect.h, rect.w, rect.h);
+    r.setViewport(rect.x, h - rect.y - rect.h, rect.w, rect.h);
+    r.clear();
+    r.render(this.scene, rig.cam);
+    r.setScissorTest(false);
+    const p = this.project.projectors.find((x) => x.id === rig.id);
+    this.helperRoot.visible = true; rig.group.visible = p.visible !== false;
+    if (this.gizmoHelper) this.gizmoHelper.visible = gv;
+    for (const [f, v] of others) f.visible = v;
+    this.cb.onFrame?.(rect);
+  }
+
+  snapshot(maxW = 1280) {
+    const prev = this.gizmoHelper?.visible;
+    if (this.gizmoHelper) this.gizmoHelper.visible = false;
+    this._render();
+    if (this.gizmoHelper) this.gizmoHelper.visible = prev;
+    const src = this.renderer.domElement;
+    const s = Math.min(1, maxW / src.width);
+    const c = document.createElement('canvas');
+    c.width = Math.round(src.width * s); c.height = Math.round(src.height * s);
+    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.85);
+  }
+
+  frameAll() {
+    const box = new THREE.Box3();
+    for (const g of this.objs.values()) {
+      const o = this.project.objects.find((x) => x.id === g.userData.objId);
+      if (o && o.type !== 'ground' && g.visible) box.expandByObject(g);
+    }
+    for (const r of this.rigs.values()) box.expandByPoint(r.group.position);
+    if (box.isEmpty()) box.set(new THREE.Vector3(-10, 0, -10), new THREE.Vector3(10, 8, 10));
+    const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3()).length();
+    this.orbit.target.copy(c);
+    this.camera.position.copy(c).add(new THREE.Vector3(0.55, 0.42, 0.95).normalize().multiplyScalar(size * 0.95 + 4));
+    this.camera.far = Math.max(2000, size * 6); this.camera.updateProjectionMatrix();
+  }
+
+  dispose() {
+    cancelAnimationFrame(this._raf);
+    clearTimeout(this.statsTimer);
+    this._ro.disconnect();
+    this.gizmo?.dispose();
+    this.orbit.dispose();
+    for (const g of this.objs.values()) this._disposeObj(g);
+    for (const t of this.depthTargets) t.dispose();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss?.();
+    this.container.textContent = '';
+  }
+}
+
+function isShown(o) {
+  for (let x = o; x; x = x.parent) if (!x.visible) return false;
+  return true;
+}
+export function niceCeil(x) {
+  const p = Math.pow(10, Math.floor(Math.log10(x)));
+  for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= x) return m * p;
+  return 10 * p;
+}
+export function fmtLux(x) {
+  if (x >= 10000) return Math.round(x / 100) / 10 + 'k';
+  return String(Math.round(x));
+}

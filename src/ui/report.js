@@ -1,0 +1,70 @@
+import { h, icon, I, fmt, fmtInt, EMBED } from './dom.js';
+import { optics, fmtLux } from '../scene/engine.js';
+import { SOURCES } from '../data/projectors.js';
+import { LOGO } from './home.js';
+
+/** 인쇄(PDF 저장)용 테크 라이더 리포트 */
+export function openReport({ project, engine, stats, scale }) {
+  const shot = engine.snapshot(1400);
+  const date = new Date().toLocaleDateString('ko-KR', { dateStyle: 'long' });
+  const rows = project.projectors.map((p) => ({ p, o: optics(p), info: stats?.points.get(p.id) }));
+  const usedSources = [...new Set(rows.flatMap((r) => r.o.model.sources))].map((k) => SOURCES[k]);
+  const modeLabel = { layout: '배치', pattern: '테스트 패턴', absolute: 'Absolute (lx)', norm: 'Norm', deviation: 'Deviation' }[project.settings.mode];
+  const kv = (pairs) => h('table.kv', pairs.filter(Boolean).map(([k, v]) => h('tr', h('th', k), h('td', v))));
+
+  const el = h('div.report',
+    h('div.report-bar',
+      h('b', '테크 라이더 리포트'),
+      h('span', EMBED ? '이 미리보기 환경에서는 인쇄가 막혀 있습니다. 직접 호스팅한 버전에서 PDF로 저장할 수 있습니다.' : '인쇄 대화상자에서 “PDF로 저장”을 선택하면 PDF로 내보낼 수 있습니다.'),
+      !EMBED && h('button.btn.primary', { onclick: () => window.print() }, icon(I.doc), '인쇄 / PDF 저장'),
+      h('button.btn', { onclick: () => el.remove() }, '닫기')),
+    h('div.paper',
+      h('header.rp-head', h('span.brand', h('span.logo', { html: LOGO }), h('b', 'BeamPlot')), h('span', date)),
+      h('h1', project.name),
+      h('img.rp-shot', { src: shot, alt: '씬 스냅샷' }),
+      h('p.rp-cap', `표시 모드: ${modeLabel}` + (scale && ['absolute', 'norm'].includes(project.settings.mode) ? ` · 스케일 최대 ${fmtInt(scale.max)} lx` : '') + (scale && project.settings.mode === 'deviation' ? ` · 목표 ${fmtInt(scale.target)} lx ±${project.settings.devRange}%` : '')),
+      h('h2', '프로젝트 개요'),
+      kv([
+        ['프로젝터 수', `${project.projectors.length}대`],
+        ['총 광출력', `${fmtInt(rows.reduce((a, r) => a + r.o.flux, 0))} lm`],
+        ['측정점 평균 조도', stats ? `${fmtInt(stats.avg)} lx (최소 ${fmtInt(stats.min)} / 최대 ${fmtInt(stats.max)})` : '–'],
+        ['총 중량 (본체)', rows.every((r) => r.o.model.weightKg) ? `약 ${fmt(rows.reduce((a, r) => a + r.o.model.weightKg, 0), 1)} kg` : '일부 모델 데이터시트 확인'],
+        ['주변광 가정', `${project.settings.ambient || 0} lx`],
+      ]),
+      h('h2', '프로젝터 목록'),
+      h('table.grid',
+        h('tr', ['#', '이름', '모델', '렌즈', '투사비', '거리', '화면 크기', '평균 lx'].map((t) => h('th', t))),
+        rows.map(({ p, o, info }, i) => h('tr',
+          h('td', i + 1), h('td', p.name), h('td', `${o.model.brand} ${o.model.model}`), h('td', o.lens.name), h('td', `${fmt(p.tr)}:1`),
+          h('td', info?.center ? `${fmt(info.center.distance, 1)} m` : '–'),
+          h('td', info?.center ? `${fmt(info.center.width, 1)} × ${fmt(info.center.height, 1)} m` : '–'),
+          h('td', info ? fmtInt(info.avg) : '–')))),
+      rows.map(({ p, o, info }, i) => h('section.rp-proj',
+        h('h2', h('i.dot', { style: { background: p.color } }), `${i + 1}. ${p.name}`),
+        h('div.rp-cols',
+          h('div', h('h3', '장비'), kv([
+            ['브랜드 / 모델', `${o.model.brand} ${o.model.model}`],
+            ['해상도', o.model.resLabel],
+            ['방식', o.model.tech],
+            ['광출력', `${fmtInt(o.model.lumens)} lm` + (p.brightness < 100 ? ` (설정 ${p.brightness}% → ${fmtInt(o.flux)} lm)` : '')],
+            ['무게', o.model.weightKg ? `약 ${o.model.weightKg} kg` : '데이터시트 확인'],
+          ]), h('h3', '렌즈'), kv([
+            ['렌즈', `${o.lens.name} (${o.lens.type})`],
+            ['투사비', `${fmt(p.tr)}:1 (범위 ${o.lens.tr[0]}–${o.lens.tr[1]})`],
+            ['렌즈 시프트', `V ${fmt(p.shiftV, 1)}% · H ${fmt(p.shiftH, 1)}%`],
+          ])),
+          h('div', h('h3', '위치 · 방향'), kv([
+            ['위치 X / Y / Z', `${p.pos.map((x) => fmt(x)).join(' / ')} m`],
+            ['틸트 / 팬 / 롤', `${p.rot.map((x) => fmt(x, 1)).join(' / ')} °`],
+            info?.center && ['투사 거리', `${fmt(info.center.distance)} m`],
+            info?.center && ['화면 크기', `${fmt(info.center.width)} × ${fmt(info.center.height)} m`],
+            info?.center && ['픽셀 크기', `${fmt(info.center.pxMm, 1)} mm/px`],
+          ]), h('h3', '13점 조도 (lx)'),
+          info ? h('div', h('div.ptgrid.print', [0, 1, 2, 3, 4, 5, 6, 7, 8].map((k) => h('span', info.list[k] ? fmtLux(info.list[k].lux) : '–'))),
+            h('p.rp-cap', `모서리: ${[9, 10, 11, 12].map((k) => (info.list[k] ? fmtLux(info.list[k].lux) : '–')).join(' · ')} — 평균 ${fmtInt(info.avg)} · 균일도 ${info.avg ? fmt((info.min / info.avg) * 100, 0) : '–'}%`))
+            : h('p.rp-cap', '숨겨진 프로젝터')))) ),
+      h('footer.rp-foot',
+        h('p', '조도는 제조사 정격 광출력이 화면 전체에 균일하게 분포한다고 가정한 이론값이며, 렌즈 투과율·줌 위치·표면 반사율·주변 환경에 따라 실제 값과 차이가 납니다. 설치 전 제조사 최신 데이터시트로 재확인하세요.'),
+        h('p', '스펙 출처: ', usedSources.map((s, i) => [i ? ' · ' : '', h('a', { href: s.url, target: '_blank', rel: 'noopener' }, s.label)])))));
+  document.body.append(el);
+}

@@ -1,0 +1,487 @@
+import { h, icon, I, fmt, fmtInt, toast, download, armed, fill, EMBED } from './dom.js';
+import { Engine, optics, fmtLux, SAMPLE_UV } from '../scene/engine.js';
+import { MAX_PROJECTORS } from '../scene/surfaceMaterial.js';
+import { BRANDS, MODELS, SOURCES, getModel, getLens, lensesFor, shiftRange, clamp } from '../data/projectors.js';
+import { saveProject, newProjector, uid, idbPut, idbDel, encodeShare } from '../store.js';
+import { go } from '../main.js';
+import { LOGO } from './home.js';
+import { openReport } from './report.js';
+
+const MODE_LIST = [
+  ['layout', '배치'], ['pattern', '테스트 패턴'], ['absolute', 'Absolute'], ['norm', 'Norm'], ['deviation', 'Deviation'],
+];
+const HEAT = ['absolute', 'norm', 'deviation'];
+
+export async function openEditor(app, project, { readOnly = false }) {
+  const ui = { sel: null, lensId: null, lensExpanded: false, gizmo: 'translate' };
+  const history = [JSON.stringify(project)];
+  let saveTimer = null, stats = null, scale = null, disposed = false;
+
+  // ── 골격 ────────────────────────────────────────────
+  const elTop = h('header.topbar');
+  const elLeft = h('aside.side.left');
+  const elRight = h('aside.side.right');
+  const elView = h('div.viewport');
+  const elLegend = h('div.legend');
+  const elTip = h('div.tip', { hidden: true });
+  const elLensBar = h('div.lensbar', { hidden: true });
+  const elHint = h('div.hint');
+  const elStage = h('div.stage', elView, elLegend, elTip, elLensBar, elHint);
+  const root = h(`div.editor${readOnly ? '.readonly' : ''}`, elTop, h('div.body', elLeft, elStage, elRight));
+  app.append(root);
+
+  const engine = new Engine(elView, {
+    readOnly,
+    onSelect: (sel) => { ui.sel = sel; drawLeft(); drawRight(); },
+    onGizmo: () => { if (!root.querySelector('.side.right :focus')) drawRight(); },
+    onCommit: () => save(),
+    onAimDone: () => drawHint(),
+    onStats: (s, sc) => { stats = s; scale = sc; drawLegend(); drawStats(); },
+    onHover: (hov) => drawTip(hov),
+    onFrame: (rect) => placeLensBar(rect),
+  });
+  await engine.setProject(project);
+  engine.frameAll();
+
+  // ── 상태 변경 ───────────────────────────────────────
+  const P = (id) => project.projectors.find((p) => p.id === id);
+  const O = (id) => project.objects.find((o) => o.id === id);
+
+  function save() {
+    if (readOnly) return;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      if (disposed) return;
+      const json = JSON.stringify(project);
+      if (json !== history[history.length - 1]) { history.push(json); if (history.length > 60) history.shift(); }
+      saveProject(project, engine.snapshot(360));
+      drawTopStatus('저장됨');
+    }, 500);
+    drawTopStatus('저장 중…');
+  }
+
+  async function undo() {
+    if (readOnly || history.length < 2) return;
+    history.pop();
+    const prev = JSON.parse(history[history.length - 1]);
+    for (const k of Object.keys(project)) delete project[k];
+    Object.assign(project, prev);
+    await engine.setProject(project);
+    engine.select(null);
+    engine.setLensView(null); ui.lensId = null; ui.lensExpanded = false;
+    saveProject(project, engine.snapshot(360));
+    drawAll();
+    toast('실행 취소');
+  }
+
+  function setProj(id, patch, redraw) {
+    const p = P(id);
+    Object.assign(p, patch);
+    const model = getModel(p.modelId), lens = getLens(model, p.lensId);
+    p.lensId = lens.id;
+    p.tr = +clamp(p.tr, lens.tr[0], lens.tr[1]).toFixed(3);
+    const r = shiftRange(model, lens);
+    p.shiftV = clamp(p.shiftV, r.v[0], r.v[1]); p.shiftH = clamp(p.shiftH, r.h[0], r.h[1]);
+    engine.syncProjector(id);
+    save();
+    if (redraw) { drawLeft(); drawRight(); }
+  }
+  function setObj(id, patch, redraw) {
+    Object.assign(O(id), patch);
+    engine.syncObject(id);
+    save();
+    if (redraw) { drawLeft(); drawRight(); }
+  }
+  function setSettings(patch, redraw = true) {
+    Object.assign(project.settings, patch);
+    engine.applySettings();
+    engine._rebuildLabels();
+    if (!readOnly) save();
+    if (redraw) { drawTop(); drawLegend(); drawRight(); }
+  }
+
+  function addProjector() {
+    if (project.projectors.length >= MAX_PROJECTORS) return toast(`프로젝터는 최대 ${MAX_PROJECTORS}대까지 지원합니다.`);
+    const last = project.projectors[project.projectors.length - 1];
+    const p = newProjector(project, last ? { modelId: last.modelId, lensId: last.lensId, tr: last.tr, pos: [last.pos[0] + 3, last.pos[1], last.pos[2]], rot: [...last.rot], shiftV: last.shiftV, shiftH: last.shiftH } : {});
+    project.projectors.push(p);
+    engine.syncProjector(p.id);
+    engine.select({ kind: 'projector', id: p.id });
+    save();
+  }
+  function duplicateSel() {
+    const s = ui.sel;
+    if (!s || readOnly) return;
+    if (s.kind === 'projector') {
+      if (project.projectors.length >= MAX_PROJECTORS) return toast(`프로젝터는 최대 ${MAX_PROJECTORS}대까지 지원합니다.`);
+      const src = P(s.id);
+      const p = newProjector(project, { ...structuredClone(src), id: uid(), name: `${src.name} 사본`, pos: [src.pos[0] + 2, src.pos[1], src.pos[2]], color: undefined });
+      if (!p.color) p.color = newProjector(project).color;
+      project.projectors.push(p);
+      engine.syncProjector(p.id);
+      engine.select({ kind: 'projector', id: p.id });
+    } else {
+      const src = O(s.id);
+      if (src.type === 'model' || src.type === 'ground') return toast('이 오브젝트는 복제할 수 없습니다.');
+      const o = { ...structuredClone(src), id: uid(), name: `${src.name} 사본`, pos: [src.pos[0] + 3, src.pos[1], src.pos[2]] };
+      project.objects.push(o);
+      engine.syncObject(o.id).then(() => engine.select({ kind: 'object', id: o.id }));
+    }
+    save();
+  }
+  function removeSel(sel = ui.sel) {
+    if (!sel || readOnly) return;
+    if (sel.kind === 'projector') {
+      project.projectors = project.projectors.filter((p) => p.id !== sel.id);
+      if (ui.lensId === sel.id) setLens(null);
+      engine.syncProjector(sel.id);
+    } else {
+      const o = O(sel.id);
+      if (o?.modelKey) idbDel(o.modelKey);
+      project.objects = project.objects.filter((x) => x.id !== sel.id);
+      engine.syncObject(sel.id);
+    }
+    engine.select(null);
+    save();
+  }
+  async function addObject(type, file) {
+    const n = project.objects.filter((o) => o.type === type).length + 1;
+    const o = { id: uid(), type, pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, visible: true };
+    if (type === 'box') Object.assign(o, { name: `박스 ${n}`, size: [4, 3, 4], pos: [0, 0, 8] });
+    if (type === 'plane') Object.assign(o, { name: `스크린 ${n}`, size: [8, 4.5], pos: [0, 1, 8] });
+    if (type === 'sample-building') Object.assign(o, { name: `샘플 건물 ${n}` });
+    if (type === 'model') {
+      o.name = file.name.replace(/\.[^.]+$/, '');
+      o.modelKey = `m_${uid()}`;
+      await idbPut(o.modelKey, { name: file.name, data: await file.arrayBuffer() });
+    }
+    project.objects.push(o);
+    await engine.syncObject(o.id);
+    const g = engine.objs.get(o.id);
+    if (g?.userData.missing) {
+      project.objects.pop(); engine.syncObject(o.id);
+      return toast('모델을 읽지 못했습니다. GLB/GLTF(단일 파일) 또는 OBJ를 사용해 주세요.');
+    }
+    const raw = g?.userData.rawSize;
+    if (raw && Math.max(...raw) > 300) {   // 수백 m 이상이면 mm 단위 모델로 보고 자동 변환
+      o.scale = 0.001; await engine.syncObject(o.id);
+      toast('mm 단위 모델로 보고 배율 0.001을 적용했습니다. 인스펙터에서 바꿀 수 있습니다.');
+    }
+    engine.select({ kind: 'object', id: o.id });
+    engine.frameAll();
+    save();
+  }
+  function setLens(id, expanded = false) {
+    ui.lensId = id; ui.lensExpanded = !!id && expanded;
+    engine.setLensView(id, ui.lensExpanded);
+    drawLeft(); drawLensBar(); drawHint();
+  }
+
+  // ── 상단 바 ─────────────────────────────────────────
+  let elStatus = h('span.status');
+  function drawTopStatus(t) { elStatus.textContent = t; }
+  function drawTop() {
+    const mode = project.settings.mode;
+    elStatus = h('span.status', readOnly ? '' : '저장됨');
+    fill(elTop, 
+      h('div.tb-left',
+        readOnly
+          ? h('span.brand.small', h('span.logo', { html: LOGO }), h('b', 'BeamPlot'))
+          : h('button.iconbtn', { title: '프로젝트 목록', onclick: () => go('#/') }, icon(I.back, 18)),
+        readOnly
+          ? h('span.pname', project.name)
+          : h('input.pname', { value: project.name, spellcheck: false, onchange: (e) => { project.name = e.target.value.trim() || '이름 없는 프로젝트'; save(); } }),
+        readOnly ? h('span.badge', '읽기 전용') : elStatus),
+      h('div.seg.modes', MODE_LIST.map(([k, label], i) =>
+        h(`button${mode === k ? '.on' : ''}${i === 2 ? '.sep' : ''}`, { onclick: () => setSettings({ mode: k }), title: MODE_TITLES[k] }, label))),
+      h('div.tb-right',
+        !readOnly && h('div.seg',
+          h(`button${ui.gizmo === 'translate' ? '.on' : ''}`, { title: '이동 (W)', onclick: () => setGizmo('translate') }, icon(I.move)),
+          h(`button${ui.gizmo === 'rotate' ? '.on' : ''}`, { title: '회전 (E)', onclick: () => setGizmo('rotate') }, icon(I.rotate))),
+        !readOnly && h('button.iconbtn', { title: '실행 취소 (Ctrl+Z)', onclick: undo }, icon(I.undo)),
+        h('button.iconbtn', { title: '전체 보기 (F)', onclick: () => engine.frameAll() }, icon(I.frame)),
+        h('button.btn', { onclick: () => openReport({ project, engine, stats, scale }) }, icon(I.doc), '리포트'),
+        !readOnly && h('button.btn.primary', { onclick: openShare }, icon(I.share), '공유'),
+        readOnly && h('button.btn', { onclick: () => go('#/') }, '내 프로젝트')));
+  }
+  function setGizmo(m) { ui.gizmo = m; engine.setGizmoMode(m); drawTop(); }
+
+  // ── 왼쪽: 씬 레이어 ─────────────────────────────────
+  function drawLeft() {
+    const modelInput = h('input', { type: 'file', accept: '.glb,.gltf,.obj', hidden: true, onchange: (e) => { if (e.target.files[0]) addObject('model', e.target.files[0]); e.target.value = ''; } });
+    const row = (kind, item, extra) => {
+      const on = ui.sel?.kind === kind && ui.sel.id === item.id;
+      return h(`div.layer${on ? '.on' : ''}${item.visible === false ? '.off' : ''}`, { onclick: () => engine.select({ kind, id: item.id }) },
+        kind === 'projector' ? h('i.dot', { style: { background: item.color } }) : h('i.sq'),
+        h('span.lname', item.name),
+        extra,
+        h('button.iconbtn.sm', { title: item.visible === false ? '표시' : '숨기기', onclick: (e) => { e.stopPropagation(); (kind === 'projector' ? setProj : setObj)(item.id, { visible: item.visible === false }, true); } }, icon(item.visible === false ? I.eyeOff : I.eye, 14)));
+    };
+    fill(elLeft, 
+      h('div.sec',
+        h('div.sec-head', h('span', '프로젝터', h('small', `${project.projectors.length}/${MAX_PROJECTORS}`)),
+          !readOnly && h('button.iconbtn.sm.accent', { title: '프로젝터 추가', onclick: addProjector }, icon(I.plus, 15))),
+        project.projectors.length
+          ? project.projectors.map((p) => row('projector', p,
+              h(`button.iconbtn.sm${ui.lensId === p.id ? '.accent' : ''}`, { title: '렌즈 뷰', onclick: (e) => { e.stopPropagation(); setLens(ui.lensId === p.id ? null : p.id); } }, icon(I.lens, 14))))
+          : h('p.muted', readOnly ? '프로젝터가 없습니다.' : '＋ 버튼으로 프로젝터를 추가하세요.')),
+      h('div.sec',
+        h('div.sec-head', h('span', '오브젝트'), modelInput),
+        project.objects.map((o) => row('object', o)),
+        !readOnly && h('div.addgrid',
+          h('button.chip', { onclick: () => modelInput.click() }, icon(I.upload, 13), '3D 모델 가져오기'),
+          h('button.chip', { onclick: () => addObject('plane') }, '스크린'),
+          h('button.chip', { onclick: () => addObject('box') }, '박스'),
+          h('button.chip', { onclick: () => addObject('sample-building') }, '샘플 건물')),
+        !readOnly && h('p.muted.small', 'GLB · GLTF(단일 파일) · OBJ 지원. 단위는 미터 기준이며 인스펙터에서 배율을 조정할 수 있습니다.')));
+  }
+
+  // ── 오른쪽: 인스펙터 ────────────────────────────────
+  const field = (label, control, unit) => h('label.field', h('span', label), control, unit && h('em', unit));
+  function numInput(value, { min, max, step = 0.1, onInput, onCommit, allowEmpty }) {
+    return h('input.num', { type: 'number', value, min, max, step, disabled: readOnly, placeholder: allowEmpty ? '자동' : '',
+      oninput: (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) onInput(v); else if (allowEmpty && e.target.value === '') onInput(null); },
+      onchange: () => onCommit?.() });
+  }
+  function slider(label, value, { min, max, step, unit, onInput }) {
+    const fixed = min === max;
+    const n = h('input.num', { type: 'number', value: fmt(value, 3), min, max, step, disabled: readOnly || fixed });
+    const r = h('input', { type: 'range', value, min, max: fixed ? min + 1 : max, step, disabled: readOnly || fixed });
+    const apply = (v, from) => { v = clamp(v, min, max); if (from !== n) n.value = fmt(v, 3); if (from !== r) r.value = v; onInput(v); };
+    r.addEventListener('input', () => apply(parseFloat(r.value), r));
+    n.addEventListener('input', () => { const v = parseFloat(n.value); if (isFinite(v)) apply(v, n); });
+    n.addEventListener('change', () => { n.value = fmt(clamp(parseFloat(n.value) || min, min, max), 3); });
+    return h('div.slider', h('div.slider-top', h('span', label), h('div.numwrap', n, unit && h('em', unit))), r,
+      h('div.slider-range', h('span', fixed ? '고정' : fmt(min, 3)), h('span', fixed ? '' : fmt(max, 3))));
+  }
+  const vec3 = (label, arr, names, step, onInput, unit) =>
+    h('div.vec', h('span.vec-label', label), h('div.vec-row', arr.map((v, i) =>
+      h('label', h('b', names[i]), numInput(fmt(v, 2), { step, onInput: (x) => { const a = [...arr]; a[i] = x; arr = a; onInput(a); } }), unit && i === 2 ? null : null))));
+
+  let elStats = h('div');
+  function drawRight() {
+    const s = ui.sel;
+    if (s?.kind === 'projector' && P(s.id)) return drawProjector(P(s.id));
+    if (s?.kind === 'object' && O(s.id)) return drawObject(O(s.id));
+    drawScene();
+  }
+
+  function drawProjector(p) {
+    const model = getModel(p.modelId), lens = getLens(model, p.lensId), range = shiftRange(model, lens);
+    const lenses = lensesFor(model);
+    const src = model.sources.map((k) => SOURCES[k]);
+    elStats = h('div.stats');
+    fill(elRight, 
+      h('div.insp-head', h('i.dot.lg', { style: { background: p.color } }),
+        readOnly ? h('b.title', p.name) : h('input.title', { value: p.name, onchange: (e) => setProj(p.id, { name: e.target.value || p.name }, true) }),
+        !readOnly && h('button.iconbtn.sm', { title: '복제 (Ctrl+D)', onclick: duplicateSel }, icon(I.copy, 15)),
+        !readOnly && h('button.iconbtn.sm.danger', { title: '삭제', onclick: armed(() => removeSel()) }, icon(I.trash, 15))),
+      h('div.sec', h('div.sec-head', h('span', '장비')),
+        field('브랜드', h('select', { disabled: readOnly, onchange: (e) => { const m = MODELS.find((x) => x.brand === e.target.value); setProj(p.id, { modelId: m.id, lensId: m.defaultLens, tr: 0 }, true); } },
+          BRANDS.map((b) => h('option', { value: b, selected: b === model.brand }, b)))),
+        field('모델', h('select', { disabled: readOnly, onchange: (e) => { const m = getModel(e.target.value); const keep = lensesFor(m).some((l) => l.id === p.lensId); setProj(p.id, { modelId: m.id, lensId: keep ? p.lensId : m.defaultLens }, true); } },
+          MODELS.filter((m) => m.brand === model.brand).map((m) => h('option', { value: m.id, selected: m.id === model.id }, `${m.model} · ${fmtInt(m.lumens)} lm`)))),
+        h('dl.spec',
+          h('dt', '광출력'), h('dd', `${fmtInt(model.lumens)} lm`),
+          h('dt', '해상도'), h('dd', model.resLabel),
+          h('dt', '방식'), h('dd', model.tech),
+          h('dt', '무게'), h('dd', model.weightKg ? `약 ${model.weightKg} kg${model.weightNote ? ` (${model.weightNote})` : ''}` : '데이터시트 확인'),
+          h('dt', '렌즈 시프트'), h('dd', `V ${rng(model.shiftV)}% · H ${rng(model.shiftH)}%`)),
+        h('p.src', '출처: ', src.map((x, i) => [i ? ' · ' : '', h('a', { href: x.url, target: '_blank', rel: 'noopener' }, x.label)]))),
+      h('div.sec', h('div.sec-head', h('span', '렌즈')),
+        field('렌즈', h('select', { disabled: readOnly, onchange: (e) => { const l = getLens(model, e.target.value); setProj(p.id, { lensId: l.id, tr: (l.tr[0] + l.tr[1]) / 2 }, true); } },
+          lenses.map((l) => h('option', { value: l.id, selected: l.id === lens.id }, `${l.name} · ${l.tr[0] === l.tr[1] ? l.tr[0] : `${l.tr[0]}–${l.tr[1]}`}:1`)))),
+        h('p.muted.small', lens.type, lens.note ? ` — ${lens.note}` : ''),
+        slider('투사비 (줌)', p.tr, { min: lens.tr[0], max: lens.tr[1], step: 0.001, unit: ':1', onInput: (v) => setProj(p.id, { tr: v }) }),
+        slider('수직 시프트', p.shiftV, { min: range.v[0], max: range.v[1], step: 0.5, unit: '%', onInput: (v) => setProj(p.id, { shiftV: v }) }),
+        slider('수평 시프트', p.shiftH, { min: range.h[0], max: range.h[1], step: 0.5, unit: '%', onInput: (v) => setProj(p.id, { shiftH: v }) }),
+        slider('밝기 (광원 출력)', p.brightness, { min: 10, max: 100, step: 1, unit: '%', onInput: (v) => setProj(p.id, { brightness: v }) })),
+      h('div.sec', h('div.sec-head', h('span', '위치 · 방향')),
+        vec3('위치 (m)', p.pos, ['X', 'Y', 'Z'], 0.1, (a) => setProj(p.id, { pos: a })),
+        vec3('회전 (°)', p.rot, ['틸트', '팬', '롤'], 1, (a) => setProj(p.id, { rot: a })),
+        h('div.btnrow',
+          !readOnly && h('button.btn.sm', { onclick: () => { engine.startAimPick(); drawHint('조준할 표면 지점을 클릭하세요'); } }, icon(I.target, 14), '표면 클릭해 조준'),
+          h('button.btn.sm', { onclick: () => setLens(p.id, true) }, icon(I.lens, 14), '렌즈 뷰'))),
+      h('div.sec', h('div.sec-head', h('span', '커버리지 · 조도')), elStats));
+    drawStats();
+  }
+
+  function drawStats() {
+    const s = ui.sel;
+    if (!stats || s?.kind !== 'projector' || !P(s.id)) { if (!s) drawSceneSummary(); return; }
+    const p = P(s.id), info = stats.points.get(p.id);
+    if (!info) { fill(elStats, h('p.muted', '숨겨진 프로젝터입니다.')); return; }
+    const c = info.center;
+    const grid = h('div.ptgrid', [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => h('span', info.list[i] ? fmtLux(info.list[i].lux) : '–')));
+    const corners = [9, 10, 11, 12].map((i) => (info.list[i] ? fmtLux(info.list[i].lux) : '–'));
+    fill(elStats, 
+      c ? h('dl.spec',
+        h('dt', '투사 거리'), h('dd', `${fmt(c.distance)} m`),
+        h('dt', '화면 크기'), h('dd', `${fmt(c.width)} × ${fmt(c.height)} m`),
+        h('dt', '픽셀 크기'), h('dd', `${fmt(c.pxMm, 1)} mm/px`),
+        h('dt', '13점 평균'), h('dd', `${fmtInt(info.avg)} lx`),
+        h('dt', '최소 / 최대'), h('dd', `${fmtInt(info.min)} / ${fmtInt(info.max)} lx`),
+        h('dt', '균일도 (최소/평균)'), h('dd', info.avg ? `${fmt((info.min / info.avg) * 100, 0)}%` : '–'))
+        : h('p.muted', '화면 중심이 표면에 닿지 않습니다. 방향을 조정해 주세요.'),
+      h('div.ptwrap', h('small', '13점 조도 (lx) — 9구역 중심'), grid, h('small', `모서리 4점: ${corners.join(' · ')}`),
+        info.hits < SAMPLE_UV.length && h('small.warn', `${SAMPLE_UV.length - info.hits}개 측정점이 표면을 벗어났습니다.`)));
+  }
+
+  function drawObject(o) {
+    const g = engine.objs.get(o.id);
+    const raw = g?.userData.rawSize;
+    fill(elRight, 
+      h('div.insp-head', h('i.sq.lg'),
+        readOnly ? h('b.title', o.name) : h('input.title', { value: o.name, onchange: (e) => setObj(o.id, { name: e.target.value || o.name }, true) }),
+        !readOnly && o.type !== 'ground' && h('button.iconbtn.sm.danger', { title: '삭제', onclick: armed(() => removeSel()) }, icon(I.trash, 15))),
+      h('div.sec', h('div.sec-head', h('span', '변환')),
+        vec3('위치 (m)', o.pos, ['X', 'Y', 'Z'], 0.1, (a) => setObj(o.id, { pos: a })),
+        vec3('회전 (°)', o.rot, ['X', 'Y', 'Z'], 1, (a) => setObj(o.id, { rot: a })),
+        o.type !== 'ground' && field('배율', numInput(o.scale || 1, { min: 0.001, step: 0.1, onInput: (v) => v > 0 && setObj(o.id, { scale: v }) }), '×'),
+        raw && h('p.muted.small', `원본 크기 ${raw.map((x) => fmt(x)).join(' × ')} m → 현재 ${raw.map((x) => fmt(x * (o.scale || 1))).join(' × ')} m. mm 단위 모델이면 배율 0.001을 입력하세요.`)),
+      o.size && h('div.sec', h('div.sec-head', h('span', '크기 (m)')),
+        h('div.vec', h('div.vec-row', o.size.map((v, i) =>
+          h('label', h('b', (o.type === 'ground' ? ['폭', '깊이'] : ['폭', '높이', '깊이'])[i]),
+            numInput(v, { min: 0.1, step: 0.1, onInput: (x) => { if (x > 0) { const sz = [...O(o.id).size]; sz[i] = x; setObj(o.id, { size: sz }); } } })))))),
+      g?.userData.missing && h('p.warn', '이 모델 파일은 이 브라우저에 저장되어 있지 않습니다. 모델을 다시 가져와 주세요.'));
+  }
+
+  function drawScene() {
+    const s = project.settings;
+    elStats = h('div.stats');
+    fill(elRight, 
+      h('div.insp-head', h('b.title', '씬 분석')),
+      h('div.sec', h('div.sec-head', h('span', '조도 스케일')),
+        field('Absolute 최대', numInput(s.maxLux ?? '', { min: 1, step: 50, allowEmpty: true, onInput: (v) => setSettings({ maxLux: v > 0 ? v : null }, false) }), 'lx'),
+        field('Deviation 목표', numInput(s.target ?? '', { min: 1, step: 50, allowEmpty: true, onInput: (v) => setSettings({ target: v > 0 ? v : null }, false) }), 'lx'),
+        field('Deviation 범위 ±', numInput(s.devRange, { min: 5, max: 200, step: 5, onInput: (v) => v > 0 && setSettings({ devRange: v }, false) }), '%'),
+        field('주변광', numInput(s.ambient || 0, { min: 0, step: 5, onInput: (v) => setSettings({ ambient: Math.max(0, v) }, false) }), 'lx'),
+        h('p.muted.small', '최대·목표 칸을 비워 두면 13점 측정값에서 자동으로 정합니다.'),
+        h('label.check', h('input', { type: 'checkbox', checked: s.showPoints, onchange: (e) => setSettings({ showPoints: e.target.checked }, false) }), '선택한 프로젝터의 13점 조도 표시')),
+      h('div.sec', h('div.sec-head', h('span', '프로젝터 요약')), elStats),
+      h('div.sec', h('p.muted.small', '조도는 정격 광출력이 화면 전체에 균일하게 분포한다고 가정한 이론값입니다. 렌즈 투과율·줌에 따른 밝기 변화·표면 반사율은 반영하지 않으므로 실제 설치 시 10–25% 여유를 두세요.')));
+    drawSceneSummary();
+  }
+  function drawSceneSummary() {
+    if (!stats || ui.sel) return;
+    fill(elStats, 
+      project.projectors.length ? h('table.sum',
+        h('tr', h('th', ''), h('th', '거리'), h('th', '화면 폭'), h('th', '평균 lx')),
+        project.projectors.map((p) => {
+          const info = stats.points.get(p.id);
+          return h('tr', { onclick: () => engine.select({ kind: 'projector', id: p.id }) },
+            h('td', h('i.dot', { style: { background: p.color } }), p.name),
+            h('td', info?.center ? `${fmt(info.center.distance, 1)} m` : '–'),
+            h('td', info?.center ? `${fmt(info.center.width, 1)} m` : '–'),
+            h('td', info ? fmtInt(info.avg) : '–'));
+        }),
+        h('tr.total', h('td', '전체 (중첩 포함)'), h('td', ''), h('td', ''), h('td', fmtInt(stats.avg))))
+      : h('p.muted', '프로젝터를 추가하면 요약이 표시됩니다.'));
+  }
+
+  // ── 뷰포트 오버레이 ─────────────────────────────────
+  function drawLegend() {
+    const s = project.settings;
+    if (!HEAT.includes(s.mode) || !scale) { elLegend.hidden = true; return; }
+    elLegend.hidden = false;
+    let grad, ticks, title;
+    if (s.mode === 'deviation') {
+      grad = 'linear-gradient(90deg,#1a38f2,#ededE6 50%,#f21a1a)';
+      const r = s.devRange;
+      ticks = [`−${r}%`, `${fmtInt(scale.target)} lx`, `+${r}%`];
+      title = `Deviation · 목표 ${fmtInt(scale.target)} lx${s.target ? '' : ' (자동)'}`;
+    } else {
+      grad = `linear-gradient(90deg,${TURBO.join(',')})`;
+      if (s.mode === 'norm') { ticks = ['0%', '50%', '100%']; title = `Norm · 100% = ${fmtInt(scale.max)} lx`; }
+      else { ticks = ['0', fmtInt(scale.max / 2), `${fmtInt(scale.max)} lx`]; title = `Absolute${s.maxLux ? '' : ' (자동 스케일)'}`; }
+    }
+    fill(elLegend, h('b', title), h('div.bar', { style: { background: grad } }), h('div.ticks', ticks.map((t) => h('span', t))));
+  }
+  function drawTip(hov) {
+    if (!hov) { elTip.hidden = true; return; }
+    elTip.hidden = false;
+    elTip.style.transform = `translate(${hov.x + 14}px, ${hov.y + 14}px)`;
+    fill(elTip, h('b', `${fmtInt(hov.total)} lx`),
+      hov.parts.map((x) => { const p = P(x.id); return h('span', h('i.dot', { style: { background: p?.color } }), `${p?.name ?? ''} ${fmtInt(x.lux)}`); }),
+      !hov.parts.length && h('span', '투사 영역 밖'));
+  }
+  function drawLensBar() {
+    const p = ui.lensId && P(ui.lensId);
+    elLensBar.hidden = !p;
+    if (!p) return;
+    fill(elLensBar, h('i.dot', { style: { background: p.color } }), h('span', `렌즈 뷰 · ${p.name}`),
+      h('button.iconbtn.sm', { title: ui.lensExpanded ? '작게' : '크게', onclick: () => setLens(p.id, !ui.lensExpanded) }, icon(I.expand, 13)),
+      h('button.iconbtn.sm', { title: '닫기', onclick: () => setLens(null) }, icon(I.close, 13)));
+  }
+  let lastRect = '';
+  function placeLensBar(rect) {
+    if (!rect || elLensBar.hidden) return;
+    const key = `${rect.x | 0},${rect.y | 0},${rect.w | 0},${rect.h | 0}`;
+    if (key === lastRect) return;
+    lastRect = key;
+    Object.assign(elLensBar.style, { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.w}px`, height: `${rect.h}px` });
+  }
+  function drawHint(text) {
+    elHint.textContent = text || (ui.lensExpanded ? 'Esc: 렌즈 뷰 닫기' : readOnly ? '드래그: 회전 · 휠: 줌 · 우클릭 드래그: 이동' : '드래그: 회전 · 휠: 줌 · 우클릭 드래그: 이동 · W/E: 이동/회전 · F: 전체 보기');
+  }
+
+  // ── 공유 ────────────────────────────────────────────
+  async function openShare() {
+    const code = await encodeShare(project);
+    const url = `${location.origin}${location.pathname}#v=${code}`;
+    const hasModel = project.objects.some((o) => o.type === 'model');
+    const copy = async (text, label) => { try { await navigator.clipboard.writeText(text); toast(`${label} 복사됨`); } catch { toast('복사하지 못했습니다. 직접 선택해 복사해 주세요.'); } };
+    const dlg = h('div.modal', { onclick: (e) => e.target === dlg && dlg.remove() },
+      h('div.dialog',
+        h('div.dlg-head', h('b', '읽기 전용 뷰 공유'), h('button.iconbtn', { onclick: () => dlg.remove() }, icon(I.close))),
+        h('p', '받는 사람은 씬을 돌려 보고, 모드를 바꾸고, 렌즈 뷰와 조도를 확인할 수 있지만 편집은 할 수 없습니다. 씬 데이터가 ' + (EMBED ? '코드' : '링크') + ' 자체에 담기므로 서버 업로드가 없습니다.'),
+        h('textarea.text.mono', { readOnly: true, rows: 3, value: EMBED ? code : url, onfocus: (e) => e.target.select() }),
+        h('div.btnrow',
+          !EMBED && h('button.btn.primary', { onclick: () => copy(url, '링크') }, '링크 복사'),
+          h(`button.btn${EMBED ? '.primary' : ''}`, { onclick: () => copy(code, '공유 코드') }, EMBED ? '공유 코드 복사' : '코드만 복사'),
+          !EMBED && h('a.btn', { href: url, target: '_blank', rel: 'noopener' }, '새 탭에서 열기'),
+          !EMBED && h('button.btn.ghost', { onclick: () => download(`${project.name}.beamplot.json`, JSON.stringify({ ...project, objects: project.objects.filter((o) => o.type !== 'model') }, null, 1)) }, '프로젝트 파일 저장')),
+        EMBED && h('p.muted.small', '이 미리보기 버전에서는 코드로 공유합니다. 직접 호스팅하면 주소 하나로 열리는 읽기 전용 링크가 만들어집니다.'),
+        hasModel && h('p.warn', '가져온 3D 모델 파일은 링크에 포함되지 않습니다. 받는 사람에게는 기본 도형과 프로젝터만 보입니다.'),
+        h('p.muted.small', '코드는 홈 화면의 “공유받은 씬 열기”에 붙여 넣어 열 수 있습니다.')));
+    root.append(dlg);
+  }
+
+  // ── 단축키 ──────────────────────────────────────────
+  function onKey(e) {
+    if (e.target.closest('input, textarea, select')) return;
+    if (document.querySelector('.report, .modal')) { if (e.key === 'Escape') document.querySelector('.modal')?.remove(); return; }
+    const k = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); undo(); }
+    else if ((e.ctrlKey || e.metaKey) && k === 'd') { e.preventDefault(); duplicateSel(); }
+    else if (e.ctrlKey || e.metaKey) return;
+    else if (k === 'w' && !readOnly) setGizmo('translate');
+    else if (k === 'e' && !readOnly) setGizmo('rotate');
+    else if (k === 'f') engine.frameAll();
+    else if (k === 'delete' || k === 'backspace') { if (ui.sel && !(ui.sel.kind === 'object' && O(ui.sel.id)?.type === 'ground')) removeSel(); }
+    else if (k === 'escape') { if (ui.lensExpanded) setLens(ui.lensId, false); else engine.select(null); }
+  }
+  window.addEventListener('keydown', onKey);
+
+  function drawAll() { drawTop(); drawLeft(); drawRight(); drawLegend(); drawLensBar(); drawHint(); }
+  drawAll();
+
+  return () => {
+    disposed = true;
+    clearTimeout(saveTimer);
+    if (!readOnly) { try { saveProject(project, engine.snapshot(360)); } catch { /* noop */ } }
+    window.removeEventListener('keydown', onKey);
+    engine.dispose();
+    root.remove();
+  };
+}
+
+const rng = ([a, b]) => (a === -b ? `±${b}` : `${a > 0 ? '+' : ''}${a} ~ +${b}`);
+const MODE_TITLES = {
+  layout: '프로젝터별 투사 영역을 색으로 표시',
+  pattern: '테스트 패턴을 실제 지오메트리에 투사',
+  absolute: '절대 조도(lx) 히트맵',
+  norm: '씬 최대값 대비 상대 조도',
+  deviation: '목표 조도 대비 편차',
+};
+const TURBO = ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#faba39', '#f66b19', '#cb2a04', '#7a0403'];
