@@ -1,0 +1,285 @@
+//! NDI 수신(실험적). NDI 런타임(libndi)은 앱에 넣지 않고, 사용자가 설치한 것을 실행 중에 불러온다.
+//! 받은 프레임은 RGBA로 줄여(가로 최대 1280) 최신 한 장만 들고 있다가 웹뷰가 가져간다.
+
+use std::{
+    collections::HashMap,
+    ffi::{c_char, c_void, CStr, CString},
+    sync::{
+        atomic::{AtomicBool, AtomicU32, Ordering},
+        Arc, Mutex, OnceLock,
+    },
+    thread,
+};
+
+use libloading::Library;
+
+const MAX_W: usize = 1280;
+const RECV_COLOR_RGBX_RGBA: i32 = 2;
+const RECV_BANDWIDTH_HIGHEST: i32 = 100;
+const FRAME_TYPE_VIDEO: i32 = 1;
+const FRAME_TYPE_ERROR: i32 = 4;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Source {
+    p_ndi_name: *const c_char,
+    p_url_address: *const c_char,
+}
+
+#[repr(C)]
+struct FindCreate {
+    show_local_sources: bool,
+    p_groups: *const c_char,
+    p_extra_ips: *const c_char,
+}
+
+#[repr(C)]
+struct RecvCreateV3 {
+    source_to_connect_to: Source,
+    color_format: i32,
+    bandwidth: i32,
+    allow_video_fields: bool,
+    p_ndi_recv_name: *const c_char,
+}
+
+#[repr(C)]
+struct VideoFrameV2 {
+    xres: i32,
+    yres: i32,
+    fourcc: i32,
+    frame_rate_n: i32,
+    frame_rate_d: i32,
+    picture_aspect_ratio: f32,
+    frame_format_type: i32,
+    timecode: i64,
+    p_data: *mut u8,
+    line_stride_in_bytes: i32,
+    p_metadata: *const c_char,
+    timestamp: i64,
+}
+
+struct Api {
+    _lib: Library,
+    find_create: unsafe extern "C" fn(*const FindCreate) -> *mut c_void,
+    find_wait: unsafe extern "C" fn(*mut c_void, u32) -> bool,
+    find_sources: unsafe extern "C" fn(*mut c_void, *mut u32) -> *const Source,
+    recv_create: unsafe extern "C" fn(*const RecvCreateV3) -> *mut c_void,
+    recv_capture: unsafe extern "C" fn(*mut c_void, *mut VideoFrameV2, *mut c_void, *mut c_void, u32) -> i32,
+    recv_free_video: unsafe extern "C" fn(*mut c_void, *const VideoFrameV2),
+    recv_destroy: unsafe extern "C" fn(*mut c_void),
+}
+unsafe impl Send for Api {}
+unsafe impl Sync for Api {}
+
+struct Finder(*mut c_void);
+unsafe impl Send for Finder {}
+
+#[derive(Default)]
+struct Frame {
+    w: u32,
+    h: u32,
+    seq: u32,
+    data: Vec<u8>,
+}
+
+struct Receiver {
+    stop: Arc<AtomicBool>,
+    frame: Arc<Mutex<Frame>>,
+}
+
+static API: OnceLock<Result<Api, String>> = OnceLock::new();
+static FINDER: Mutex<Option<Finder>> = Mutex::new(None);
+static RECEIVERS: OnceLock<Mutex<HashMap<u32, Receiver>>> = OnceLock::new();
+static NEXT_ID: AtomicU32 = AtomicU32::new(1);
+
+fn receivers() -> &'static Mutex<HashMap<u32, Receiver>> {
+    RECEIVERS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn candidates() -> Vec<String> {
+    let mut v = Vec::new();
+    for key in ["NDI_RUNTIME_DIR_V6", "NDI_RUNTIME_DIR_V5", "NDI_RUNTIME_DIR_V4"] {
+        if let Ok(dir) = std::env::var(key) {
+            v.push(format!("{dir}/libndi.dylib"));
+        }
+    }
+    for p in [
+        "/usr/local/lib/libndi.dylib",
+        "/Library/NDI SDK for Apple/lib/macOS/libndi.dylib",
+        "/Library/NDI Advanced SDK for Apple/lib/macOS/libndi_advanced.dylib",
+        "/opt/homebrew/lib/libndi.dylib",
+        "libndi.dylib",
+    ] {
+        v.push(p.to_string());
+    }
+    v
+}
+
+fn load() -> Result<Api, String> {
+    for path in candidates() {
+        let Ok(lib) = (unsafe { Library::new(&path) }) else { continue };
+        unsafe {
+            macro_rules! sym {
+                ($name:literal) => {
+                    *lib.get($name).map_err(|e| e.to_string())?
+                };
+            }
+            let init: unsafe extern "C" fn() -> bool = sym!(b"NDIlib_initialize\0");
+            if !init() {
+                return Err("NDI를 초기화하지 못했습니다(지원하지 않는 CPU).".into());
+            }
+            return Ok(Api {
+                find_create: sym!(b"NDIlib_find_create_v2\0"),
+                find_wait: sym!(b"NDIlib_find_wait_for_sources\0"),
+                find_sources: sym!(b"NDIlib_find_get_current_sources\0"),
+                recv_create: sym!(b"NDIlib_recv_create_v3\0"),
+                recv_capture: sym!(b"NDIlib_recv_capture_v2\0"),
+                recv_free_video: sym!(b"NDIlib_recv_free_video_v2\0"),
+                recv_destroy: sym!(b"NDIlib_recv_destroy\0"),
+                _lib: lib,
+            });
+        }
+    }
+    Err("NDI 런타임을 찾지 못했습니다. NDI Tools(또는 NDI Runtime)를 설치한 뒤 앱을 다시 열어 주세요.".into())
+}
+
+fn api() -> Result<&'static Api, String> {
+    API.get_or_init(load).as_ref().map_err(|e| e.clone())
+}
+
+/// 네트워크에서 보이는 NDI 소스 이름 목록
+#[tauri::command]
+pub async fn ndi_sources() -> Result<Vec<String>, String> {
+    let api = api()?;
+    let mut guard = FINDER.lock().map_err(|e| e.to_string())?;
+    let first = guard.is_none();
+    if first {
+        let cfg = FindCreate { show_local_sources: true, p_groups: std::ptr::null(), p_extra_ips: std::ptr::null() };
+        let inst = unsafe { (api.find_create)(&cfg) };
+        if inst.is_null() {
+            return Err("NDI 검색을 시작하지 못했습니다.".into());
+        }
+        *guard = Some(Finder(inst));
+    }
+    let inst = guard.as_ref().map(|f| f.0).unwrap();
+    let mut names = Vec::new();
+    unsafe {
+        (api.find_wait)(inst, if first { 1500 } else { 300 });
+        let mut n: u32 = 0;
+        let list = (api.find_sources)(inst, &mut n);
+        if !list.is_null() {
+            for i in 0..n.min(64) as usize {
+                let s = *list.add(i);
+                if !s.p_ndi_name.is_null() {
+                    names.push(CStr::from_ptr(s.p_ndi_name).to_string_lossy().into_owned());
+                }
+            }
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
+/// RGBA 프레임을 가로 MAX_W 이하로 줄이면서 위아래를 뒤집어(텍스처 좌표계) 담는다.
+unsafe fn store(frame: &Mutex<Frame>, v: &VideoFrameV2) {
+    let (w, h, stride) = (v.xres as usize, v.yres as usize, v.line_stride_in_bytes as usize);
+    if v.p_data.is_null() || w == 0 || h == 0 || w > 16384 || h > 16384 || stride < w * 4 {
+        return;
+    }
+    let step = w.div_ceil(MAX_W).max(1);
+    let (ow, oh) = (w / step, h / step);
+    if ow == 0 || oh == 0 {
+        return;
+    }
+    let src = std::slice::from_raw_parts(v.p_data, stride * h);
+    let mut out = vec![0u8; ow * oh * 4];
+    for oy in 0..oh {
+        let row = &src[(oy * step) * stride..];
+        let dst = &mut out[(oh - 1 - oy) * ow * 4..(oh - oy) * ow * 4];
+        for ox in 0..ow {
+            let s = ox * step * 4;
+            dst[ox * 4..ox * 4 + 3].copy_from_slice(&row[s..s + 3]);
+            dst[ox * 4 + 3] = 255;
+        }
+    }
+    if let Ok(mut f) = frame.lock() {
+        f.w = ow as u32;
+        f.h = oh as u32;
+        f.seq = f.seq.wrapping_add(1).max(1);
+        f.data = out;
+    }
+}
+
+/// 소스에 연결하고 수신 스레드를 띄운다. 반환값은 수신기 id
+#[tauri::command]
+pub fn ndi_connect(name: String) -> Result<u32, String> {
+    let api = api()?;
+    if name.len() > 256 {
+        return Err("bad source name".into());
+    }
+    let cname = CString::new(name).map_err(|e| e.to_string())?;
+    let mut map = receivers().lock().map_err(|e| e.to_string())?;
+    if map.len() >= 8 {
+        return Err("NDI 입력은 최대 8개까지 열 수 있습니다.".into());
+    }
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let stop = Arc::new(AtomicBool::new(false));
+    let frame = Arc::new(Mutex::new(Frame::default()));
+    let (stop2, frame2) = (stop.clone(), frame.clone());
+    thread::Builder::new()
+        .name(format!("ndi-recv-{id}"))
+        .spawn(move || unsafe {
+            let recv_name = CString::new("One Simulation").unwrap();
+            let cfg = RecvCreateV3 {
+                source_to_connect_to: Source { p_ndi_name: cname.as_ptr(), p_url_address: std::ptr::null() },
+                color_format: RECV_COLOR_RGBX_RGBA,
+                bandwidth: RECV_BANDWIDTH_HIGHEST,
+                allow_video_fields: false,
+                p_ndi_recv_name: recv_name.as_ptr(),
+            };
+            let inst = (api.recv_create)(&cfg);
+            if inst.is_null() {
+                return;
+            }
+            while !stop2.load(Ordering::Relaxed) {
+                let mut v: VideoFrameV2 = std::mem::zeroed();
+                match (api.recv_capture)(inst, &mut v, std::ptr::null_mut(), std::ptr::null_mut(), 500) {
+                    FRAME_TYPE_VIDEO => {
+                        store(&frame2, &v);
+                        (api.recv_free_video)(inst, &v);
+                    }
+                    FRAME_TYPE_ERROR => break,
+                    _ => {}
+                }
+            }
+            (api.recv_destroy)(inst);
+        })
+        .map_err(|e| e.to_string())?;
+    map.insert(id, Receiver { stop, frame });
+    Ok(id)
+}
+
+/// 최신 프레임: [w u32][h u32][seq u32] + RGBA. `since`와 같은 프레임이면 헤더만(w = 0) 돌려준다.
+#[tauri::command]
+pub fn ndi_frame(id: u32, since: u32) -> Result<tauri::ipc::Response, String> {
+    let map = receivers().lock().map_err(|e| e.to_string())?;
+    let r = map.get(&id).ok_or("closed")?;
+    let f = r.frame.lock().map_err(|e| e.to_string())?;
+    let fresh = f.seq != since && f.seq != 0;
+    let mut out = Vec::with_capacity(12 + if fresh { f.data.len() } else { 0 });
+    out.extend_from_slice(&(if fresh { f.w } else { 0 }).to_le_bytes());
+    out.extend_from_slice(&(if fresh { f.h } else { 0 }).to_le_bytes());
+    out.extend_from_slice(&f.seq.to_le_bytes());
+    if fresh {
+        out.extend_from_slice(&f.data);
+    }
+    Ok(tauri::ipc::Response::new(out))
+}
+
+#[tauri::command]
+pub fn ndi_disconnect(id: u32) -> Result<(), String> {
+    if let Some(r) = receivers().lock().map_err(|e| e.to_string())?.remove(&id) {
+        r.stop.store(true, Ordering::Relaxed);
+    }
+    Ok(())
+}

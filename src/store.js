@@ -216,6 +216,11 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
       const base = [0, 0, 1, 0, 1, 1, 0, 1];
       c.qc = base.map((b, i) => (b ? num(p.qc[i], 1, 0.55, 1) : num(p.qc[i], 0, 0, 0.45)));
     }
+    if (p.source && typeof p.source === 'object' && idOk(p.source.id)) c.source = { id: p.source.id, label: str(p.source.label, '입력 영상', 80) };
+    if (Array.isArray(p.crop) && p.crop.length === 4) {   // 입력 영상에서 쓸 영역 [x, y, w, h] (0..1, 왼쪽 위 기준)
+      const w = num(p.crop[2], 1, 0.02, 1), hh = num(p.crop[3], 1, 0.02, 1);
+      c.crop = [num(p.crop[0], 0, 0, 1 - w), num(p.crop[1], 0, 0, 1 - hh), w, hh];
+    }
     if (p.mount && typeof p.mount === 'object') c.mount = { type: p.mount.type === 'ceiling' ? 'ceiling' : 'none', pole: num(p.mount.pole, 0.6, 0.2, 3) };
     out.projectors.push(c);
   }

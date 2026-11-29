@@ -96,3 +96,10 @@ npm run build:single   # dist-single/index.html 단일 파일
 - **처음 열 때** — Apple 개발자 서명이 없는 빌드라 "손상되었기 때문에 열 수 없습니다" 또는 "확인되지 않은 개발자" 경고가 뜹니다. 앱을 응용 프로그램 폴더로 옮긴 뒤 터미널에서 `xattr -cr "/Applications/One Simulation.app"`을 한 번 실행하면 열립니다.
 
 직접 빌드: Rust와 Xcode 명령줄 도구를 설치하고 `npm ci && npm run app:build` (개발 실행은 `npm run app:dev`). main에 푸시하면 GitHub Actions가 유니버설 `.dmg`를 빌드해 `package.json` 버전의 Release에 올립니다.
+
+## 입력 영상
+
+프로젝터 인스펙터의 '입력 영상'에서 프로젝터마다 다른 소스를 물립니다: 영상·이미지 파일, 화면·창 캡처, 카메라, 그리고 맥 앱에서는 NDI(실험적).
+'투사 화면' 모드에서 퀵 코너·거리별 밝기와 함께 보이고, '사용 영역'으로 넓은 영상 하나를 여러 프로젝터가 나눠 쓸 수 있습니다. 입력은 실행 중에만 유지됩니다.
+
+NDI는 앱에 포함하지 않고 Mac에 설치된 NDI 런타임(`libndi.dylib`, NDI Tools 또는 NDI Runtime에 포함)을 실행 중에 불러옵니다. NDI®는 Vizrt NDI AB의 등록 상표입니다.

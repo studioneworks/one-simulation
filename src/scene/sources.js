@@ -1,0 +1,132 @@
+// 프로젝터에 물리는 영상 입력(세션 동안만 유지). 영상/이미지 파일, 화면·창 캡처, 카메라.
+import * as THREE from 'three';
+import { desk } from '../desktop.js';
+
+/** 이번 실행 동안 열어 둔 소스 목록 — 에디터를 닫았다 열어도 유지된다 */
+export const SOURCES = [];
+const uid = () => Math.random().toString(36).slice(2, 10);
+const listeners = new Set();
+export const onSourcesChange = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
+const changed = () => listeners.forEach((fn) => fn());
+
+export const getSource = (id) => SOURCES.find((s) => s.id === id) || null;
+
+function add(src) { SOURCES.push(src); changed(); return src; }
+
+function videoSource(kind, label, video, cleanup) {
+  const texture = new THREE.VideoTexture(video);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return add({
+    id: uid(), kind, label, texture, live: true, video,
+    size: () => [video.videoWidth || 16, video.videoHeight || 9],
+    stop() { try { video.pause(); } catch { /* noop */ } cleanup?.(); texture.dispose(); },
+  });
+}
+
+async function startVideo(video) {
+  video.muted = true; video.playsInline = true; video.autoplay = true;
+  const playing = video.play().catch(() => {});
+  if (video.readyState < 1) {
+    await new Promise((res, rej) => {
+      video.addEventListener('loadedmetadata', res, { once: true });
+      video.addEventListener('error', () => rej(new Error('video error')), { once: true });
+      setTimeout(() => rej(new Error('video timeout')), 15000);
+    });
+  }
+  await playing;
+}
+
+function pickFile(accept) {
+  return new Promise((res) => {
+    const input = document.createElement('input');
+    input.type = 'file'; input.accept = accept;
+    input.onchange = () => res(input.files[0] || null);
+    input.oncancel = () => res(null);
+    input.click();
+  });
+}
+
+/** kind: 'file' | 'screen' | 'camera'. 취소하면 null, 실패하면 예외 */
+export async function openSource(kind) {
+  if (kind === 'file') {
+    const f = await pickFile('video/*,image/*');
+    if (!f) return null;
+    const url = URL.createObjectURL(f);
+    const label = f.name.slice(0, 60);
+    if (f.type.startsWith('image/')) {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const texture = new THREE.Texture(img);
+      texture.colorSpace = THREE.SRGBColorSpace; texture.needsUpdate = true;
+      return add({ id: uid(), kind: 'image', label, texture, live: false, size: () => [img.naturalWidth, img.naturalHeight], stop() { URL.revokeObjectURL(url); texture.dispose(); } });
+    }
+    const video = document.createElement('video');
+    video.loop = true; video.src = url;
+    await startVideo(video);
+    return videoSource('file', label, video, () => { video.removeAttribute('src'); video.load(); URL.revokeObjectURL(url); });
+  }
+  const md = navigator.mediaDevices;
+  if (kind === 'screen') {
+    if (!md?.getDisplayMedia) throw new Error('unsupported');
+    const stream = await md.getDisplayMedia({ video: { frameRate: 30 }, audio: false });
+    return streamSource('screen', stream, '화면 캡처');
+  }
+  if (kind === 'camera') {
+    if (!md?.getUserMedia) throw new Error('unsupported');
+    const stream = await md.getUserMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+    return streamSource('camera', stream, '카메라');
+  }
+  throw new Error('unknown source');
+}
+
+async function streamSource(kind, stream, fallback) {
+  const track = stream.getVideoTracks()[0];
+  const video = document.createElement('video');
+  video.srcObject = stream;
+  await startVideo(video);
+  const n = SOURCES.filter((s) => s.kind === kind).length + 1;
+  const src = videoSource(kind, `${(track?.label || fallback).slice(0, 48)}${n > 1 ? ` #${n}` : ''}`, video, () => stream.getTracks().forEach((t) => t.stop()));
+  // 사용자가 브라우저의 "공유 중지"를 누르면 목록에서도 뺀다
+  track?.addEventListener('ended', () => closeSource(src.id));
+  return src;
+}
+
+export function closeSource(id) {
+  const i = SOURCES.findIndex((s) => s.id === id);
+  if (i < 0) return;
+  const [src] = SOURCES.splice(i, 1);
+  src.stop();
+  changed();
+}
+
+/** 맥 앱: NDI 소스에 연결. 네이티브 쪽이 받은 최신 프레임을 주기적으로 가져와 텍스처에 올린다 */
+export async function openNdi(name) {
+  const rid = await desk.ndiConnect(name);
+  const texture = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = texture.magFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  let seq = 0, alive = true, size = [16, 9], fails = 0;
+  const src = add({ id: uid(), kind: 'ndi', label: name.slice(0, 60), texture, live: true, size: () => size,
+    stop() { alive = false; desk.ndiDisconnect(rid).catch(() => {}); texture.dispose(); } });
+  const pump = async () => {
+    if (!alive) return;
+    try {
+      const buf = new Uint8Array(await desk.ndiFrame(rid, seq));
+      const dv = new DataView(buf.buffer, buf.byteOffset, 12);
+      const w = dv.getUint32(0, true), h = dv.getUint32(4, true);
+      seq = dv.getUint32(8, true);
+      if (w && h && buf.length >= 12 + w * h * 4) {
+        const data = buf.subarray(12, 12 + w * h * 4);
+        if (texture.image.width !== w || texture.image.height !== h) { texture.dispose(); texture.image = { data, width: w, height: h }; } else texture.image.data = data;
+        texture.needsUpdate = true;
+        size = [w, h];
+      }
+      fails = 0;
+    } catch { if (++fails > 20) { closeSource(src.id); return; } }
+    setTimeout(pump, 33);
+  };
+  pump();
+  return src;
+}

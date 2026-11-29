@@ -10,6 +10,7 @@ const csp = (desktop) => [
   "img-src 'self' data: blob:",
   `connect-src 'self' data: blob:${desktop ? ' ipc: http://ipc.localhost' : ''}`,
   "font-src 'self'",
+  "media-src 'self' blob: mediastream:",
   "base-uri 'none'",
   "form-action 'none'",
   "object-src 'none'",

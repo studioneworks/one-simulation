@@ -2,6 +2,8 @@
 //! 프로젝트는 사용자가 고른 폴더(기본: 문서/One Simulation)에 `.onesim` 파일로 둔다.
 //! 웹뷰에는 파일 시스템 권한을 주지 않고, 아래 명령으로만 그 폴더를 읽고 쓴다.
 
+mod ndi;
+
 use std::{
     collections::HashMap,
     fs,
@@ -367,7 +369,11 @@ pub fn run() {
             read_external,
             take_pending,
             export_file,
-            print_page
+            print_page,
+            ndi::ndi_sources,
+            ndi::ndi_connect,
+            ndi::ndi_frame,
+            ndi::ndi_disconnect
         ])
         .build(tauri::generate_context!())
         .expect("failed to start One Simulation")

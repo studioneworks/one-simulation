@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSCameraUsageDescription</key>
+  <string>카메라 영상을 프로젝터 입력으로 미리 보기 위해 사용합니다.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>같은 네트워크의 NDI 영상 소스를 찾고 받기 위해 사용합니다.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_ndi._tcp</string>
+  </array>
+</dict>
+</plist>

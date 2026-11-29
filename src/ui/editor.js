@@ -5,11 +5,12 @@ import { BRANDS, MODELS, SOURCES, getModel, getLens, lensesFor, shiftRange, clam
 import { saveProject, newProjector, uid, idbPut, idbDel, encodeShare, exportBundle, requestPersistence, EXTRA_EXT, MAX_EXTRAS } from '../store.js';
 import { go } from '../main.js';
 import { DESKTOP, desk } from '../desktop.js';
+import { SOURCES as INPUTS, getSource, openSource, openNdi, closeSource, onSourcesChange } from '../scene/sources.js';
 import { LOGO } from './home.js';
 import { openReport } from './report.js';
 
 const MODE_LIST = [
-  ['layout', '배치'], ['pattern', '테스트 패턴'], ['absolute', 'Absolute'], ['norm', 'Norm'], ['deviation', 'Deviation'],
+  ['layout', '배치'], ['pattern', '투사 화면'], ['absolute', 'Absolute'], ['norm', 'Norm'], ['deviation', 'Deviation'],
 ];
 const HEAT = ['absolute', 'norm', 'deviation'];
 
@@ -128,6 +129,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     Object.assign(project, prev);
     await engine.setProject(project);
     engine.select(null);
+    applySources();
     engine.setLensView(null); ui.lensId = null; ui.lensExpanded = false;
     saveProject(project, engine.snapshot(360));
     drawAll();
@@ -379,8 +381,78 @@ export async function openEditor(app, project, { readOnly = false }) {
           h('button.btn.sm', { onclick: () => setLens(p.id, true) }, icon(I.lens, 14), '렌즈 뷰'))),
       mountSection(p),
       cornerSection(p),
+      !readOnly && sourceSection(p),
       h('div.sec', h('div.sec-head', h('span', '커버리지 · 조도')), elStats));
     drawStats();
+  }
+
+  // ── 입력 영상 (프로젝터마다 다른 소스) ───────────────────
+  function applySources() {
+    for (const p of project.projectors) engine.setContent(p.id, p.source ? getSource(p.source.id) : null);
+  }
+  const SRC_KIND = { file: '영상 파일', image: '이미지', screen: '화면·창', camera: '카메라', ndi: 'NDI' };
+  async function pickSource(p, value) {
+    let src = null;
+    if (value.startsWith('+')) {
+      try { src = value === '+ndi' ? await pickNdi() : await openSource(value.slice(1)); } catch (err) {
+        toast(err?.name === 'NotAllowedError' ? '권한이 거부되었습니다. 브라우저/시스템 설정에서 허용해 주세요.' : '이 환경에서는 사용할 수 없는 입력입니다.');
+      }
+      if (!src) { drawRight(); return; }
+    } else if (value) src = getSource(value);
+    const patch = { source: src ? { id: src.id, label: src.label } : null };
+    if (!src) patch.crop = null;
+    setProj(p.id, patch, true);
+    applySources();
+    if (src && project.settings.mode !== 'pattern') setSettings({ mode: 'pattern' });
+  }
+  /** 맥 앱: 네트워크의 NDI 소스 목록에서 고르기 */
+  function pickNdi() {
+    return new Promise((resolve) => {
+      const list = h('div.backups');
+      const close = (v) => { dlg.remove(); resolve(v); };
+      const load = async () => {
+        fill(list, h('p.muted', 'NDI 소스를 찾는 중…'));
+        try {
+          const names = await desk.ndiSources();
+          fill(list, names.length
+            ? names.map((n) => h('button.btn', { onclick: async () => { try { close(await openNdi(n)); } catch { toast('NDI 소스에 연결하지 못했습니다.'); close(null); } } }, n))
+            : h('p.muted', '보이는 NDI 소스가 없습니다. 보내는 쪽이 같은 네트워크에 있는지 확인하고 새로 고쳐 주세요.'));
+        } catch (err) { fill(list, h('p.muted', String(err))); }
+      };
+      const dlg = h('div.modal', { onclick: (e) => e.target === dlg && close(null) },
+        h('div.dialog', h('h3', 'NDI 소스'),
+          h('p.muted.small', 'NDI Tools(또는 NDI Runtime)가 이 Mac에 설치되어 있어야 합니다. 처음 실행하면 macOS가 로컬 네트워크 접근 허용을 묻습니다.'),
+          list,
+          h('div.btnrow', h('button.btn', { onclick: load }, '새로 고침'), h('button.btn', { onclick: () => close(null) }, '닫기'))));
+      document.body.append(dlg);
+      load();
+    });
+  }
+  function sourceSection(p) {
+    const cur = p.source ? getSource(p.source.id) : null;
+    const crop = p.crop || [0, 0, 1, 1];
+    const setCrop = (i, v) => {
+      const c = [...crop]; c[i] = clamp(v / 100, i < 2 ? 0 : 0.02, 1);
+      c[2] = Math.min(c[2], 1 - c[0]); c[3] = Math.min(c[3], 1 - c[1]);
+      setProj(p.id, { crop: c.map((x) => +x.toFixed(4)) });
+      engine.atlasDirty = true;
+    };
+    return h('div.sec', h('div.sec-head', h('span', '입력 영상')),
+      field('소스', h('select', { onchange: (e) => pickSource(p, e.target.value) },
+        h('option', { value: '', selected: !p.source }, '테스트 패턴'),
+        p.source && !cur && h('option', { value: p.source.id, selected: true, disabled: true }, `연결 끊김 · ${p.source.label}`),
+        INPUTS.map((s) => h('option', { value: s.id, selected: cur === s }, `${SRC_KIND[s.kind] || ''} · ${s.label}`)),
+        h('option', { value: '+file' }, '+ 영상·이미지 파일 열기…'),
+        h('option', { value: '+screen' }, '+ 화면·창 캡처…'),
+        h('option', { value: '+camera' }, '+ 카메라…'),
+        DESKTOP && h('option', { value: '+ndi' }, '+ NDI 소스… (실험적)'))),
+      cur && h('div.qcrow.four', h('span', '사용 영역 %'),
+        ...['X', 'Y', '폭', '높이'].map((t, i) => h('label', h('small', t), numInput(+(crop[i] * 100).toFixed(1), { min: i < 2 ? 0 : 2, max: 100, step: 1, onInput: (v) => setCrop(i, v), onCommit: () => drawRight() })))),
+      cur && h('div.btnrow', h('button.btn.sm', { onclick: () => { closeSource(cur.id); } }, '이 소스 닫기')),
+      h('p.muted.small', cur
+        ? '“투사 화면” 모드에서 보입니다. 넓은 영상 하나를 여러 프로젝터가 나눠 쓰려면 사용 영역으로 잘라 주세요. 화면비가 다르면 레터박스로 맞춥니다.'
+        : p.source ? '입력은 실행 중에만 유지됩니다. 소스를 다시 골라 주세요.'
+        : '프로젝터마다 다른 영상을 넣을 수 있습니다. 맥북 화면이나 특정 창을 그대로 받아 투사 결과를 미리 봅니다.'));
   }
 
   // ── 퀵 코너 (4점 코너 보정) ─────────────────────────────
@@ -641,13 +713,15 @@ export async function openEditor(app, project, { readOnly = false }) {
   function drawAll() { drawTop(); drawLeft(); drawRight(); drawLegend(); drawLensBar(); drawHint(); }
   drawAll();
 
+  applySources();
+  const offSources = onSourcesChange(() => { applySources(); if (ui.sel?.kind === 'projector') drawRight(); });
   const offDesk = DESKTOP && !readOnly ? desk.on((ev) => {
     if (ev.id !== project.id) return;
     drawTopStatus(ev.type === 'saved' ? `폴더에 저장됨 · ${ev.file}` : ev.type === 'error' ? '⚠ 저장 실패' : '저장 중…');
   }) : null;
   if (DESKTOP && !readOnly) drawTopStatus('프로젝트 폴더에 자동 저장');
   return () => {
-    offDesk?.();
+    offDesk?.(); offSources();
     disposed = true;
     clearTimeout(saveTimer);
     if (!readOnly) { try { saveProject(project, engine.snapshot(360)); } catch { /* noop */ } }

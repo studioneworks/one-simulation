@@ -94,4 +94,8 @@ export const desk = {
   readExternal: (path) => invoke('read_external', { path }),
   exportFile: (name, contents) => invoke('export_file', { name, contents }),
   print: () => invoke('print_page'),
+  ndiSources: () => invoke('ndi_sources'),
+  ndiConnect: (name) => invoke('ndi_connect', { name }),
+  ndiFrame: (id, since) => invoke('ndi_frame', { id, since }),
+  ndiDisconnect: (id) => invoke('ndi_disconnect', { id }),
 };

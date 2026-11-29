@@ -31,7 +31,7 @@ uniform vec3 uPColor[${MAX_PROJECTORS}];
 uniform mat3 uPWarp[${MAX_PROJECTORS}];   // 퀵 코너: 패널 uv → 영상 uv
 uniform vec2 uPEdge[${MAX_PROJECTORS}];   // x: 모서리/중심 밝기 비, y: 가로 방향 가중치
 uniform sampler2D uDepth[${MAX_PROJECTORS}];
-uniform sampler2D uPattern;
+uniform sampler2D uPattern;   // 프로젝터별 투사 화면 아틀라스(4×2칸: 테스트 패턴 또는 입력 영상)
 uniform int uMode;
 uniform int uSelected;
 uniform float uMaxLux;
@@ -111,7 +111,7 @@ ${unroll((i) => `
         float e = uPInfo[${i}].x / (uPInfo[${i}].y * clip.w * clip.w) * cosSurf / max(cosAxis, 1e-4) * fall * vis;
         lux += e;
         float g = mix(0.8, max(0.10, pow(clamp(e / max(uMaxLux, 1e-3), 0.0, 1.0), 0.5)), uFalloff);   // 거리·각도에 따른 상대 밝기
-        pattern += texture(uPattern, iuv).rgb * vis * g * 1.25;
+        pattern += texture(uPattern, (vec2(${i % 4}.0, ${Math.floor(i / 4)}.0) + clamp(iuv, 0.001, 0.999)) * vec2(0.25, 0.5)).rgb * vis * g * 1.25;
         tint += uPColor[${i}] * vis * (0.25 + 0.95 * g);
         vec2 bp = min(uv, 1.0 - uv);
         edge = max(edge, (1.0 - smoothstep(0.0, 0.004, min(bp.x, bp.y))) * vis0 * 0.45);   // 패널 전체 외곽

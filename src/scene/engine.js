@@ -18,6 +18,7 @@ THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 const NEAR = 0.1, FAR = 400, DEPTH_SIZE = 2048;
 const D2R = Math.PI / 180;
+const ATLAS_CELL = [1280, 720];
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _m = new THREE.Matrix4(), _n3 = new THREE.Matrix3();
 
 /** 13점 측정 위치(화면 정규좌표, v는 위쪽이 1): 3×3 구역 중심 9점 + 모서리 4점 */
@@ -109,7 +110,21 @@ export class Engine {
     this._clock = performance.now();
 
     this.shared = createSharedUniforms();
-    this.shared.uPattern.value = createPatternTexture();
+    // 투사 화면 아틀라스: 프로젝터마다 한 칸(4×2). 기본은 테스트 패턴, 입력 영상이 물리면 그 영상
+    this.patternTex = createPatternTexture();
+    this.atlas = new THREE.WebGLRenderTarget(ATLAS_CELL[0] * 4, ATLAS_CELL[1] * 2, { depthBuffer: false });
+    this.atlasScene = new THREE.Scene();
+    this.atlasScene.background = new THREE.Color(0x000000);
+    this.atlasCam = new THREE.OrthographicCamera(0, 4, 2, 0, -1, 1);
+    this.atlasQuads = Array.from({ length: MAX_PROJECTORS }, (_, i) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: this.patternTex, toneMapped: false }));
+      m.position.set((i % 4) + 0.5, Math.floor(i / 4) + 0.5, 0);
+      this.atlasScene.add(m);
+      return m;
+    });
+    this.contents = new Map();   // projectorId → 입력 소스({ texture, size(), live })
+    this.atlasDirty = true;
+    this.shared.uPattern.value = this.atlas.texture;
     this.depthMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
     this.depthTargets = [];
     this.raycaster = new THREE.Raycaster();
@@ -367,6 +382,46 @@ export class Engine {
   }
 
   // ── 측광 (CPU) ────────────────────────────────────────
+  /** 프로젝터에 입력 영상을 물리거나(src) 테스트 패턴으로 되돌린다(null) */
+  setContent(projId, src) {
+    if (src) this.contents.set(projId, src); else this.contents.delete(projId);
+    this.atlasDirty = true;
+  }
+
+  _updateAtlas() {
+    const rigs = this.activeRigs();
+    let live = false;
+    this.atlasQuads.forEach((q, i) => {
+      const rig = rigs[i];
+      q.visible = !!rig;
+      if (!rig) return;
+      const src = this.contents.get(rig.id);
+      const p = this.project.projectors.find((x) => x.id === rig.id);
+      const map = src?.texture || this.patternTex;
+      if (q.material.map !== map) { q.material.map = map; q.material.needsUpdate = true; }
+      let sx = 1, sy = 1, c = [0, 0, 1, 1];
+      if (src) {
+        live ||= !!src.live;
+        if (Array.isArray(p?.crop)) c = p.crop;
+        const [w, h] = src.size();
+        const sa = (w * c[2]) / Math.max(1e-6, h * c[3]), pa = rig.o.aspect;   // 비율 유지(레터박스)
+        sx = Math.min(1, sa / pa); sy = Math.min(1, pa / sa);
+      }
+      q.scale.set(sx, sy, 1);
+      const uv = q.geometry.attributes.uv, u0 = c[0], u1 = c[0] + c[2], v1 = 1 - c[1], v0 = 1 - c[1] - c[3];
+      uv.setXY(0, u0, v1); uv.setXY(1, u1, v1); uv.setXY(2, u0, v0); uv.setXY(3, u1, v0);
+      uv.needsUpdate = true;
+    });
+    this.atlasLive = live;
+    this.atlasDirty = false;
+    const r = this.renderer;
+    r.setRenderTarget(this.atlas);
+    r.setViewport(0, 0, this.atlas.width, this.atlas.height);
+    r.setScissorTest(false);
+    r.render(this.atlasScene, this.atlasCam);
+    r.setRenderTarget(null);
+  }
+
   activeRigs() {
     return this.project.projectors.filter((p) => p.visible !== false).slice(0, MAX_PROJECTORS).map((p) => this.rigs.get(p.id)).filter(Boolean);
   }
@@ -681,7 +736,8 @@ export class Engine {
     const now = performance.now(), dt = (now - this._clock) / 1000;
     this._clock = now;
     if (this.navMode === 'orbit') this.orbit.update(); else this.fly.update(dt);
-    if (this.dirty) { this._updateDepth(); this.dirty = false; }
+    if (this.dirty) { this._updateDepth(); this.dirty = false; this.atlasDirty = true; }
+    if (this.atlasDirty || this.atlasLive) this._updateAtlas();
     const sel = this.selection?.kind === 'projector' ? (this.activeIds || []).indexOf(this.selection.id) : -1;
     this.shared.uSelected.value = sel;
     this._render();
@@ -804,6 +860,7 @@ export class Engine {
     this.fly.dispose();
     for (const g of this.objs.values()) this._disposeObj(g);
     for (const t of this.depthTargets) t.dispose();
+    this.atlas.dispose(); this.patternTex.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss?.();
     this.container.textContent = '';
