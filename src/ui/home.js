@@ -1,5 +1,5 @@
 import { h, icon, I, toast, armed, fill, EMBED } from './dom.js';
-import { listProjects, saveProject, deleteProject, loadProject, blankProject, sampleProject, uid } from '../store.js';
+import { listProjects, saveProject, deleteProject, loadProject, blankProject, sampleProject, uid, importBundle } from '../store.js';
 import { MODELS } from '../data/projectors.js';
 import { go, openShared } from '../main.js';
 
@@ -8,13 +8,14 @@ export function renderHome(app) {
   const draw = () => {
     const projects = listProjects();
     const create = (p) => { saveProject(p); go(`#/p/${p.id}`); };
-    const fileInput = h('input', { type: 'file', accept: '.json', hidden: true, onchange: async (e) => {
+    const fileInput = h('input', { type: 'file', accept: '.onesim,.json', hidden: true, onchange: async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
       try {
-        const p = JSON.parse(await e.target.files[0].text());
-        if (!p.projectors || !p.objects) throw new Error();
-        p.id = uid(); p.objects = p.objects.filter((o) => o.type !== 'model');
-        create(p);
-      } catch { toast('One Simulation 프로젝트 파일이 아닙니다.'); }
+        if (f.size > 600 * 1024 * 1024) throw new Error('too large');
+        create(await importBundle(await f.text()));
+      } catch { toast('One Simulation 프로젝트 파일이 아니거나 읽을 수 없습니다.'); }
+      e.target.value = '';
     } });
     const shareInput = h('input.text', { placeholder: '공유 링크 또는 코드 붙여넣기' });
     fill(root, 
@@ -28,9 +29,9 @@ export function renderHome(app) {
           h('div.hero-actions',
             h('button.btn.primary', { onclick: () => create(blankProject()) }, icon(I.plus), '새 프로젝트'),
             h('button.btn', { onclick: () => create(sampleProject()) }, icon(I.box), '샘플 씬 열기'),
-            !EMBED && h('button.btn.ghost', { onclick: () => fileInput.click() }, icon(I.upload), '프로젝트 파일 가져오기'), fileInput)),
+            !EMBED && h('button.btn.ghost', { onclick: () => fileInput.click() }, icon(I.upload), '프로젝트 파일 열기'), fileInput)),
         h('section',
-          h('h2', '저장된 프로젝트', h('small', `${projects.length}개 · 이 브라우저에 저장됨`)),
+          h('h2', '저장된 프로젝트', h('small', `${projects.length}개 · 이 브라우저(이 주소)에만 저장됩니다. 보관·이동은 편집 화면의 “파일 저장”을 쓰세요.`)),
           projects.length
             ? h('div.cards', projects.map((p) =>
                 h('article.card', { onclick: () => go(`#/p/${p.id}`) },

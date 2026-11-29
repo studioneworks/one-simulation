@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
+import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import { MAX_PROJECTORS, MODES, createSharedUniforms, createSurfaceMaterial, createPatternTexture } from './surfaceMaterial.js';
 import { buildSampleBuilding } from './sample.js';
@@ -33,7 +34,7 @@ export function optics(p) {
   const aspect = model.res[0] / model.res[1];
   const W = 1 / p.tr, H = W / aspect;               // 1m 거리에서의 화면 폭/높이
   const flip = p.mount?.type === 'ceiling' ? -1 : 1;  // 천장 설치 = 본체 상하 반전 → 시프트·오프셋 방향 반대
-  return { model, lens, aspect, W, H, cx: (p.shiftH / 100) * W, cy: flip * (p.shiftV / 100) * H, flux: model.lumens * (p.brightness / 100) * (lens.digitalZoom ? (lens.tr[0] / p.tr) ** 2 : 1) };
+  return { model, lens, aspect, W, H, cx: (p.shiftH / 100) * W, cy: flip * (p.shiftV / 100) * H, flux: model.lumens * (p.brightness / 100) * (lens.digitalZoom ? (lens.tr[0] / p.tr) ** 2 : 1), edge: (p.edge ?? 100) / 100, wx: (aspect * aspect) / (1 + aspect * aspect) };
 }
 
 export class Engine {
@@ -129,7 +130,7 @@ export class Engine {
     this.invalidate();
   }
 
-  mat = (color) => createSurfaceMaterial(this.shared, color);
+  mat = (color, map) => createSurfaceMaterial(this.shared, color, map);
 
   async syncObject(id) {
     const o = this.project.objects.find((x) => x.id === id);
@@ -178,20 +179,43 @@ export class Engine {
         return;
       }
       try {
+        // 함께 가져온 파일(.mtl, .bin, 텍스처)은 파일 이름으로 찾아 연결한다.
+        // 그 밖의 주소(외부 URL 포함)는 불러오지 않는다.
+        const urls = new Map();
+        const base = (u) => decodeURIComponent(String(u).split(/[?#]/)[0]).split(/[\\/]/).pop().toLowerCase();
+        for (const x of file.extras || []) urls.set(x.name.toLowerCase(), URL.createObjectURL(new Blob([x.data])));
+        g.userData.urls = [...urls.values()];
+        const mgr = new THREE.LoadingManager();
+        mgr.setURLModifier((url) => (/^(data:|blob:)/i.test(url) ? url : urls.get(base(url)) || 'data:,'));
         let root;
-        if (/\.obj$/i.test(file.name)) root = new OBJLoader().parse(new TextDecoder().decode(file.data));
-        else root = (await new GLTFLoader().parseAsync(file.data.slice(0), '')).scene;
+        if (/\.obj$/i.test(file.name)) {
+          const text = new TextDecoder().decode(file.data);
+          const loader = new OBJLoader(mgr);
+          const want = (text.match(/^mtllib\s+(.+)$/m) || [])[1];
+          const mtl = (file.extras || []).find((x) => want && x.name.toLowerCase() === base(want.trim()))
+            || (file.extras || []).find((x) => /\.mtl$/i.test(x.name));
+          if (mtl) {
+            const mats = new MTLLoader(mgr).parse(new TextDecoder().decode(mtl.data), '');
+            mats.preload();
+            loader.setMaterials(mats);
+          }
+          root = loader.parse(text);
+        } else root = (await new GLTFLoader(mgr).parseAsync(file.data.slice(0), '')).scene;
         root.updateMatrixWorld(true);
         const holder = new THREE.Group();
+        const convert = (src) => {
+          const c = src?.color ? src.color.getHex() : 0x9a9da3;
+          const map = src?.map || null;
+          // 텍스처가 있는데 기본색이 검정이면 텍스처가 보이도록 흰색으로
+          return this.mat(color ?? (map && c === 0 ? 0xffffff : c), map);
+        };
         root.traverse((m) => {
           if (!m.isMesh || !m.geometry?.attributes?.position) return;
           const geo = m.geometry.clone();
           geo.applyMatrix4(m.matrixWorld);
           if (!geo.attributes.normal) geo.computeVertexNormals();
-          for (const k of Object.keys(geo.attributes)) if (k !== 'position' && k !== 'normal') geo.deleteAttribute(k);
-          const src = Array.isArray(m.material) ? m.material[0] : m.material;
-          const c = src?.color ? src.color.getHex() : 0x9a9da3;
-          holder.add(new THREE.Mesh(geo, this.mat(color ?? c)));
+          for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
+          holder.add(new THREE.Mesh(geo, Array.isArray(m.material) ? m.material.map(convert) : convert(m.material)));
         });
         const box = new THREE.Box3().setFromObject(holder);
         if (!box.isEmpty()) {
@@ -208,7 +232,12 @@ export class Engine {
   }
 
   _disposeObj(g) {
-    g.traverse((m) => { if (m.isMesh) { m.geometry.disposeBoundsTree?.(); m.geometry.dispose(); m.material.dispose(); } });
+    g.traverse((m) => {
+      if (!m.isMesh) return;
+      m.geometry.disposeBoundsTree?.(); m.geometry.dispose();
+      for (const mt of [].concat(m.material)) { if (mt.uniforms?.uUseMap?.value) mt.uniforms.uMap.value.dispose?.(); mt.dispose(); }
+    });
+    for (const u of g.userData.urls || []) URL.revokeObjectURL(u);
     this.surfaceRoot.remove(g);
   }
 
@@ -290,6 +319,7 @@ export class Engine {
   applySettings() {
     const s = this.project.settings;
     this.shared.uMode.value = MODES[s.mode] ?? 0;
+    this.shared.uFalloff.value = s.falloff === false ? 0 : 1;
     this.shared.uDevRange.value = (s.devRange || 50) / 100;
     this.shared.uAmbient.value = s.ambient || 0;
     this._applyScale();
@@ -345,8 +375,10 @@ export class Engine {
       const start = point.clone().addScaledVector(toP, 0.03);
       if (this._hit(start, toP.clone(), dist - 0.06)) continue; // 가려짐
       const cosSurf = Math.abs(normal.dot(toP));
-      const e = (o.flux / (o.W * o.H * z * z)) * cosSurf / (z / dist);
-      parts.push({ id: rig.id, lux: e });
+      const r2 = (2 * u - 1) ** 2 * o.wx + (2 * v - 1) ** 2 * (1 - o.wx);
+      const fall = (1 - (1 - o.edge) * r2) / (1 - (1 - o.edge) / 3);
+      const e = (o.flux / (o.W * o.H * z * z)) * cosSurf / (z / dist) * fall;
+      parts.push({ id: rig.id, lux: e, dist, angle: Math.acos(Math.min(1, cosSurf)) / D2R });
       total += e;
     }
     return { total: total + (this.project.settings.ambient || 0), parts };
@@ -603,6 +635,7 @@ export class Engine {
       sh.uPV.value[i].multiplyMatrices(rig.cam.projectionMatrix, rig.cam.matrixWorldInverse);
       rig.group.getWorldPosition(sh.uPPos.value[i]);
       sh.uPInfo.value[i].set(rig.o.flux, rig.o.W * rig.o.H, NEAR, FAR);
+      sh.uPEdge.value[i].set(rig.o.edge, rig.o.wx);
       sh.uPColor.value[i].set(this.project.projectors.find((p) => p.id === rig.id).color);
       sh.uDepth.value[i] = this.depthTargets[i].depthTexture;
     });

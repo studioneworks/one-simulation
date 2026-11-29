@@ -19,7 +19,6 @@ export async function openShared(text) {
   const code = (text.match(/#v=([\w-]+)/) || [null, text.trim()])[1];
   try {
     const project = await decodeShare(code);
-    if (!project?.projectors || !project?.objects) throw new Error('bad');
     cleanup?.();
     cleanup = await openEditor(app, project, { readOnly: true });
     return true;

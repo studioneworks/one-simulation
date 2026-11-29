@@ -66,7 +66,7 @@ export function openReport({ project, engine, stats, scale }) {
             h('p.rp-cap', `모서리: ${[9, 10, 11, 12].map((k) => (info.list[k] ? fmtLux(info.list[k].lux) : '–')).join(' · ')} — 평균 ${fmtInt(info.avg)} · 균일도 ${info.avg ? fmt((info.min / info.avg) * 100, 0) : '–'}%`))
             : h('p.rp-cap', '숨겨진 프로젝터')))) ),
       h('footer.rp-foot',
-        h('p', '조도는 제조사 정격 광출력이 화면 전체에 균일하게 분포한다고 가정한 이론값이며, 렌즈 투과율·줌 위치·표면 반사율·주변 환경에 따라 실제 값과 차이가 납니다. 설치 전 제조사 최신 데이터시트로 재확인하세요.'),
+        h('p', '조도는 제조사 정격 광출력에 지점별 거리(역제곱)·입사각·주변부 밝기 설정을 반영한 이론값이며, 렌즈 투과율·줌 위치·표면 반사율·주변 환경에 따라 실제 값과 차이가 납니다. 설치 전 제조사 최신 데이터시트로 재확인하세요.'),
         h('p', '스펙 출처: ', usedSources.map((s, i) => [i ? ' · ' : '', h('a', { href: s.url, target: '_blank', rel: 'noopener' }, s.label)])))));
   document.body.append(el);
 }

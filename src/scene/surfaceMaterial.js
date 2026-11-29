@@ -8,7 +8,9 @@ const unroll = (fn) => Array.from({ length: MAX_PROJECTORS }, (_, i) => fn(i)).j
 const vertexShader = /* glsl */ `
 varying vec3 vWorld;
 varying vec3 vNormal;
+varying vec2 vUv;
 void main() {
+  vUv = uv;
   vec4 w = modelMatrix * vec4(position, 1.0);
   vWorld = w.xyz;
   vNormal = normalize(mat3(modelMatrix) * normal);
@@ -26,6 +28,7 @@ uniform mat4 uPV[${MAX_PROJECTORS}];
 uniform vec3 uPPos[${MAX_PROJECTORS}];
 uniform vec4 uPInfo[${MAX_PROJECTORS}];   // x: 광속(lm), y: 거리 1m에서의 화면 면적(m²), z: near, w: far
 uniform vec3 uPColor[${MAX_PROJECTORS}];
+uniform vec2 uPEdge[${MAX_PROJECTORS}];   // x: 모서리/중심 밝기 비, y: 가로 방향 가중치
 uniform sampler2D uDepth[${MAX_PROJECTORS}];
 uniform sampler2D uPattern;
 uniform int uMode;
@@ -34,7 +37,11 @@ uniform float uMaxLux;
 uniform float uTarget;
 uniform float uDevRange;
 uniform float uAmbient;
+uniform float uFalloff;   // 1: 배치·테스트 패턴에 거리·각도 밝기 반영
 uniform vec3 uBase;
+uniform sampler2D uMap;      // 모델의 디퓨즈 텍스처(없으면 흰색)
+uniform float uUseMap;
+varying vec2 vUv;
 
 vec3 turbo(float t) {
   t = clamp(t, 0.0, 1.0);
@@ -93,10 +100,15 @@ ${unroll((i) => `
         float dist = length(toP);
         float cosAxis = clip.w / dist;
         float cosSurf = abs(dot(N, toP / dist));
-        float e = uPInfo[${i}].x / (uPInfo[${i}].y * clip.w * clip.w) * cosSurf / max(cosAxis, 1e-4) * vis;
+        vec2 q = ndc.xy * ndc.xy;
+        float r2 = q.x * uPEdge[${i}].y + q.y * (1.0 - uPEdge[${i}].y);          // 화면 중심 0 → 모서리 1
+        float k = 1.0 - uPEdge[${i}].x;
+        float fall = (1.0 - k * r2) / (1.0 - k / 3.0);                             // 총 광속은 유지
+        float e = uPInfo[${i}].x / (uPInfo[${i}].y * clip.w * clip.w) * cosSurf / max(cosAxis, 1e-4) * fall * vis;
         lux += e;
-        pattern += texture(uPattern, uv).rgb * vis * (0.25 + 0.75 * smoothstep(0.0, 0.25, cosSurf));
-        tint += uPColor[${i}] * vis * (0.2 + 0.8 * cosSurf);
+        float g = mix(0.8, max(0.10, pow(clamp(e / max(uMaxLux, 1e-3), 0.0, 1.0), 0.5)), uFalloff);   // 거리·각도에 따른 상대 밝기
+        pattern += texture(uPattern, uv).rgb * vis * g * 1.25;
+        tint += uPColor[${i}] * vis * (0.25 + 0.95 * g);
         vec2 b = min(uv, 1.0 - uv);
         float ed = (1.0 - smoothstep(0.0, 0.006, min(b.x, b.y))) * vis;
         edge = max(edge, ed);
@@ -107,7 +119,8 @@ ${unroll((i) => `
 
   vec3 L = normalize(vec3(0.35, 0.9, 0.45));
   float shade = 0.42 + 0.38 * abs(dot(N, L)) + 0.20 * (N.y * 0.5 + 0.5);
-  vec3 base = uBase * shade;
+  vec3 albedo = uBase * mix(vec3(1.0), texture(uMap, vUv).rgb, uUseMap);
+  vec3 base = albedo * shade;
   vec3 col;
 
   if (uMode == 0) {
@@ -142,10 +155,12 @@ export function createSharedUniforms() {
     uPV: { value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Matrix4()) },
     uPPos: { value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Vector3()) },
     uPInfo: { value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Vector4(0, 1, 0.1, 500)) },
+    uPEdge: { value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Vector2(1, 0.5)) },
     uPColor: { value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Color(1, 1, 1)) },
     uDepth: { value: Array.from({ length: MAX_PROJECTORS }, () => blankDepth) },
     uPattern: { value: null },
     uMode: { value: 0 },
+    uFalloff: { value: 1 },
     uSelected: { value: -1 },
     uMaxLux: { value: 1000 },
     uTarget: { value: 500 },
@@ -155,8 +170,11 @@ export function createSharedUniforms() {
   };
 }
 
-export function createSurfaceMaterial(shared, color = 0x8f949c) {
-  const uniforms = { uBase: { value: new THREE.Color(color) } };
+const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+WHITE.needsUpdate = true;
+
+export function createSurfaceMaterial(shared, color = 0x8f949c, map = null) {
+  const uniforms = { uBase: { value: new THREE.Color(color) }, uMap: { value: map || WHITE }, uUseMap: { value: map ? 1 : 0 } };
   for (const k of Object.keys(shared)) if (k[0] !== '_') uniforms[k] = shared[k];
   return new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, side: THREE.DoubleSide });
 }

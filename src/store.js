@@ -7,7 +7,7 @@ const mem = new Map(); // 스토리지가 막힌 환경(시크릿 창 등)용 �
 
 const ls = {
   get(k) { try { const v = localStorage.getItem(k); return v ?? mem.get(k) ?? null; } catch { return mem.get(k) ?? null; } },
-  set(k, v) { mem.set(k, v); try { localStorage.setItem(k, v); } catch { /* 메모리에만 유지 */ } },
+  set(k, v) { mem.set(k, v); try { localStorage.setItem(k, v); return true; } catch { return false; /* 메모리에만 유지 */ } },
   del(k) { mem.delete(k); try { localStorage.removeItem(k); } catch { /* noop */ } },
 };
 
@@ -18,15 +18,25 @@ export function listProjects() {
   try { return JSON.parse(ls.get(INDEX_KEY) || '[]'); } catch { return []; }
 }
 export function loadProject(id) {
-  try { return JSON.parse(ls.get(P_KEY(id)) || 'null'); } catch { return null; }
+  try { const raw = JSON.parse(ls.get(P_KEY(id)) || 'null'); return raw ? sanitizeProject(raw, { keepId: true }) : null; } catch { return null; }
 }
+/** 브라우저 저장소에 기록. 용량 초과·차단 등으로 실패하면 false */
 export function saveProject(p, thumb) {
   p.updated = Date.now();
-  ls.set(P_KEY(p.id), JSON.stringify(p));
-  const idx = listProjects().filter((e) => e.id !== p.id);
   const prev = listProjects().find((e) => e.id === p.id);
+  const idx = listProjects().filter((e) => e.id !== p.id);
   idx.unshift({ id: p.id, name: p.name, updated: p.updated, projectors: p.projectors.length, thumb: thumb || prev?.thumb || null });
-  ls.set(INDEX_KEY, JSON.stringify(idx));
+  const a = ls.set(P_KEY(p.id), JSON.stringify(p));
+  let b = ls.set(INDEX_KEY, JSON.stringify(idx));
+  if (!b) {   // 썸네일 때문에 용량이 찼을 수 있으니 썸네일 없이 한 번 더
+    for (const e of idx) e.thumb = null;
+    b = ls.set(INDEX_KEY, JSON.stringify(idx));
+  }
+  return a && b;
+}
+/** 브라우저가 저장 공간을 임의로 비우지 않도록 요청(지원 브라우저만) */
+export function requestPersistence() {
+  try { navigator.storage?.persist?.().catch(() => {}); } catch { /* noop */ }
 }
 export function deleteProject(id) {
   const p = loadProject(id);
@@ -63,7 +73,7 @@ export function blankProject(name = '새 프로젝트') {
     id: uid(), name, created: Date.now(), updated: Date.now(), version: 1,
     objects: [{ id: uid(), type: 'ground', name: '바닥', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, size: [80, 80], visible: true }],
     projectors: [],
-    settings: { mode: 'layout', maxLux: null, target: null, devRange: 50, ambient: 0, showPoints: true },
+    settings: { mode: 'layout', maxLux: null, target: null, devRange: 50, ambient: 0, showPoints: true, falloff: true },
   };
 }
 
@@ -122,7 +132,144 @@ export async function encodeShare(project) {
   const bytes = new TextEncoder().encode(JSON.stringify(slim));
   return b64u.enc(await pipe(bytes, new CompressionStream('deflate-raw')));
 }
+const MAX_SHARE_CODE = 400_000, MAX_SHARE_BYTES = 4_000_000;
 export async function decodeShare(code) {
-  const bytes = await pipe(b64u.dec(code.trim()), new DecompressionStream('deflate-raw'));
-  return JSON.parse(new TextDecoder().decode(bytes));
+  code = code.trim();
+  if (code.length > MAX_SHARE_CODE || !/^[\w-]+$/.test(code)) throw new Error('bad share code');
+  // 압축 폭탄 방지: 풀린 크기가 상한을 넘으면 중단
+  const reader = new Blob([b64u.dec(code)]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  const chunks = []; let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > MAX_SHARE_BYTES) { reader.cancel(); throw new Error('share too large'); }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total); let o = 0;
+  for (const c of chunks) { bytes.set(c, o); o += c.length; }
+  return sanitizeProject(JSON.parse(new TextDecoder().decode(bytes)), { dropModels: true });
+}
+
+// ── 외부에서 들어온 프로젝트 데이터 검증 ─────────────────
+// 공유 링크·가져온 파일·저장소에서 읽은 값은 신뢰하지 않고, 허용된 필드만 타입·범위를 맞춰 새 객체로 만든다.
+const OBJ_TYPES = ['ground', 'sample-building', 'box', 'plane', 'model'];
+const MODES = ['layout', 'pattern', 'absolute', 'norm', 'deviation'];
+const num = (v, d, lo, hi) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+const str = (v, d, n) => (typeof v === 'string' && v.trim() ? v.slice(0, n) : d);
+const vec = (v, n, d, lo, hi) => Array.from({ length: n }, (_, i) => num(Array.isArray(v) ? v[i] : undefined, d[i], lo, hi));
+const color = (v, d) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : d);
+
+export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}) {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.projectors) || !Array.isArray(raw.objects)) throw new Error('invalid project');
+  const idOk = (v) => typeof v === 'string' && /^\w{1,24}$/.test(v);
+  const out = {
+    id: keepId && idOk(raw.id) ? raw.id : uid(),
+    name: str(raw.name, '이름 없는 프로젝트', 120),
+    created: num(raw.created, Date.now(), 0, 9e15), updated: num(raw.updated, Date.now(), 0, 9e15), version: 1,
+    objects: [], projectors: [],
+  };
+  for (const o of raw.objects.slice(0, 100)) {
+    if (!o || !OBJ_TYPES.includes(o.type)) continue;
+    if (o.type === 'model' && (dropModels || typeof o.modelKey !== 'string' || !/^m_\w{1,24}$/.test(o.modelKey))) continue;
+    const c = {
+      id: idOk(o.id) ? o.id : uid(), type: o.type, name: str(o.name, '오브젝트', 80),
+      pos: vec(o.pos, 3, [0, 0, 0], -1e4, 1e4), rot: vec(o.rot, 3, [0, 0, 0], -3600, 3600),
+      scale: num(o.scale, 1, 1e-4, 1e4), visible: o.visible !== false,
+    };
+    if (o.type === 'ground') c.size = vec(o.size, 2, [80, 80], 0.1, 2000);
+    if (o.type === 'box') c.size = vec(o.size, 3, [4, 3, 4], 0.01, 2000);
+    if (o.type === 'plane') c.size = vec(o.size, 2, [8, 4.5], 0.01, 2000);
+    if (o.type === 'model') c.modelKey = o.modelKey;
+    const col = color(o.color, null); if (col) c.color = col;
+    out.objects.push(c);
+  }
+  for (const p of raw.projectors.slice(0, 8)) {
+    if (!p || typeof p !== 'object') continue;
+    const model = getModel(typeof p.modelId === 'string' ? p.modelId : '');
+    const lens = getLens(model, typeof p.lensId === 'string' ? p.lensId : '');
+    const sr = shiftRange(model, lens);
+    const c = {
+      id: idOk(p.id) ? p.id : uid(), name: str(p.name, `프로젝터 ${out.projectors.length + 1}`, 80),
+      modelId: model.id, lensId: lens.id,
+      tr: num(p.tr, lens.tr[0], lens.tr[0], lens.tr[1]),
+      shiftV: num(p.shiftV, Math.min(sr.v[1], Math.max(sr.v[0], 0)), sr.v[0], sr.v[1]),
+      shiftH: num(p.shiftH, Math.min(sr.h[1], Math.max(sr.h[0], 0)), sr.h[0], sr.h[1]),
+      pos: vec(p.pos, 3, [0, 1.5, 22], -1e4, 1e4), rot: vec(p.rot, 3, [0, 0, 0], -3600, 3600),
+      brightness: num(p.brightness, 100, 10, 100),
+      edge: num(p.edge, 100, 30, 100),
+      color: color(p.color, PROJECTOR_COLORS[out.projectors.length % PROJECTOR_COLORS.length]),
+      visible: p.visible !== false,
+    };
+    if (p.mount && typeof p.mount === 'object') c.mount = { type: p.mount.type === 'ceiling' ? 'ceiling' : 'none', pole: num(p.mount.pole, 0.6, 0.2, 3) };
+    out.projectors.push(c);
+  }
+  const st = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
+  const optNum = (v, lo, hi) => (typeof v === 'number' && isFinite(v) && v > 0 ? Math.min(hi, Math.max(lo, v)) : null);
+  out.settings = {
+    mode: MODES.includes(st.mode) ? st.mode : 'layout',
+    maxLux: optNum(st.maxLux, 1, 1e7), target: optNum(st.target, 1, 1e7),
+    devRange: num(st.devRange, 50, 5, 200), ambient: num(st.ambient, 0, 0, 1e6), showPoints: st.showPoints !== false, falloff: st.falloff !== false,
+  };
+  if (!out.objects.some((o) => o.type === 'ground')) out.objects.unshift({ id: uid(), type: 'ground', name: '바닥', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, size: [80, 80], visible: true });
+  return out;
+}
+
+// ── 프로젝트 파일(.onesim): 프로젝트 + 가져온 3D 모델을 한 파일에 ─────────
+const B64_CHUNK = 3 * 0x40000;
+function b64Parts(buf) {
+  const bytes = new Uint8Array(buf), parts = [];
+  for (let i = 0; i < bytes.length; i += B64_CHUNK) {
+    let bin = '';
+    const end = Math.min(bytes.length, i + B64_CHUNK);
+    for (let j = i; j < end; j += 0x8000) bin += String.fromCharCode(...bytes.subarray(j, Math.min(end, j + 0x8000)));
+    parts.push(btoa(bin));
+  }
+  return parts;
+}
+/** 모델과 함께 가져올 수 있는 부속 파일(재질·버퍼·텍스처) */
+export const EXTRA_EXT = /\.(mtl|bin|png|jpe?g|webp)$/i;
+export const MAX_EXTRAS = 64;
+function unb64(str) {
+  const bin = atob(str), data = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) data[i] = bin.charCodeAt(i);
+  return data.buffer;
+}
+export async function exportBundle(project) {
+  const parts = ['{"format":"one-simulation","version":1,"project":', JSON.stringify(project), ',"models":{'];
+  let first = true, missing = 0;
+  for (const o of project.objects) {
+    if (o.type !== 'model') continue;
+    const file = await idbGet(o.modelKey);
+    if (!file) { missing++; continue; }
+    parts.push(`${first ? '' : ','}${JSON.stringify(o.modelKey)}:{"name":${JSON.stringify(file.name)},"data":"`, ...b64Parts(file.data), '","extras":[');
+    (file.extras || []).forEach((x, i) => parts.push(`${i ? ',' : ''}{"name":${JSON.stringify(x.name)},"data":"`, ...b64Parts(x.data), '"}'));
+    parts.push(']}');
+    first = false;
+  }
+  parts.push('}}');
+  return { blob: new Blob(parts, { type: 'application/json' }), missing };
+}
+/** .onesim 번들 또는 예전 .json 프로젝트 텍스트 → 새 프로젝트(모델은 새 키로 IndexedDB에 저장) */
+export async function importBundle(text) {
+  const raw = JSON.parse(text);
+  const isBundle = raw && raw.format === 'one-simulation' && raw.project;
+  const src = isBundle ? raw.project : raw;
+  const models = isBundle && raw.models && typeof raw.models === 'object' ? raw.models : {};
+  const project = sanitizeProject(src);
+  const kept = [];
+  for (const o of project.objects) {
+    if (o.type !== 'model') { kept.push(o); continue; }
+    const m = Object.prototype.hasOwnProperty.call(models, o.modelKey) ? models[o.modelKey] : null;
+    if (!m || typeof m.data !== 'string' || typeof m.name !== 'string' || !/\.(glb|gltf|obj)$/i.test(m.name)) continue;
+    const extras = [];
+    for (const x of Array.isArray(m.extras) ? m.extras.slice(0, MAX_EXTRAS) : []) {
+      if (x && typeof x.name === 'string' && typeof x.data === 'string' && EXTRA_EXT.test(x.name)) extras.push({ name: x.name.slice(0, 200), data: unb64(x.data) });
+    }
+    o.modelKey = `m_${uid()}`;
+    await idbPut(o.modelKey, { name: m.name.slice(0, 200), data: unb64(m.data), extras });
+    kept.push(o);
+  }
+  project.objects = kept;
+  return project;
 }
