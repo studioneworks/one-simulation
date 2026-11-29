@@ -103,3 +103,8 @@ npm run build:single   # dist-single/index.html 단일 파일
 '투사 화면' 모드에서 퀵 코너·거리별 밝기와 함께 보이고, '사용 영역'으로 넓은 영상 하나를 여러 프로젝터가 나눠 쓸 수 있습니다. 입력은 실행 중에만 유지됩니다.
 
 NDI는 앱에 포함하지 않고 Mac에 설치된 NDI 런타임(`libndi.dylib`, NDI Tools 또는 NDI Runtime에 포함)을 실행 중에 불러옵니다. NDI®는 Vizrt NDI AB의 등록 상표입니다.
+
+## 라이선스
+
+© 2026 studioneworks. All rights reserved. 이 저장소의 코드는 열람용으로 공개되어 있으며, 별도 허락 없이 복제·수정·재배포할 수 없습니다.
+사용한 오픈소스와 상표 고지는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)를 참고하세요.
