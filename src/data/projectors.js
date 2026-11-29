@@ -53,6 +53,43 @@ export const SOURCES = {
     url: 'https://docs.connect.panasonic.com/projector/products/mz20k/spec/',
     url2: 'https://docs.connect.panasonic.com/projector/products/mz20k/options/',
   },
+  epsonL730: {
+    label: 'Epson EB-L520U/L630U/L630SU/L730U Brochure · General Specifications',
+    url: 'https://download.epson.com.sg/brochure/Projectors/EB-L520U_L630U_L630SU_L730U_EN.pdf',
+    url2: 'https://files.support.epson.com/docid/cpd6/cpd61218/source/specifications/reference/plebl520u_735u/spex_general_plebl520u_l735u.html',
+  },
+  epsonPU2010: {
+    label: 'Epson EB-PU2010/PU1000 Series Specifications (Rev.06)',
+    url: 'https://files.support.epson.com/pdf/specs/specifications_ebpu2010series_en_r106.pdf',
+    url2: 'https://files.support.epson.com/docid/cpd6/cpd61020/source/specifications/reference/ebpu1006w_pu2010w/spex_general_ebpu1006w_2010w.html',
+  },
+  sonyFHZ: {
+    label: 'Sony VPL-FHZ131L/FHZ101L/FHZ91L Specifications · Brochure',
+    url: 'https://pro.sony/en_CA/pdf/vpl-fhz91l',
+    url2: 'https://projectisle.com.au/Images/Products/75203/Sony_VPL-FHZ131L_Brochure.pdf',
+  },
+  sonyGTZ: { label: 'Sony VPL-GTZ380 Specifications', url: 'https://pro.sony/en_GB/pdf/vpl-gtz380-home' },
+  barcoUDX: {
+    label: 'Barco UDX User Manual — Specifications (UDX-W32 / UDX-4K22)',
+    url: 'https://www.barco.com/manuals/R5906112/zh47py8bn5bj.html',
+    url2: 'https://www.barco.com/manuals/R5906112/nw607jqo2w3i.html',
+  },
+  barcoUDM: {
+    label: 'Barco UDM-4K22 / UDM-W22 Product Specifications',
+    url: 'https://www.barco.com/en/product/udm-4k22',
+    url2: 'https://www.barco.com/en/product/udm-w22',
+  },
+  necPA: {
+    label: 'Sharp/NEC PA1004UL · PA1505UL Datasheets',
+    url: 'https://www.sharpdisplays.eu/p/datasheet/en/datasheet/rp/pa1004ul.pdf',
+    url2: 'https://www.sharpdisplays.eu/p/datasheet/en/datasheet/t/projectors/installation-projectors/rp/pa1505ul.pdf',
+  },
+  necPX: {
+    label: 'Sharp/NEC PX2201UL Spec Brochure · Projector At-a-Glance (2025-06)',
+    url: 'https://assets.sharpnecdisplays.us/documents/colorbrochures/px2201ul-specbrochure.pdf',
+    url2: 'https://assets.sharpnecdisplays.us/documents/whats-new/0625-sharp-aag-pj.pdf',
+  },
+  dpTitan: { label: 'Digital Projection TITAN Laser 37000 WU Spec Sheet (2024)', url: 'https://www.procom-me.com/wp-content/uploads/2024/01/TITAN-Laser-37000-WUXGA.pdf' },
 };
 
 const L = (id, type, tr, extra = {}) => ({ id, name: id, type, tr: Array.isArray(tr) ? tr : [tr, tr], ...extra });
@@ -124,6 +161,15 @@ export const LENS_SETS = {
     L('ET-C1S600', '줌 (기본 제공 렌즈와 동급)', [1.36, 2.10]),
     L('ET-C1T700', '줌', [2.07, 3.38]),
   ],
+  'pana-frq': [
+    L('내장 줌 렌즈', '표준 줌 2.0배 (F2.0–3.4, 21.5–43.0mm)', [1.46, 2.93], { note: '렌즈 교체 불가 · 수동 렌즈 시프트' }),
+  ],
+  'pana-frz': [
+    L('내장 줌 렌즈', '표준 줌 2.0배 (F2.0–3.4, 21.5–43.0mm)', [1.46, 2.94], { note: '렌즈 교체 불가 · 수동 렌즈 시프트' }),
+  ],
+  'pana-mz882': [
+    L('기본 제공 줌 렌즈', '표준 줌 (F1.7–2.3, 26.8–45.5mm)', [1.6, 2.8], { note: '교환 렌즈는 카탈로그 확인' }),
+  ],
   'pana-em': [
     L('ET-EMU100', '초단초점 줌', [0.330, 0.353], s([-20, 50], 20)),
     L('ET-EMW200', '줌', [0.480, 0.550], s(40, 19)),
@@ -133,6 +179,94 @@ export const LENS_SETS = {
     L('ET-EMS650', '줌 (표준)', [1.35, 2.10]),
     L('ET-EMT750', '줌', [2.10, 4.14]),
     L('ET-EMT850', '줌', [4.14, 7.40]),
+  ],
+  // PU1000 시리즈(0.76" 패널)는 같은 렌즈라도 투사비가 PU2010/PU2200과 다르다. 렌즈별 시프트 제한은 스펙 문서 확인.
+  'epson-pu1000': [
+    L('ELPLX01S', '초단초점 (고정)', 0.35, { shiftV: [0, 0], shiftH: [0, 0], note: '제로 오프셋 초단초점 — 시프트 범위는 데이터시트 도면 확인' }),
+    L('ELPLU03S', '단초점 줌 #1', [0.65, 0.78]),
+    L('ELPLU04', '단초점 줌 #2', [0.87, 1.05]),
+    L('ELPLW05', '광각 줌 #1', [1.04, 1.46]),
+    L('ELPLW08', '광각 줌 #3', [1.18, 1.66]),
+    L('ELPLM08', '중간 줌 #1 (표준)', [1.44, 2.32]),
+    L('ELPLW06', '광각 줌 #2', [1.62, 2.22]),
+    L('ELPLM15', '중간 줌 #2', [2.16, 3.48]),
+    L('ELPLM10', '중간 줌 #3', [3.32, 5.06]),
+    L('ELPLM11', '중간 줌 #4', [4.85, 7.38]),
+    L('ELPLL08', '장초점 줌', [7.21, 10.11]),
+  ],
+  // 렌즈 일체형. 수동 렌즈 시프트(브로슈어 도식 기준 V ±50%, H ±20%).
+  'epson-l730': [
+    L('내장 줌 렌즈', '표준 줌 1.6배 (F1.5–1.7, 20–31.8mm)', [1.35, 2.20], { note: '렌즈 교체 불가 · 수동 렌즈 시프트' }),
+  ],
+  'sony-z4': [
+    L('VPLL-Z4107', '단초점 줌', [0.75, 0.94], s(50, 24)),
+    L('VPLL-4008', '단초점 (고정)', 1.00, s(32, 15)),
+    L('VPLL-Z4111', '표준 줌', [1.30, 1.96], s(99, 51)),
+    L('VPLL-Z4015', '줌', [1.85, 2.44], s(98, 51)),
+    L('VPLL-Z4019', '줌', [2.41, 3.07], s(107, 57)),
+    L('VPLL-Z4025', '줌', [3.02, 5.58], s(107, 57)),
+    L('VPLL-Z4045', '장초점 줌', [5.56, 7.50], s(107, 57)),
+  ],
+  'sony-z8': [
+    L('VPLL-Z8008', '단초점 줌', [0.85, 1.09], s(50, 19)),
+    L('VPLL-Z8014', '표준 줌', [1.49, 2.91], s(80, 33)),
+  ],
+  // Barco TLD+ 렌즈: 같은 렌즈라도 DMD 크기에 따라 투사비가 달라 WUXGA(0.96")용과 4K UHD(0.9" WQ)용을 나눈다.
+  'barco-tld-wu': [
+    L('TLD+ 0.37', '초단초점 (고정)', 0.39),
+    L('TLD+ 0.65-0.85', '단초점 줌', [0.67, 0.88]),
+    L('TLD+ Ultra 0.8-1.16', '광각 줌', [0.86, 1.25]),
+    L('TLD+ Ultra 1.25-1.6', '줌', [1.17, 1.50]),
+    L('TLD+ 1.5-2.0', '줌', [1.39, 1.89]),
+    L('TLD+ 2.0-2.8', '줌', [1.89, 2.55]),
+    L('TLD+ 2.8-4.5', '줌', [2.56, 4.13]),
+    L('TLD+ 4.5-7.5', '장초점 줌', [4.12, 6.97]),
+    L('TLD+ 7.5-11.5', '장초점 줌', [6.92, 10.21]),
+  ],
+  'barco-tld-wq': [
+    L('TLD+ 0.37', '초단초점 (고정)', 0.42),
+    L('TLD+ 0.65-0.85', '단초점 줌', [0.71, 0.93]),
+    L('TLD+ Ultra 0.8-1.16', '광각 줌', [0.93, 1.33]),
+    L('TLD+ Ultra 1.25-1.6', '줌', [1.25, 1.60]),
+    L('TLD+ 1.5-2.0', '줌', [1.49, 2.03]),
+    L('TLD+ 2.0-2.8', '줌', [2.02, 2.73]),
+    L('TLD+ 2.8-4.5', '줌', [2.74, 4.43]),
+    L('TLD+ 4.5-7.5', '장초점 줌', [4.42, 7.46]),
+    L('TLD+ 7.5-11.5', '장초점 줌', [7.41, 11.03]),
+  ],
+  'nec-pa10': [
+    L('NP44ML', '초단초점 (미러, 고정)', 0.32, { note: '시프트 범위는 데이터시트 확인' }),
+    L('NP50ZL', '단초점 줌', [0.60, 0.75]),
+    L('NP40ZL', '광각 줌', [0.79, 1.11]),
+    L('NP41ZL', '표준 줌', [1.30, 3.02]),
+    L('NP43ZL', '장초점 줌', [2.99, 5.93]),
+  ],
+  'nec-pa15': [
+    L('NP51ZL', '단초점 줌', [0.53, 0.65]),
+    L('NP52ZL', '단초점 줌', [0.65, 0.86]),
+    L('NP53ZL', '광각 줌', [0.86, 1.25]),
+    L('NP54ZL', '표준 줌', [1.24, 2.01]),
+    L('NP55ZL', '장초점 줌', [1.98, 3.95]),
+    L('NP56ZL', '장초점 줌', [3.92, 7.50]),
+  ],
+  'nec-px': [
+    L('NP45ZL', '광각 줌', [0.90, 1.20]),
+    L('NP46ZL', '줌', [1.20, 1.56]),
+    L('NP47ZL', '표준 줌', [1.50, 2.00]),
+    L('NP48ZL', '장초점 줌', [2.00, 4.00]),
+    L('NP49ZL', '장초점 줌', [4.00, 7.00]),
+  ],
+  // 시프트는 스펙 시트의 "Lens Shift (Frame)" 값(화면 높이·폭 대비)
+  'dp-titan': [
+    L('0.37:1', '초단초점 (직각, 고정)', 0.37, s(60, 31)),
+    L('0.65-0.85:1', '단초점 줌 (직각)', [0.65, 0.85], s(51, 24)),
+    L('0.67:1 HB', '단초점 (고정)', 0.67, s(10.8, 4.4)),
+    L('1.12:1 HB', '고정', 1.12, s(56.7, 27.3)),
+    L('1.39-1.87:1 HB', '줌', [1.39, 1.87], s([-45, 56.7], 27.3)),
+    L('1.87-2.56:1 HB', '줌', [1.87, 2.56], s([-45, 56.7], 27.3)),
+    L('2.56-4.16:1 HB', '줌', [2.56, 4.16], s([-45, 56.7], 27.3)),
+    L('4.16-6.96:1 HB', '장초점 줌', [4.16, 6.96], s([-45, 56.7], 27.3)),
+    L('6.92-10.36:1 HB', '장초점 줌', [6.92, 10.36], s([-45, 56.7], 27.3)),
   ],
 };
 
@@ -145,6 +279,12 @@ export const MODELS = [
   M({ id: 'epson-eb-pu2220b', brand: 'Epson', model: 'EB-PU2220B', dims: [0.586, 0.185, 0.492], lumens: 20000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 24.4, shiftV: [-60, 60], shiftH: [-18, 18], lensSet: 'epson-pu', defaultLens: 'ELPLM15', sources: ['epsonPU'] }),
   M({ id: 'epson-eb-pu2216b', brand: 'Epson', model: 'EB-PU2216B', dims: [0.586, 0.185, 0.492], lumens: 16000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 24.2, shiftV: [-60, 60], shiftH: [-18, 18], lensSet: 'epson-pu', defaultLens: 'ELPLM15', sources: ['epsonPU'] }),
   M({ id: 'epson-eb-pu2213b', brand: 'Epson', model: 'EB-PU2213B', dims: [0.586, 0.185, 0.492], lumens: 13000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 23.7, shiftV: [-60, 60], shiftH: [-18, 18], lensSet: 'epson-pu', defaultLens: 'ELPLM15', sources: ['epsonPU'] }),
+  M({ id: 'epson-eb-pu2010b', brand: 'Epson', model: 'EB-PU2010B', dims: [0.545, 0.164, 0.436], lumens: 10000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 16.8, shiftV: [-60, 60], shiftH: [-18, 18], lensSet: 'epson-pu', defaultLens: 'ELPLM15', sources: ['epsonPU2010'] }),
+  M({ id: 'epson-eb-pu1008b', brand: 'Epson', model: 'EB-PU1008B', dims: [0.545, 0.164, 0.436], lumens: 8500, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 16.3, shiftV: [-67, 67], shiftH: [-30, 30], lensSet: 'epson-pu1000', defaultLens: 'ELPLM08', sources: ['epsonPU2010'] }),
+  M({ id: 'epson-eb-pu1007b', brand: 'Epson', model: 'EB-PU1007B', dims: [0.545, 0.164, 0.436], lumens: 7000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 16.3, shiftV: [-67, 67], shiftH: [-30, 30], lensSet: 'epson-pu1000', defaultLens: 'ELPLM08', sources: ['epsonPU2010'] }),
+  M({ id: 'epson-eb-pu1006w', brand: 'Epson', model: 'EB-PU1006W', dims: [0.545, 0.164, 0.436], lumens: 6000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 15.4, shiftV: [-67, 67], shiftH: [-30, 30], lensSet: 'epson-pu1000', defaultLens: 'ELPLM08', sources: ['epsonPU2010'] }),
+  M({ id: 'epson-eb-l730u', brand: 'Epson', model: 'EB-L730U', dims: [0.44, 0.122, 0.304], dimsNote: '다리 제외', lumens: 7000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저 · 렌즈 일체형', weightKg: 8.4, shiftV: [-50, 50], shiftH: [-20, 20], lensSet: 'epson-l730', defaultLens: '내장 줌 렌즈', sources: ['epsonL730'] }),
+  M({ id: 'epson-eb-l630u', brand: 'Epson', model: 'EB-L630U', dims: [0.44, 0.122, 0.304], dimsNote: '다리 제외', lumens: 6200, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저 · 렌즈 일체형', weightKg: 8.4, shiftV: [-50, 50], shiftH: [-20, 20], lensSet: 'epson-l730', defaultLens: '내장 줌 렌즈', sources: ['epsonL730'] }),
   M({ id: 'epson-eb-l200sw', brand: 'Epson', model: 'EB-L200SW', lumens: 3800, res: [1280, 800], resLabel: 'WXGA (1280×800)', tech: '3LCD 레이저 · 단초점 일체형', weightKg: 4.5, dims: [0.325, 0.09, 0.337], shiftV: [41, 41], shiftH: [0, 0], lensSet: 'epson-l200sw', defaultLens: '내장 단초점 렌즈', sources: ['epsonL200'] }),
   // ── Panasonic ─────────────────────────────────────────
   M({ id: 'pana-pt-rq35k', brand: 'Panasonic', model: 'PT-RQ35K2', dims: [0.598, 0.353, 0.78], lumens: 30500, res: [3840, 2400], resLabel: '4K (3840×2400, Quad Pixel Drive)', tech: '3-Chip DLP 레이저', weightKg: 69.8, shiftV: [-55, 55], shiftH: [-20, 20], lensSet: 'pana-rq35', defaultLens: 'ET-D3LES20', sources: ['panaRQ35', 'panaCatalog'] }),
@@ -161,6 +301,34 @@ export const MODELS = [
   M({ id: 'pana-pt-mz17kl', brand: 'Panasonic', model: 'PT-MZ17KL', dims: [0.65, 0.185, 0.44], dimsNote: '시리즈 공통 치수', lumens: 16500, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 22.5, shiftV: [-60, 60], shiftH: [-20, 20], lensSet: 'pana-em', defaultLens: 'ET-EMS650', sources: ['panaMZ20'] }),
   M({ id: 'pana-pt-mz14kl', brand: 'Panasonic', model: 'PT-MZ14KL', dims: [0.65, 0.185, 0.44], lumens: 14000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 22.5, shiftV: [-60, 60], shiftH: [-20, 20], lensSet: 'pana-em', defaultLens: 'ET-EMS650', sources: ['panaMZ20'] }),
   M({ id: 'pana-pt-mz11kl', brand: 'Panasonic', model: 'PT-MZ11KL', dims: [0.65, 0.185, 0.44], dimsNote: '시리즈 공통 치수', lumens: 11000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: null, shiftV: [-60, 60], shiftH: [-20, 20], lensSet: 'pana-em', defaultLens: 'ET-EMS650', sources: ['panaMZ20'] }),
+  M({ id: 'pana-pt-req15', brand: 'Panasonic', model: 'PT-REQ15', dims: [0.498, 0.212, 0.538], dimsNote: '렌즈 제외 본체(L 모델) 기준, 기본 렌즈 포함 깊이 648 mm', lumens: 15000, res: [3840, 2400], resLabel: '4K (3840×2400, Quad Pixel Drive)', tech: '1-Chip DLP 레이저', weightKg: 28.7, weightNote: '기본 렌즈 포함', shiftV: [-60, 60], shiftH: [-29, 29], lensSet: 'pana-c1', defaultLens: 'ET-C1S600', sources: ['panaCatalog'] }),
+  M({ id: 'pana-pt-rez15', brand: 'Panasonic', model: 'PT-REZ15', dims: [0.498, 0.212, 0.538], dimsNote: '렌즈 제외 본체(L 모델) 기준, 기본 렌즈 포함 깊이 648 mm', lumens: 15000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '1-Chip DLP 레이저', weightKg: 28.7, weightNote: '기본 렌즈 포함', shiftV: [-60, 60], shiftH: [-29, 29], lensSet: 'pana-c1', defaultLens: 'ET-C1S600', sources: ['panaCatalog'] }),
+  M({ id: 'pana-pt-req80', brand: 'Panasonic', model: 'PT-REQ80', dims: [0.498, 0.212, 0.538], dimsNote: '렌즈 제외 본체(L 모델) 기준, 기본 렌즈 포함 깊이 648 mm', lumens: 8000, res: [3840, 2400], resLabel: '4K (3840×2400, Quad Pixel Drive)', tech: '1-Chip DLP 레이저', weightKg: 28.7, weightNote: '기본 렌즈 포함', shiftV: [-60, 60], shiftH: [-29, 29], lensSet: 'pana-c1', defaultLens: 'ET-C1S600', sources: ['panaCatalog'] }),
+  M({ id: 'pana-pt-rez10', brand: 'Panasonic', model: 'PT-REZ10', dims: [0.498, 0.212, 0.538], dimsNote: '렌즈 제외 본체(L 모델) 기준, 기본 렌즈 포함 깊이 648 mm', lumens: 10000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '1-Chip DLP 레이저', weightKg: 28.7, weightNote: '기본 렌즈 포함', shiftV: [-60, 60], shiftH: [-29, 29], lensSet: 'pana-c1', defaultLens: 'ET-C1S600', sources: ['panaCatalog'] }),
+  M({ id: 'pana-pt-frq60', brand: 'Panasonic', model: 'PT-FRQ60', dims: [0.498, 0.168, 0.492], lumens: 6000, res: [3840, 2160], resLabel: '4K (3840×2160, Quad Pixel Drive)', tech: '1-Chip DLP 레이저 · 렌즈 일체형', weightKg: 16.4, shiftV: [-48, 71], shiftH: [-27, 34], lensSet: 'pana-frq', defaultLens: '내장 줌 렌즈', sources: ['panaCatalog'] }),
+  M({ id: 'pana-pt-frq50', brand: 'Panasonic', model: 'PT-FRQ50', dims: [0.498, 0.168, 0.492], lumens: 5200, res: [3840, 2160], resLabel: '4K (3840×2160, Quad Pixel Drive)', tech: '1-Chip DLP 레이저 · 렌즈 일체형', weightKg: 16.1, shiftV: [-48, 71], shiftH: [-27, 34], lensSet: 'pana-frq', defaultLens: '내장 줌 렌즈', sources: ['panaCatalog'] }),
+  M({ id: 'pana-pt-frz60', brand: 'Panasonic', model: 'PT-FRZ60', dims: [0.498, 0.168, 0.492], lumens: 6000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '1-Chip DLP 레이저 · 렌즈 일체형', weightKg: 16.1, shiftV: [-44, 64], shiftH: [-27, 34], lensSet: 'pana-frz', defaultLens: '내장 줌 렌즈', sources: ['panaCatalog'] }),
+  M({ id: 'pana-pt-frz50', brand: 'Panasonic', model: 'PT-FRZ50', dims: [0.498, 0.168, 0.492], lumens: 5200, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '1-Chip DLP 레이저 · 렌즈 일체형', weightKg: 16.0, shiftV: [-44, 64], shiftH: [-27, 34], lensSet: 'pana-frz', defaultLens: '내장 줌 렌즈', sources: ['panaCatalog'] }),
+  M({ id: 'pana-pt-mz882', brand: 'Panasonic', model: 'PT-MZ882', dims: [0.561, 0.224, 0.439], lumens: 8200, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 18.6, shiftV: [-67, 67], shiftH: [-35, 35], lensSet: 'pana-mz882', defaultLens: '기본 제공 줌 렌즈', sources: ['panaCatalog'] }),
+  M({ id: 'pana-pt-mz782', brand: 'Panasonic', model: 'PT-MZ782', dims: [0.561, 0.224, 0.439], lumens: 7500, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 18.6, shiftV: [-67, 67], shiftH: [-35, 35], lensSet: 'pana-mz882', defaultLens: '기본 제공 줌 렌즈', sources: ['panaCatalog'] }),
+  M({ id: 'pana-pt-mz682', brand: 'Panasonic', model: 'PT-MZ682', dims: [0.561, 0.224, 0.439], lumens: 6500, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 17.6, shiftV: [-67, 67], shiftH: [-35, 35], lensSet: 'pana-mz882', defaultLens: '기본 제공 줌 렌즈', sources: ['panaCatalog'] }),
+  // ── Sony ─────────────────────────────────────────────
+  M({ id: 'sony-vpl-fhz131l', brand: 'Sony', model: 'VPL-FHZ131L', dims: [0.544, 0.205, 0.564], lumens: 13000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 27, shiftV: [-107, 107], shiftH: [-57, 57], lensSet: 'sony-z4', defaultLens: 'VPLL-Z4111', sources: ['sonyFHZ'] }),
+  M({ id: 'sony-vpl-fhz101l', brand: 'Sony', model: 'VPL-FHZ101L', dims: [0.544, 0.205, 0.564], lumens: 10000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 26, shiftV: [-107, 107], shiftH: [-57, 57], lensSet: 'sony-z4', defaultLens: 'VPLL-Z4111', sources: ['sonyFHZ'] }),
+  M({ id: 'sony-vpl-fhz91l', brand: 'Sony', model: 'VPL-FHZ91L', dims: [0.544, 0.205, 0.564], lumens: 9000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 26, shiftV: [-107, 107], shiftH: [-57, 57], lensSet: 'sony-z4', defaultLens: 'VPLL-Z4111', sources: ['sonyFHZ'] }),
+  M({ id: 'sony-vpl-gtz380', brand: 'Sony', model: 'VPL-GTZ380', dims: [0.56, 0.228, 0.76], lumens: 10000, res: [4096, 2160], resLabel: '4K (4096×2160)', tech: 'SXRD 레이저', weightKg: 51, shiftV: [-80, 80], shiftH: [-33, 33], lensSet: 'sony-z8', defaultLens: 'VPLL-Z8014', sources: ['sonyGTZ'] }),
+  // ── Barco ─────────────────────────────────────────────
+  // 광출력은 center lumens. 렌즈 시프트는 제조사 표기(예: 수직 −100~+130%)를 화면 절반 높이 기준으로 보고 이 앱의 기준(화면 높이 대비)으로 환산했으며, 렌즈마다 다르다.
+  M({ id: 'barco-udx-w32', brand: 'Barco', model: 'UDX-W32', dims: [0.66, 0.35, 0.83], lumens: 32000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3-Chip DLP 레이저', weightKg: 92, shiftV: [-50, 65], shiftH: [-20, 20], lensSet: 'barco-tld-wu', defaultLens: 'TLD+ 1.5-2.0', sources: ['barcoUDX'] }),
+  M({ id: 'barco-udx-4k22', brand: 'Barco', model: 'UDX-4K22', dims: [0.66, 0.35, 0.83], lumens: 20000, res: [3840, 2400], resLabel: '4K UHD (3840×2400, 네이티브 2560×1600)', tech: '3-Chip DLP 레이저', weightKg: 87.5, shiftV: [-50, 65], shiftH: [-20, 20], lensSet: 'barco-tld-wq', defaultLens: 'TLD+ 1.5-2.0', sources: ['barcoUDX'] }),
+  M({ id: 'barco-udm-w22', brand: 'Barco', model: 'UDM-W22', dims: [0.54, 0.339, 0.725], lumens: 21000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3-Chip DLP 레이저', weightKg: 48, shiftV: [-75, 80], shiftH: [-25, 25], lensSet: 'barco-tld-wu', defaultLens: 'TLD+ 1.5-2.0', sources: ['barcoUDM'] }),
+  M({ id: 'barco-udm-4k22', brand: 'Barco', model: 'UDM-4K22', dims: [0.54, 0.339, 0.725], lumens: 20000, res: [3840, 2400], resLabel: '4K UHD (3840×2400, 네이티브 2560×1600)', tech: '3-Chip DLP 레이저', weightKg: 48, shiftV: [-75, 80], shiftH: [-25, 25], lensSet: 'barco-tld-wq', defaultLens: 'TLD+ 1.5-2.0', sources: ['barcoUDM'] }),
+  // ── Sharp/NEC ─────────────────────────────────────────
+  M({ id: 'nec-np-px2201ul', brand: 'Sharp/NEC', model: 'NP-PX2201UL', dims: [0.53, 0.275, 0.748], lumens: 20000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '1-Chip DLP 레이저', weightKg: 51, shiftV: [-10, 50], shiftH: [-30, 30], lensSet: 'nec-px', defaultLens: 'NP47ZL', sources: ['necPX'] }),
+  M({ id: 'nec-np-pa1505ul', brand: 'Sharp/NEC', model: 'NP-PA1505UL', dims: [0.599, 0.238, 0.49], lumens: 14000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 28.7, shiftV: [-65, 65], shiftH: [-25, 25], lensSet: 'nec-pa15', defaultLens: 'NP54ZL', sources: ['necPA'] }),
+  M({ id: 'nec-np-pa1004ul', brand: 'Sharp/NEC', model: 'NP-PA1004UL', dims: [0.599, 0.208, 0.49], lumens: 9000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 24.4, shiftV: [-10, 50], shiftH: [-20, 20], lensSet: 'nec-pa10', defaultLens: 'NP41ZL', sources: ['necPA'] }),
+  // ── Digital Projection ────────────────────────────────
+  M({ id: 'dp-titan-37000-wu', brand: 'Digital Projection', model: 'TITAN Laser 37000 WU', dims: [0.65, 0.397, 0.969], lumens: 37000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3-Chip DLP 레이저', weightKg: 95, shiftV: [-45, 56.7], shiftH: [-27.3, 27.3], lensSet: 'dp-titan', defaultLens: '1.39-1.87:1 HB', sources: ['dpTitan'] }),
 ];
 
 export const BRANDS = [...new Set(MODELS.map((m) => m.brand))];
