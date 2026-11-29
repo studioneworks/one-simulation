@@ -77,4 +77,4 @@ async function openBackups(p, done) {
   document.body.append(dlg);
 }
 
-export const LOGO = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M3 12L21 4v16z" fill="currentColor" opacity=".28"/><path d="M3 12L21 4M3 12l18 8M21 4v16" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="3.5" cy="12" r="2.2" fill="currentColor"/></svg>';
+export const LOGO = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M7 12l10-6v12z" fill="currentColor" opacity=".35"/><rect x="17" y="4.5" width="2.4" height="15" rx="1.2" fill="currentColor"/><circle cx="6.5" cy="12" r="3.2" stroke="currentColor" stroke-width="1.6"/><circle cx="6.5" cy="12" r="1.1" fill="currentColor"/></svg>';

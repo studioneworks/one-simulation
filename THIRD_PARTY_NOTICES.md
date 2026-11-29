@@ -1,0 +1,28 @@
+# Third-party notices
+
+One Simulation은 아래 오픈소스 소프트웨어를 사용합니다. 각 라이선스 전문은 해당 패키지에 들어 있습니다.
+
+## 웹 앱에 포함되는 코드
+
+| 패키지 | 라이선스 | 저작권 |
+| --- | --- | --- |
+| [three.js](https://github.com/mrdoob/three.js) | MIT | © 2010–present three.js authors |
+| [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh) | MIT | © Garrett Johnson |
+
+조도 히트맵의 Turbo 컬러맵 근사식은 Google LLC의 공개 구현(Apache-2.0, Anton Mikhailov)을 바탕으로 합니다.
+
+## 빌드 도구(배포물에 포함되지 않음)
+
+Vite (MIT), vite-plugin-singlefile (MIT), @tauri-apps/cli (Apache-2.0 OR MIT)
+
+## 맥 앱에 포함되는 코드
+
+[Tauri](https://github.com/tauri-apps/tauri) (Apache-2.0 OR MIT), tauri-plugin-dialog (Apache-2.0 OR MIT), serde / serde_json (MIT OR Apache-2.0), libloading (ISC)와 그 의존 크레이트 약 240개.
+라이선스 분포는 MIT, Apache-2.0, BSD-3-Clause, ISC, Zlib, Unicode-3.0, MPL-2.0(cssparser, selectors, dtoa-short, option-ext — 수정 없이 사용)이며 GPL 계열은 없습니다.
+전체 목록은 `src-tauri/Cargo.lock`에서 확인할 수 있고, `cargo metadata`로 크레이트별 라이선스를 볼 수 있습니다.
+
+## 상표와 데이터
+
+- Epson, Panasonic 및 각 제품명은 해당 회사의 상표입니다. 이 프로젝트는 두 회사와 무관하며, 로고나 제품 이미지를 포함하지 않습니다. 프로젝터 사양은 제조사가 공개한 자료의 수치를 옮긴 것으로, 출처 링크는 `src/data/projectors.js`에 있습니다.
+- NDI®는 Vizrt NDI AB의 등록 상표입니다. 이 프로젝트는 NDI SDK나 런타임을 포함·재배포하지 않으며, 사용자가 설치한 런타임을 실행 중에 불러옵니다.
+- 앱 아이콘과 로고(`design/logo.svg`)는 이 프로젝트를 위해 새로 만든 것입니다.
