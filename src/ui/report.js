@@ -56,6 +56,7 @@ export function openReport({ project, engine, stats, scale }) {
           h('div', h('h3', '위치 · 방향'), kv([
             ['위치 X / Y / Z', `${p.pos.map((x) => fmt(x)).join(' / ')} m`],
             ['틸트 / 팬 / 롤', `${p.rot.map((x) => fmt(x, 1)).join(' / ')} °`],
+            ['설치', p.mount?.type === 'ceiling' ? `천장 행잉 · 봉 ${fmt(p.mount.pole)} m` + (engine.rigs.get(p.id)?.ceilingY != null ? ` · 천장 고정 높이 ${fmt(engine.rigs.get(p.id).ceilingY)} m` : '') : '바닥 · 스탠드'],
             info?.center && ['투사 거리', `${fmt(info.center.distance)} m`],
             info?.center && ['화면 크기', `${fmt(info.center.width)} × ${fmt(info.center.height)} m`],
             info?.center && ['픽셀 크기', `${fmt(info.center.pxMm, 1)} mm/px`],

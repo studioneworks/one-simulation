@@ -6,6 +6,7 @@ import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import { MAX_PROJECTORS, MODES, createSharedUniforms, createSurfaceMaterial, createPatternTexture } from './surfaceMaterial.js';
 import { buildSampleBuilding } from './sample.js';
+import { buildSpider, buildHang, bodyDims } from './mount.js';
 import { getModel, getLens } from '../data/projectors.js';
 import { idbGet } from '../store.js';
 
@@ -30,7 +31,8 @@ export function optics(p) {
   const lens = getLens(model, p.lensId);
   const aspect = model.res[0] / model.res[1];
   const W = 1 / p.tr, H = W / aspect;               // 1m 거리에서의 화면 폭/높이
-  return { model, lens, aspect, W, H, cx: (p.shiftH / 100) * W, cy: (p.shiftV / 100) * H, flux: model.lumens * (p.brightness / 100) * (lens.digitalZoom ? (lens.tr[0] / p.tr) ** 2 : 1) };
+  const flip = p.mount?.type === 'ceiling' ? -1 : 1;  // 천장 설치 = 본체 상하 반전 → 시프트·오프셋 방향 반대
+  return { model, lens, aspect, W, H, cx: (p.shiftH / 100) * W, cy: flip * (p.shiftV / 100) * H, flux: model.lumens * (p.brightness / 100) * (lens.digitalZoom ? (lens.tr[0] / p.tr) ** 2 : 1) };
 }
 
 export class Engine {
@@ -59,11 +61,14 @@ export class Engine {
     this.rigRoot = new THREE.Group();
     this.helperRoot = new THREE.Group();
     this.scene.add(this.surfaceRoot, this.rigRoot, this.helperRoot);
+    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+    sun.position.set(6, 12, 8);
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x5a5f68, 1.5), sun);  // 프로젝터 본체·행잉 리그용 조명
     const grid = new THREE.GridHelper(200, 100, 0x3a3f48, 0x24272d);
     grid.position.y = -0.012;
     this.helperRoot.add(grid);
 
-    this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 2000);
+    this.camera = new THREE.PerspectiveCamera(45, 1, 0.05, 2000);
     this.camera.position.set(22, 16, 38);
     this.orbit = new OrbitControls(this.camera, renderer.domElement);
     this.orbit.target.set(0, 5, 0);
@@ -107,7 +112,7 @@ export class Engine {
   async setProject(project) {
     this.project = project;
     for (const g of this.objs.values()) this._disposeObj(g);
-    for (const r of this.rigs.values()) this.rigRoot.remove(r.group);
+    for (const r of this.rigs.values()) { this.rigRoot.remove(r.group); if (r.hang) this.rigRoot.remove(r.hang); }
     this.objs.clear(); this.rigs.clear();
     await Promise.all(project.objects.map((o) => this.syncObject(o.id)));
     for (const p of project.projectors) this.syncProjector(p.id);
@@ -202,7 +207,7 @@ export class Engine {
     const p = this.project.projectors.find((x) => x.id === id);
     let rig = this.rigs.get(id);
     if (!p) {
-      if (rig) { this.rigRoot.remove(rig.group); this.rigs.delete(id); }
+      if (rig) { this.rigRoot.remove(rig.group); if (rig.hang) this.rigRoot.remove(rig.hang); this.rigs.delete(id); }
       if (this.lens.id === id) this.lens.id = null;
       this.invalidate();
       return;
@@ -210,28 +215,49 @@ export class Engine {
     if (!rig) {
       const group = new THREE.Group();
       group.rotation.order = 'YXZ';
-      const body = new THREE.Group();
-      const boxM = new THREE.MeshBasicMaterial({ color: 0x2b2f36 });
-      const box = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.26, 0.72), boxM);
-      box.position.z = 0.36;
-      const lensM = new THREE.MeshBasicMaterial({ color: 0xffffff });
-      const lensMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.2, 20), lensM);
-      lensMesh.rotation.x = Math.PI / 2; lensMesh.position.z = -0.08;
-      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(box.geometry), new THREE.LineBasicMaterial({ color: 0xffffff }));
-      edges.position.copy(box.position);
-      body.add(box, lensMesh, edges);
-      body.traverse((m) => { m.userData.projId = id; });
       const cam = new THREE.PerspectiveCamera();
       const frustum = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 }));
       frustum.frustumCulled = false;
-      group.add(body, cam, frustum);
+      group.add(cam, frustum);
       this.rigRoot.add(group);
-      rig = { id, group, body, cam, frustum, lensM, edges };
+      rig = { id, group, cam, frustum };
       this.rigs.set(id, rig);
+    }
+    const model = getModel(p.modelId);
+    const ceiling = p.mount?.type === 'ceiling';
+    const sig = JSON.stringify([model.id, ceiling, ceiling && p.mount.pole]);
+    if (rig.sig !== sig) {
+      // 본체(모델별 크기) + 천장 행잉 리그 재생성
+      for (const old of [rig.body, rig.hang]) if (old) { old.parent?.remove(old); old.traverse((m) => m.geometry?.dispose()); }
+      const [bw, bh, bd] = bodyDims(model);
+      const body = new THREE.Group();
+      const box = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), new THREE.MeshLambertMaterial({ color: 0x3a3f47 }));
+      box.position.z = bd / 2;
+      rig.lensM = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const lr = Math.min(bh * 0.42, 0.11);
+      const lensMesh = new THREE.Mesh(new THREE.CylinderGeometry(lr, lr * 1.12, Math.min(0.16, bd * 0.3), 22), rig.lensM);
+      lensMesh.rotation.x = Math.PI / 2; lensMesh.position.z = -Math.min(0.16, bd * 0.3) / 2 + 0.01;
+      rig.edges = new THREE.LineSegments(new THREE.EdgesGeometry(box.geometry), new THREE.LineBasicMaterial({ color: 0xffffff }));
+      rig.edges.position.copy(box.position);
+      body.add(box, lensMesh, rig.edges);
+      rig.hang = null; rig.pivot = null;
+      if (ceiling) {
+        const spider = buildSpider(bw, bd);
+        spider.position.set(0, bh / 2, bd / 2);
+        body.add(spider);
+        rig.pivot = new THREE.Vector3(0, bh / 2 + spider.userData.pivotY, bd / 2);
+        rig.hang = buildHang(p.mount.pole);
+        rig.hang.traverse((m) => { m.userData.projId = id; });
+        this.rigRoot.add(rig.hang);
+      }
+      body.traverse((m) => { m.userData.projId = id; });
+      rig.group.add(body);
+      rig.body = body; rig.sig = sig;
     }
     rig.group.position.fromArray(p.pos);
     rig.group.rotation.set(p.rot[0] * D2R, p.rot[1] * D2R, p.rot[2] * D2R, 'YXZ');
     rig.group.visible = p.visible !== false;
+    this._placeHang(rig, p);
     rig.lensM.color.set(p.color); rig.edges.material.color.set(p.color); rig.frustum.material.color.set(p.color);
     const o = optics(p);
     rig.o = o;
@@ -239,6 +265,16 @@ export class Engine {
       (o.cx - o.W / 2) * NEAR, (o.cx + o.W / 2) * NEAR, (o.cy + o.H / 2) * NEAR, (o.cy - o.H / 2) * NEAR, NEAR, FAR);
     rig.cam.projectionMatrixInverse.copy(rig.cam.projectionMatrix).invert();
     this.invalidate();
+  }
+
+  /** 행잉 봉은 프로젝터가 기울어도 수직을 유지하고 팬(좌우 회전)만 따라간다 */
+  _placeHang(rig, p) {
+    if (!rig.hang) return;
+    rig.group.updateMatrixWorld(true);
+    rig.hang.position.copy(rig.pivot).applyMatrix4(rig.group.matrixWorld);
+    rig.hang.rotation.set(0, rig.group.rotation.y, 0);
+    rig.hang.visible = p.visible !== false;
+    rig.ceilingY = rig.hang.position.y + rig.hang.userData.topY;
   }
 
   applySettings() {
@@ -400,6 +436,7 @@ export class Engine {
       const p = this.project.projectors.find((x) => x.id === sel.id), g = this.rigs.get(sel.id).group;
       p.pos = g.position.toArray().map(r);
       p.rot = [g.rotation.x / D2R, g.rotation.y / D2R, g.rotation.z / D2R].map((x) => +x.toFixed(2));
+      this._placeHang(this.rigs.get(sel.id), p);
     } else {
       const o = this.project.objects.find((x) => x.id === sel.id), g = this.objs.get(sel.id);
       o.pos = g.position.toArray().map(r);
@@ -603,6 +640,7 @@ export class Engine {
   _renderLens(rig, rect, h) {
     const r = this.renderer;
     this.helperRoot.visible = false; rig.group.visible = false;
+    if (rig.hang) rig.hang.visible = false;
     const gv = this.gizmoHelper?.visible;
     if (this.gizmoHelper) this.gizmoHelper.visible = false;
     const others = [];
@@ -615,6 +653,7 @@ export class Engine {
     r.setScissorTest(false);
     const p = this.project.projectors.find((x) => x.id === rig.id);
     this.helperRoot.visible = true; rig.group.visible = p.visible !== false;
+    if (rig.hang) rig.hang.visible = p.visible !== false;
     if (this.gizmoHelper) this.gizmoHelper.visible = gv;
     for (const [f, v] of others) f.visible = v;
     this.cb.onFrame?.(rect);
@@ -631,6 +670,24 @@ export class Engine {
     c.width = Math.round(src.width * s); c.height = Math.round(src.height * s);
     c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
     return c.toDataURL('image/jpeg', 0.85);
+  }
+
+  /** 선택한 프로젝터(행잉 리그 포함)나 오브젝트를 가까이서 보기 */
+  frameSelection() {
+    const sel = this.selection;
+    if (!sel) return this.frameAll();
+    const box = new THREE.Box3();
+    if (sel.kind === 'projector') {
+      const rig = this.rigs.get(sel.id);
+      box.expandByObject(rig.body);
+      if (rig.hang) box.expandByObject(rig.hang);
+    } else box.expandByObject(this.objs.get(sel.id));
+    if (box.isEmpty()) return this.frameAll();
+    const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3()).length();
+    const dir = this.camera.position.clone().sub(this.orbit.target).normalize();
+    if (sel.kind === 'projector') { dir.set(0.75, 0.25, 0.6).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.rigs.get(sel.id).group.rotation.y).normalize(); }
+    this.orbit.target.copy(c);
+    this.camera.position.copy(c).addScaledVector(dir, size * 1.25 + 0.35);
   }
 
   frameAll() {

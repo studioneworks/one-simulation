@@ -76,8 +76,10 @@ export async function openEditor(app, project, { readOnly = false }) {
 
   function setProj(id, patch, redraw) {
     const p = P(id);
+    const prevLens = p.lensId, prevModel = p.modelId;
     Object.assign(p, patch);
     const model = getModel(p.modelId), lens = getLens(model, p.lensId);
+    if (lens.digitalZoom && (prevLens !== lens.id || prevModel !== model.id)) p.tr = lens.tr[0];  // 디지털 줌은 최대 화면이 기본
     p.lensId = lens.id;
     p.tr = +clamp(p.tr, lens.tr[0], lens.tr[1]).toFixed(3);
     const r = shiftRange(model, lens);
@@ -211,7 +213,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     const modelInput = h('input', { type: 'file', accept: '.glb,.gltf,.obj', hidden: true, onchange: (e) => { if (e.target.files[0]) addObject('model', e.target.files[0]); e.target.value = ''; } });
     const row = (kind, item, extra) => {
       const on = ui.sel?.kind === kind && ui.sel.id === item.id;
-      return h(`div.layer${on ? '.on' : ''}${item.visible === false ? '.off' : ''}`, { onclick: () => engine.select({ kind, id: item.id }) },
+      return h(`div.layer${on ? '.on' : ''}${item.visible === false ? '.off' : ''}`, { onclick: () => engine.select({ kind, id: item.id }), ondblclick: () => engine.frameSelection(), title: '더블클릭: 가까이 보기' },
         kind === 'projector' ? h('i.dot', { style: { background: item.color } }) : h('i.sq'),
         h('span.lname', item.name),
         extra,
@@ -302,8 +304,29 @@ export async function openEditor(app, project, { readOnly = false }) {
         h('div.btnrow',
           !readOnly && h('button.btn.sm', { onclick: () => { engine.startAimPick(); drawHint('조준할 표면 지점을 클릭하세요'); } }, icon(I.target, 14), '표면 클릭해 조준'),
           h('button.btn.sm', { onclick: () => setLens(p.id, true) }, icon(I.lens, 14), '렌즈 뷰'))),
+      mountSection(p),
       h('div.sec', h('div.sec-head', h('span', '커버리지 · 조도')), elStats));
     drawStats();
+  }
+
+  function mountSection(p) {
+    const ceiling = p.mount?.type === 'ceiling';
+    const ceilY = () => engine.rigs.get(p.id)?.ceilingY;
+    const out = h('b.mono-val', ceiling && ceilY() != null ? `${fmt(ceilY())} m` : '–');
+    return h('div.sec', h('div.sec-head', h('span', '설치')),
+      field('방식', h('select', { disabled: readOnly, onchange: (e) => setProj(p.id, { mount: e.target.value === 'ceiling' ? { type: 'ceiling', pole: p.mount?.pole || 0.6 } : { type: 'none', pole: p.mount?.pole } }, true) },
+        h('option', { value: 'none', selected: !ceiling }, '바닥 · 스탠드'),
+        h('option', { value: 'ceiling', selected: ceiling }, '천장 행잉 (봉 + 브라켓)'))),
+      ceiling && slider('봉 길이', p.mount.pole, { min: 0.2, max: 3, step: 0.01, unit: 'm', onInput: (v) => { setProj(p.id, { mount: { type: 'ceiling', pole: +v.toFixed(2) } }); out.textContent = `${fmt(ceilY())} m`; } }),
+      ceiling && h('div.field', h('span', '천장 고정 높이'), out, h('em', '')),
+      ceiling && !readOnly && field('천장 높이에 맞춤', h('input.num', { type: 'number', min: 0.5, step: 0.1, placeholder: '예: 4.5', onchange: (e) => {
+        const H = parseFloat(e.target.value);
+        if (!isFinite(H) || ceilY() == null) return;
+        const pole = +clamp(H - (ceilY() - p.mount.pole), 0.2, 3).toFixed(2);
+        setProj(p.id, { mount: { type: 'ceiling', pole } }, true);
+        if (Math.abs(H - (ceilY() ?? H)) > 0.011) toast('봉 길이 범위(0.2–3 m)를 벗어나 가장 가까운 값으로 맞췄습니다.');
+      } }), 'm'),
+      ceiling && h('p.muted.small', '프로젝터를 뒤집어 다는 설치입니다. 봉은 항상 수직이고 브라켓에서 틸트를 잡습니다. 본체가 뒤집히므로 렌즈 시프트·오프셋 방향이 반대로 적용됩니다(화면이 렌즈 아래쪽으로).'));
   }
 
   function drawStats() {
@@ -422,7 +445,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     Object.assign(elLensBar.style, { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.w}px`, height: `${rect.h}px` });
   }
   function drawHint(text) {
-    elHint.textContent = text || (ui.lensExpanded ? 'Esc: 렌즈 뷰 닫기' : readOnly ? '드래그: 회전 · 휠: 줌 · 우클릭 드래그: 이동' : '드래그: 회전 · 휠: 줌 · 우클릭 드래그: 이동 · W/E: 이동/회전 · F: 전체 보기');
+    elHint.textContent = text || (ui.lensExpanded ? 'Esc: 렌즈 뷰 닫기' : readOnly ? '드래그: 회전 · 휠: 줌 · 우클릭 드래그: 이동' : '드래그: 회전 · 휠: 줌 · 우클릭 드래그: 이동 · W/E: 이동/회전 · F: 선택 항목 보기');
   }
 
   // ── 공유 ────────────────────────────────────────────
@@ -457,7 +480,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     else if (e.ctrlKey || e.metaKey) return;
     else if (k === 'w' && !readOnly) setGizmo('translate');
     else if (k === 'e' && !readOnly) setGizmo('rotate');
-    else if (k === 'f') engine.frameAll();
+    else if (k === 'f') engine.frameSelection();
     else if (k === 'delete' || k === 'backspace') { if (ui.sel && !(ui.sel.kind === 'object' && O(ui.sel.id)?.type === 'ground')) removeSel(); }
     else if (k === 'escape') { if (ui.lensExpanded) setLens(ui.lensId, false); else engine.select(null); }
   }

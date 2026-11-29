@@ -218,3 +218,4 @@ select, .num { height: 28px; background: var(--bg); border: 1px solid var(--line
   .hint { display: none; }
   .legend { width: 190px; }
 }
+.mono-val { font: 500 12px var(--mono); text-align: right; }
