@@ -28,13 +28,35 @@ export const SAMPLE_UV = (() => {
   return pts;
 })();
 
+/** 퀵 코너: 영상 uv(0..1) → 패널 uv 사영 변환. q = [BL, BR, TR, TL]의 패널 uv 좌표 8개 */
+export const QC_DEFAULT = [0, 0, 1, 0, 1, 1, 0, 1];
+export function warpOf(q) {
+  if (!Array.isArray(q) || q.length !== 8 || q.every((v, i) => Math.abs(v - QC_DEFAULT[i]) < 1e-5)) return null;
+  const [x0, y0, x1, y1, x2, y2, x3, y3] = q;
+  const dx1 = x1 - x2, dx2 = x3 - x2, dy1 = y1 - y2, dy2 = y3 - y2, sx = x0 - x1 + x2 - x3, sy = y0 - y1 + y2 - y3;
+  const den = dx1 * dy2 - dx2 * dy1;
+  if (Math.abs(den) < 1e-9) return null;
+  const g = (sx * dy2 - dx2 * sy) / den, hh = (dx1 * sy - sx * dy1) / den;
+  const fwd = new THREE.Matrix3().set(x1 - x0 + g * x1, x3 - x0 + hh * x3, x0, y1 - y0 + g * y1, y3 - y0 + hh * y3, y0, g, hh, 1);
+  const inv = fwd.clone().invert();
+  const area = 0.5 * Math.abs((x0 * y1 - x1 * y0) + (x1 * y2 - x2 * y1) + (x2 * y3 - x3 * y2) + (x3 * y0 - x0 * y3));
+  const len = (a, b, c, d) => Math.hypot(c - a, d - b);
+  return { fwd, inv, area, q,
+    w: (len(x0, y0, x1, y1) + len(x3, y3, x2, y2)) / 2,      // 패널 폭 대비 평균 영상 폭(픽셀 비)
+    h: (len(x0, y0, x3, y3) + len(x1, y1, x2, y2)) / 2 };
+}
+export function warpApply(m, u, v) {
+  const e = m.elements, w = e[2] * u + e[5] * v + e[8];
+  return [(e[0] * u + e[3] * v + e[6]) / w, (e[1] * u + e[4] * v + e[7]) / w];
+}
+
 export function optics(p) {
   const model = getModel(p.modelId);
   const lens = getLens(model, p.lensId);
   const aspect = model.res[0] / model.res[1];
   const W = 1 / p.tr, H = W / aspect;               // 1m 거리에서의 화면 폭/높이
   const flip = p.mount?.type === 'ceiling' ? -1 : 1;  // 천장 설치 = 본체 상하 반전 → 시프트·오프셋 방향 반대
-  return { model, lens, aspect, W, H, cx: (p.shiftH / 100) * W, cy: flip * (p.shiftV / 100) * H, flux: model.lumens * (p.brightness / 100) * (lens.digitalZoom ? (lens.tr[0] / p.tr) ** 2 : 1), edge: (p.edge ?? 100) / 100, wx: (aspect * aspect) / (1 + aspect * aspect) };
+  return { model, lens, aspect, W, H, cx: (p.shiftH / 100) * W, cy: flip * (p.shiftV / 100) * H, flux: model.lumens * (p.brightness / 100) * (lens.digitalZoom ? (lens.tr[0] / p.tr) ** 2 : 1), warp: warpOf(p.qc), edge: (p.edge ?? 100) / 100, wx: (aspect * aspect) / (1 + aspect * aspect) };
 }
 
 export class Engine {
@@ -368,6 +390,7 @@ export class Engine {
       if (z <= NEAR) continue;
       const u = (local.x / z - o.cx) / o.W + 0.5, v = (local.y / z - o.cy) / o.H + 0.5;
       if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+      if (o.warp) { const [iu, iv] = warpApply(o.warp.inv, u, v); if (iu < 0 || iu > 1 || iv < 0 || iv > 1) continue; }
       const origin = rig.group.getWorldPosition(new THREE.Vector3());
       const toP = _v2.copy(origin).sub(point);
       const dist = toP.length();
@@ -390,7 +413,9 @@ export class Engine {
     return { origin: rig.group.getWorldPosition(new THREE.Vector3()), dir };
   }
 
+  /** u, v는 영상 좌표 — 퀵 코너가 걸려 있으면 패널 좌표로 옮겨서 쏜다 */
   castImagePoint(rig, u, v) {
+    if (rig.o.warp) [u, v] = warpApply(rig.o.warp.fwd, u, v);
     const { origin, dir } = this.rayFor(rig, u, v);
     const h = this._hit(origin, dir);
     if (!h) return null;
@@ -636,6 +661,7 @@ export class Engine {
       rig.group.getWorldPosition(sh.uPPos.value[i]);
       sh.uPInfo.value[i].set(rig.o.flux, rig.o.W * rig.o.H, NEAR, FAR);
       sh.uPEdge.value[i].set(rig.o.edge, rig.o.wx);
+      if (rig.o.warp) sh.uPWarp.value[i].copy(rig.o.warp.inv); else sh.uPWarp.value[i].identity();
       sh.uPColor.value[i].set(this.project.projectors.find((p) => p.id === rig.id).color);
       sh.uDepth.value[i] = this.depthTargets[i].depthTexture;
     });

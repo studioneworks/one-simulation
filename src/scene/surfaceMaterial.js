@@ -28,6 +28,7 @@ uniform mat4 uPV[${MAX_PROJECTORS}];
 uniform vec3 uPPos[${MAX_PROJECTORS}];
 uniform vec4 uPInfo[${MAX_PROJECTORS}];   // x: 광속(lm), y: 거리 1m에서의 화면 면적(m²), z: near, w: far
 uniform vec3 uPColor[${MAX_PROJECTORS}];
+uniform mat3 uPWarp[${MAX_PROJECTORS}];   // 퀵 코너: 패널 uv → 영상 uv
 uniform vec2 uPEdge[${MAX_PROJECTORS}];   // x: 모서리/중심 밝기 비, y: 가로 방향 가중치
 uniform sampler2D uDepth[${MAX_PROJECTORS}];
 uniform sampler2D uPattern;
@@ -95,7 +96,10 @@ ${unroll((i) => `
       vec3 ndc = clip.xyz / clip.w;
       if (abs(ndc.x) < 1.0 && abs(ndc.y) < 1.0) {
         vec2 uv = ndc.xy * 0.5 + 0.5;
-        float vis = visibility(uDepth[${i}], uv, clip.w, uPInfo[${i}].z, uPInfo[${i}].w);
+        float vis0 = visibility(uDepth[${i}], uv, clip.w, uPInfo[${i}].z, uPInfo[${i}].w);
+        vec3 hq = uPWarp[${i}] * vec3(uv, 1.0);
+        vec2 iuv = hq.xy / hq.z;                                                   // 코너 보정 후 영상 좌표
+        float vis = vis0 * step(0.0, min(min(iuv.x, iuv.y), min(1.0 - iuv.x, 1.0 - iuv.y)));
         vec3 toP = uPPos[${i}] - vWorld;
         float dist = length(toP);
         float cosAxis = clip.w / dist;
@@ -107,9 +111,11 @@ ${unroll((i) => `
         float e = uPInfo[${i}].x / (uPInfo[${i}].y * clip.w * clip.w) * cosSurf / max(cosAxis, 1e-4) * fall * vis;
         lux += e;
         float g = mix(0.8, max(0.10, pow(clamp(e / max(uMaxLux, 1e-3), 0.0, 1.0), 0.5)), uFalloff);   // 거리·각도에 따른 상대 밝기
-        pattern += texture(uPattern, uv).rgb * vis * g * 1.25;
+        pattern += texture(uPattern, iuv).rgb * vis * g * 1.25;
         tint += uPColor[${i}] * vis * (0.25 + 0.95 * g);
-        vec2 b = min(uv, 1.0 - uv);
+        vec2 bp = min(uv, 1.0 - uv);
+        edge = max(edge, (1.0 - smoothstep(0.0, 0.004, min(bp.x, bp.y))) * vis0 * 0.45);   // 패널 전체 외곽
+        vec2 b = min(iuv, 1.0 - iuv);
         float ed = (1.0 - smoothstep(0.0, 0.006, min(b.x, b.y))) * vis;
         edge = max(edge, ed);
         if (uSelected == ${i}) selEdge = max(selEdge, ed);
@@ -155,6 +161,7 @@ export function createSharedUniforms() {
     uPV: { value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Matrix4()) },
     uPPos: { value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Vector3()) },
     uPInfo: { value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Vector4(0, 1, 0.1, 500)) },
+    uPWarp: { value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Matrix3()) },
     uPEdge: { value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Vector2(1, 0.5)) },
     uPColor: { value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Color(1, 1, 1)) },
     uDepth: { value: Array.from({ length: MAX_PROJECTORS }, () => blankDepth) },

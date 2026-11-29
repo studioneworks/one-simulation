@@ -1,5 +1,5 @@
 import { h, icon, I, fmt, fmtInt, toast, download, armed, fill, EMBED } from './dom.js';
-import { Engine, optics, fmtLux, SAMPLE_UV } from '../scene/engine.js';
+import { Engine, optics, fmtLux, SAMPLE_UV, QC_DEFAULT } from '../scene/engine.js';
 import { MAX_PROJECTORS } from '../scene/surfaceMaterial.js';
 import { BRANDS, MODELS, SOURCES, getModel, getLens, lensesFor, shiftRange, clamp } from '../data/projectors.js';
 import { saveProject, newProjector, uid, idbPut, idbDel, encodeShare, exportBundle, requestPersistence, EXTRA_EXT, MAX_EXTRAS } from '../store.js';
@@ -362,8 +362,41 @@ export async function openEditor(app, project, { readOnly = false }) {
           !readOnly && h('button.btn.sm', { onclick: () => { engine.startAimPick(); drawHint('조준할 표면 지점을 클릭하세요'); } }, icon(I.target, 14), '표면 클릭해 조준'),
           h('button.btn.sm', { onclick: () => setLens(p.id, true) }, icon(I.lens, 14), '렌즈 뷰'))),
       mountSection(p),
+      cornerSection(p),
       h('div.sec', h('div.sec-head', h('span', '커버리지 · 조도')), elStats));
     drawStats();
+  }
+
+  // ── 퀵 코너 (4점 코너 보정) ─────────────────────────────
+  const QC_NAMES = ['좌하', '우하', '우상', '좌상'];
+  function setCorner(p, i, x, y, redraw) {
+    const q = [...(p.qc || QC_DEFAULT)];
+    const bx = QC_DEFAULT[i * 2], by = QC_DEFAULT[i * 2 + 1];
+    q[i * 2] = bx ? clamp(x, 0.55, 1) : clamp(x, 0, 0.45);
+    q[i * 2 + 1] = by ? clamp(y, 0.55, 1) : clamp(y, 0, 0.45);
+    setProj(p.id, { qc: q.map((v) => +v.toFixed(4)) }, redraw);
+  }
+  function cornerSection(p) {
+    const q = p.qc || QC_DEFAULT, o = optics(p), w = o.warp;
+    const row = (i) => {
+      const bx = QC_DEFAULT[i * 2], by = QC_DEFAULT[i * 2 + 1];
+      const inX = Math.abs(q[i * 2] - bx) * 100, inY = Math.abs(q[i * 2 + 1] - by) * 100;
+      const set = (ix, iy) => setCorner(p, i, bx ? 1 - ix / 100 : ix / 100, by ? 1 - iy / 100 : iy / 100);
+      return h('div.qcrow', h('span', QC_NAMES[i]),
+        numInput(+inX.toFixed(1), { min: 0, max: 45, step: 0.5, onInput: (v) => set(v, inY), onCommit: () => drawRight() }),
+        numInput(+inY.toFixed(1), { min: 0, max: 45, step: 0.5, onInput: (v) => set(inX, v), onCommit: () => drawRight() }));
+    };
+    return h('div.sec', h('div.sec-head', h('span', '퀵 코너 (코너 보정)')),
+      h('div.qcrow.head', h('span', '모서리'), h('span', '가로 안쪽 %'), h('span', '세로 안쪽 %')),
+      [3, 2, 0, 1].map(row),
+      h('div.btnrow',
+        h('button.btn.sm', { onclick: () => setLens(p.id, true) }, icon(I.lens, 14), '렌즈 뷰에서 끌어 맞추기'),
+        !readOnly && w && h('button.btn.sm', { onclick: () => setProj(p.id, { qc: [...QC_DEFAULT] }, true) }, '초기화')),
+      w ? h('dl.spec',
+        h('dt', '사용 패널 면적'), h('dd', `${fmt(w.area * 100, 0)}%`),
+        h('dt', '유효 해상도(약)'), h('dd', `${Math.round(o.model.res[0] * w.w)} × ${Math.round(o.model.res[1] * w.h)} px`),
+        h('dt', '유효 광출력'), h('dd', `${fmtInt(o.flux * w.area)} lm (−${fmt((1 - w.area) * 100, 0)}%)`))
+        : h('p.muted.small', '네 모서리를 안쪽으로 당겨 영상을 원하는 면에 맞춥니다. 렌즈 뷰를 열고 모서리 점을 끌거나 값을 입력하세요. 실제 프로젝터처럼 당긴 만큼 해상도와 광량을 잃습니다.'));
   }
 
   function mountSection(p) {
@@ -503,7 +536,25 @@ export async function openEditor(app, project, { readOnly = false }) {
     if (!p) return;
     fill(elLensBar, h('i.dot', { style: { background: p.color } }), h('span', `렌즈 뷰 · ${p.name}`),
       h('button.iconbtn.sm', { title: ui.lensExpanded ? '작게' : '크게', onclick: () => setLens(p.id, !ui.lensExpanded) }, icon(I.expand, 13)),
-      h('button.iconbtn.sm', { title: '닫기', onclick: () => setLens(null) }, icon(I.close, 13)));
+      h('button.iconbtn.sm', { title: '닫기', onclick: () => setLens(null) }, icon(I.close, 13)),
+      !readOnly && [0, 1, 2, 3].map((i) => cornerHandle(p.id, i)));
+  }
+  function cornerHandle(pid, i) {
+    const pos = (el) => { const q = P(pid)?.qc || QC_DEFAULT; el.style.left = `${q[i * 2] * 100}%`; el.style.top = `${(1 - q[i * 2 + 1]) * 100}%`; };
+    const el = h('i.qc', { title: `${QC_NAMES[i]} 모서리 — 끌어서 코너 보정` });
+    pos(el);
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      el.setPointerCapture(e.pointerId);
+      const move = (ev) => {
+        const r = elLensBar.getBoundingClientRect();
+        setCorner(P(pid), i, (ev.clientX - r.left) / r.width, 1 - (ev.clientY - r.top) / r.height, false);
+        pos(el);
+      };
+      const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); drawRight(); };
+      el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
+    });
+    return el;
   }
   let lastRect = '';
   function placeLensBar(rect) {

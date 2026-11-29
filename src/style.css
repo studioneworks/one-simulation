@@ -231,3 +231,9 @@ select, .num { height: 28px; background: var(--bg); border: 1px solid var(--line
 .dist th { text-align: left; font-weight: 500; color: var(--muted, #8a8f98); padding: 3px 0; }
 .dist td { padding: 3px 0; border-top: 1px solid rgba(255,255,255,.06); }
 .dist tr.cur td { color: #ffb020; font-weight: 600; }
+
+.qcrow { display: grid; grid-template-columns: 52px 1fr 1fr; gap: 6px; align-items: center; margin: 4px 0; font-size: 12px; color: var(--dim); }
+.qcrow.head { font-size: 10.5px; }
+.qcrow input { width: 100%; }
+.lensbar .qc { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: var(--accent); border: 2px solid #111; box-shadow: 0 0 0 1.5px var(--accent), 0 2px 8px #000; cursor: grab; touch-action: none; z-index: 3; }
+.lensbar .qc:active { cursor: grabbing; }

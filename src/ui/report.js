@@ -53,6 +53,7 @@ export function openReport({ project, engine, stats, scale }) {
             ['렌즈', `${o.lens.name} (${o.lens.type})`],
             ['투사비', `${fmt(p.tr)}:1 (범위 ${o.lens.tr[0]}–${o.lens.tr[1]})`],
             ['렌즈 시프트', `V ${fmt(p.shiftV, 1)}% · H ${fmt(p.shiftH, 1)}%`],
+            o.warp && ['퀵 코너', `패널 ${fmt(o.warp.area * 100, 0)}% 사용 · 약 ${Math.round(o.model.res[0] * o.warp.w)} × ${Math.round(o.model.res[1] * o.warp.h)} px · 유효 ${fmtInt(o.flux * o.warp.area)} lm`],
           ])),
           h('div', h('h3', '위치 · 방향'), kv([
             ['위치 X / Y / Z', `${p.pos.map((x) => fmt(x)).join(' / ')} m`],

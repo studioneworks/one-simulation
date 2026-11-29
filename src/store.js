@@ -201,6 +201,10 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
       color: color(p.color, PROJECTOR_COLORS[out.projectors.length % PROJECTOR_COLORS.length]),
       visible: p.visible !== false,
     };
+    if (Array.isArray(p.qc) && p.qc.length === 8) {   // 퀵 코너: 각 모서리는 자기 쪽 45% 안에서만
+      const base = [0, 0, 1, 0, 1, 1, 0, 1];
+      c.qc = base.map((b, i) => (b ? num(p.qc[i], 1, 0.55, 1) : num(p.qc[i], 0, 0, 0.45)));
+    }
     if (p.mount && typeof p.mount === 'object') c.mount = { type: p.mount.type === 'ceiling' ? 'ceiling' : 'none', pole: num(p.mount.pole, 0.6, 0.2, 3) };
     out.projectors.push(c);
   }
