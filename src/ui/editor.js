@@ -186,7 +186,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     fill(elTop, 
       h('div.tb-left',
         readOnly
-          ? h('span.brand.small', h('span.logo', { html: LOGO }), h('b', 'BeamPlot'))
+          ? h('span.brand.small', h('span.logo', { html: LOGO }), h('b', 'One Simulation'))
           : h('button.iconbtn', { title: '프로젝트 목록', onclick: () => go('#/') }, icon(I.back, 18)),
         readOnly
           ? h('span.pname', project.name)
@@ -440,7 +440,7 @@ export async function openEditor(app, project, { readOnly = false }) {
           !EMBED && h('button.btn.primary', { onclick: () => copy(url, '링크') }, '링크 복사'),
           h(`button.btn${EMBED ? '.primary' : ''}`, { onclick: () => copy(code, '공유 코드') }, EMBED ? '공유 코드 복사' : '코드만 복사'),
           !EMBED && h('a.btn', { href: url, target: '_blank', rel: 'noopener' }, '새 탭에서 열기'),
-          !EMBED && h('button.btn.ghost', { onclick: () => download(`${project.name}.beamplot.json`, JSON.stringify({ ...project, objects: project.objects.filter((o) => o.type !== 'model') }, null, 1)) }, '프로젝트 파일 저장')),
+          !EMBED && h('button.btn.ghost', { onclick: () => download(`${project.name}.onesim.json`, JSON.stringify({ ...project, objects: project.objects.filter((o) => o.type !== 'model') }, null, 1)) }, '프로젝트 파일 저장')),
         EMBED && h('p.muted.small', '이 미리보기 버전에서는 코드로 공유합니다. 직접 호스팅하면 주소 하나로 열리는 읽기 전용 링크가 만들어집니다.'),
         hasModel && h('p.warn', '가져온 3D 모델 파일은 링크에 포함되지 않습니다. 받는 사람에게는 기본 도형과 프로젝터만 보입니다.'),
         h('p.muted.small', '코드는 홈 화면의 “공유받은 씬 열기”에 붙여 넣어 열 수 있습니다.')));

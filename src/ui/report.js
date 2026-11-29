@@ -19,7 +19,7 @@ export function openReport({ project, engine, stats, scale }) {
       !EMBED && h('button.btn.primary', { onclick: () => window.print() }, icon(I.doc), '인쇄 / PDF 저장'),
       h('button.btn', { onclick: () => el.remove() }, '닫기')),
     h('div.paper',
-      h('header.rp-head', h('span.brand', h('span.logo', { html: LOGO }), h('b', 'BeamPlot')), h('span', date)),
+      h('header.rp-head', h('span.brand', h('span.logo', { html: LOGO }), h('b', 'One Simulation')), h('span', date)),
       h('h1', project.name),
       h('img.rp-shot', { src: shot, alt: '씬 스냅샷' }),
       h('p.rp-cap', `표시 모드: ${modeLabel}` + (scale && ['absolute', 'norm'].includes(project.settings.mode) ? ` · 스케일 최대 ${fmtInt(scale.max)} lx` : '') + (scale && project.settings.mode === 'deviation' ? ` · 목표 ${fmtInt(scale.target)} lx ±${project.settings.devRange}%` : '')),

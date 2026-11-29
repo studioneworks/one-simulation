@@ -14,12 +14,12 @@ export function renderHome(app) {
         if (!p.projectors || !p.objects) throw new Error();
         p.id = uid(); p.objects = p.objects.filter((o) => o.type !== 'model');
         create(p);
-      } catch { toast('BeamPlot 프로젝트 파일이 아닙니다.'); }
+      } catch { toast('One Simulation 프로젝트 파일이 아닙니다.'); }
     } });
     const shareInput = h('input.text', { placeholder: '공유 링크 또는 코드 붙여넣기' });
     fill(root, 
       h('header.home-head',
-        h('div.brand', h('span.logo', { html: LOGO }), h('b', 'BeamPlot'), h('span.tag', '프로젝션 맵핑 플래너')),
+        h('div.brand', h('span.logo', { html: LOGO }), h('b', 'One Simulation'), h('span.tag', '프로젝션 맵핑 플래너')),
         h('div.home-meta', `Epson · Panasonic ${MODELS.length}개 모델 내장`)),
       h('main.home-main',
         h('section.hero',
