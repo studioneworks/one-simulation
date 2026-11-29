@@ -95,6 +95,14 @@ export const desk = {
   readExternal: (path) => invoke('read_external', { path }),
   exportFile: (name, contents) => invoke('export_file', { name, contents }),
   print: () => invoke('print_page'),
+  updateCheck: () => invoke('update_check'),
+  /** 저장을 마친 뒤 내려받아 설치하고 앱을 다시 시작한다. onProgress(받은 바이트, 전체 또는 null) */
+  async updateInstall(onProgress) {
+    await this.flushAll();
+    await writing;
+    const off = await T.event.listen('update-progress', (e) => onProgress?.(e.payload[0], e.payload[1]));
+    try { await invoke('update_install'); } finally { off(); }
+  },
   ndiSources: () => invoke('ndi_sources'),
   ndiConnect: (name) => invoke('ndi_connect', { name }),
   ndiFrame: (id, since) => invoke('ndi_frame', { id, since }),

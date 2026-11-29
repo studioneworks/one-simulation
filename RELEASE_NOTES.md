@@ -1,0 +1,2 @@
+- 앱 안에서 업데이트: 실행할 때 새 버전을 확인하고, 홈 화면의 “업데이트 확인”으로 직접 확인할 수 있습니다. 변경 내용을 보고 설치하면 앱이 다시 시작됩니다.
+- 프로젝터 DB 50개 모델: Epson EB-L730U·EB-PU 시리즈, Panasonic REQ15·FRQ·MZ882 시리즈, Sony, Barco, Sharp/NEC, Digital Projection 추가.

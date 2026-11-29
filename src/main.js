@@ -75,4 +75,5 @@ if (DESKTOP) {
   document.documentElement.classList.add('desktop');
   desk.on((ev) => { if (ev.type === 'error') toast('프로젝트 폴더에 저장하지 못했습니다. 폴더 권한과 디스크 공간을 확인해 주세요.'); });
   desk.init({ onOpenFiles: openFiles }).catch(() => {}).finally(() => { if (!current) route(); });
+  setTimeout(() => import('./ui/update.js').then((m) => m.checkForUpdate()), 4000);   // 실행 직후 한 번, 새 버전이 있을 때만 알림
 } else route();

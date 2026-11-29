@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "One Simulation",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "identifier": "com.studioneworks.onesimulation",
   "build": {
     "frontendDist": "../dist-desktop",
@@ -22,17 +22,47 @@
         "dragDropEnabled": false
       }
     ],
-    "security": { "csp": null }
+    "security": {
+      "csp": null
+    }
   },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg"],
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
     "category": "Productivity",
     "shortDescription": "프로젝션 맵핑 플래너",
     "fileAssociations": [
-      { "ext": ["onesim"], "name": "One Simulation Project", "description": "One Simulation 프로젝트", "role": "Editor" }
+      {
+        "ext": [
+          "onesim"
+        ],
+        "name": "One Simulation Project",
+        "description": "One Simulation 프로젝트",
+        "role": "Editor"
+      }
     ],
-    "macOS": { "signingIdentity": "-", "minimumSystemVersion": "11.0" }
+    "macOS": {
+      "signingIdentity": "-",
+      "minimumSystemVersion": "11.0"
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDkxMzMwMEJEMzhFNDMxQjQKUldTME1lUTR2UUF6a1RjRnZ3VXpsaC90dGw0Ykl4NzhEZDNXOWxQOFhtaWo3cVFyQUhCRnIrYWkK",
+      "endpoints": [
+        "https://github.com/studioneworks/one-simulation/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

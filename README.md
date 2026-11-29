@@ -94,6 +94,7 @@ npm run build:single   # dist-single/index.html 단일 파일
 - **백업** — 저장할 때 10분 간격으로 이전 상태를 폴더 안 `.backups/`에 보관합니다(프로젝트당 최근 20개). 홈 화면 카드의 되돌리기 버튼으로 복원합니다. 삭제한 프로젝트는 `.trash/`로 옮겨집니다.
 - **파일 열기** — Finder에서 `.onesim`을 더블클릭하면 앱으로 열립니다. 폴더 밖의 파일은 프로젝트 폴더로 가져옵니다.
 - **처음 열 때** — Apple 개발자 서명이 없는 빌드라 "손상되었기 때문에 열 수 없습니다" 또는 "확인되지 않은 개발자" 경고가 뜹니다. 앱을 응용 프로그램 폴더로 옮긴 뒤 터미널에서 `xattr -cr "/Applications/One Simulation.app"`을 한 번 실행하면 열립니다.
+- **업데이트** — 실행할 때 GitHub Release에서 새 버전을 확인하고, 홈 화면의 “업데이트 확인”으로도 볼 수 있습니다. 변경 내용을 확인하고 설치하면 프로젝트를 저장한 뒤 앱이 다시 시작됩니다. 업데이트 패키지는 저장소 시크릿 `TAURI_SIGNING_PRIVATE_KEY`로 서명되고 앱은 내장된 공개 키로 검증합니다(시크릿이 없으면 dmg만 빌드). 앱이 응용 프로그램 폴더에 있어야 교체할 수 있습니다. Apple 서명이 없어 업데이트 뒤 카메라·화면 기록·로컬 네트워크 권한을 다시 물을 수 있습니다. 릴리스 설명은 `RELEASE_NOTES.md`에서 가져옵니다.
 
 직접 빌드: Rust와 Xcode 명령줄 도구를 설치하고 `npm ci && npm run app:build` (개발 실행은 `npm run app:dev`). main에 푸시하면 GitHub Actions가 유니버설 `.dmg`를 빌드해 `package.json` 버전의 Release에 올립니다.
 

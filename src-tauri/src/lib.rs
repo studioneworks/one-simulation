@@ -363,10 +363,59 @@ fn print_page(window: tauri::WebviewWindow) -> R<()> {
     window.print().map_err(err)
 }
 
+// ── 업데이트 ─────────────────────────────────────────────
+// GitHub Release의 latest.json을 읽고, 서명이 맞는 패키지만 설치한다(공개 키는 tauri.conf.json).
+
+#[derive(serde::Serialize)]
+struct UpdateInfo {
+    current: String,
+    version: Option<String>,
+    notes: Option<String>,
+}
+
+#[tauri::command]
+async fn update_check(app: tauri::AppHandle) -> R<UpdateInfo> {
+    use tauri_plugin_updater::UpdaterExt;
+    let current = app.package_info().version.to_string();
+    let found = app.updater().map_err(err)?.check().await.map_err(err)?;
+    Ok(match found {
+        Some(u) => UpdateInfo { current, version: Some(u.version.clone()), notes: u.body.clone() },
+        None => UpdateInfo { current, version: None, notes: None },
+    })
+}
+
+/// 내려받아 앱을 교체한 뒤 다시 시작한다. 진행률은 `update-progress` 이벤트로 보낸다.
+#[tauri::command]
+async fn update_install(app: tauri::AppHandle) -> R<()> {
+    use tauri::Emitter;
+    use tauri_plugin_updater::UpdaterExt;
+    let update = app
+        .updater()
+        .map_err(err)?
+        .check()
+        .await
+        .map_err(err)?
+        .ok_or_else(|| "새 버전이 없습니다.".to_string())?;
+    let handle = app.clone();
+    let mut done: u64 = 0;
+    update
+        .download_and_install(
+            move |chunk, total| {
+                done += chunk as u64;
+                let _ = handle.emit("update-progress", (done, total));
+            },
+            || {},
+        )
+        .await
+        .map_err(err)?;
+    app.restart()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             get_library,
@@ -382,6 +431,8 @@ pub fn run() {
             take_pending,
             export_file,
             print_page,
+            update_check,
+            update_install,
             ndi::ndi_sources,
             ndi::ndi_connect,
             ndi::ndi_frame,

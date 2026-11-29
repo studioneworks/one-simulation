@@ -1,7 +1,8 @@
 import { h, icon, I, toast, armed, fill, EMBED } from './dom.js';
 import { listProjects, saveProject, deleteProject, loadProject, blankProject, sampleProject, uid, importBundle, duplicateFromLibrary } from '../store.js';
 import { DESKTOP, desk } from '../desktop.js';
-import { MODELS } from '../data/projectors.js';
+import { checkForUpdate } from './update.js';
+import { MODELS, BRANDS } from '../data/projectors.js';
 import { go, openShared } from '../main.js';
 
 export function renderHome(app) {
@@ -22,7 +23,7 @@ export function renderHome(app) {
     fill(root, 
       h('header.home-head',
         h('div.brand', h('span.logo', { html: LOGO }), h('b', 'One Simulation'), h('span.tag', '프로젝션 맵핑 플래너')),
-        h('div.home-meta', `Epson · Panasonic ${MODELS.length}개 모델 내장`)),
+        h('div.home-meta', `${BRANDS.length}개 브랜드 · ${MODELS.length}개 모델 내장`, DESKTOP && h('button.btn.sm', { onclick: () => checkForUpdate({ manual: true }) }, '업데이트 확인'))),
       h('main.home-main',
         h('section.hero',
           h('h1', '설치 전에, 빛을 먼저 놓아 보세요.'),
