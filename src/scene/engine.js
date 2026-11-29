@@ -112,7 +112,8 @@ export class Engine {
     this.shared = createSharedUniforms();
     // 투사 화면 아틀라스: 프로젝터마다 한 칸(4×2). 기본은 테스트 패턴, 입력 영상이 물리면 그 영상
     this.patternTex = createPatternTexture();
-    this.atlas = new THREE.WebGLRenderTarget(ATLAS_CELL[0] * 4, ATLAS_CELL[1] * 2, { depthBuffer: false });
+    const cellW = Math.min(ATLAS_CELL[0], Math.floor(this.renderer.capabilities.maxTextureSize / 4));   // 최대 텍스처 크기가 작은 GPU 대응
+    this.atlas = new THREE.WebGLRenderTarget(cellW * 4, Math.round((cellW * ATLAS_CELL[1]) / ATLAS_CELL[0]) * 2, { depthBuffer: false });
     this.atlasScene = new THREE.Scene();
     this.atlasScene.background = new THREE.Color(0x000000);
     this.atlasCam = new THREE.OrthographicCamera(0, 4, 2, 0, -1, 1);

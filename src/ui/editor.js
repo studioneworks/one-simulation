@@ -129,7 +129,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     Object.assign(project, prev);
     await engine.setProject(project);
     engine.select(null);
-    applySources();
+    sweepSources();
     engine.setLensView(null); ui.lensId = null; ui.lensExpanded = false;
     saveProject(project, engine.snapshot(360));
     drawAll();
@@ -184,6 +184,7 @@ export async function openEditor(app, project, { readOnly = false }) {
       if (!p.color) p.color = newProjector(project).color;
       project.projectors.push(p);
       engine.syncProjector(p.id);
+      applySources();
       engine.select({ kind: 'projector', id: p.id });
     } else {
       const src = O(s.id);
@@ -200,6 +201,7 @@ export async function openEditor(app, project, { readOnly = false }) {
       project.projectors = project.projectors.filter((p) => p.id !== sel.id);
       if (ui.lensId === sel.id) setLens(null);
       engine.syncProjector(sel.id);
+      sweepSources();
     } else {
       const o = O(sel.id);
       if (o?.modelKey) idbDel(o.modelKey);
@@ -390,11 +392,18 @@ export async function openEditor(app, project, { readOnly = false }) {
   function applySources() {
     for (const p of project.projectors) engine.setContent(p.id, p.source ? getSource(p.source.id) : null);
   }
+  /** 어느 프로젝터도 쓰지 않는 입력은 닫는다(카메라·화면 캡처가 켜진 채 남지 않게) */
+  function sweepSources() {
+    const used = new Set(project.projectors.map((p) => p.source?.id).filter(Boolean));
+    for (const s of [...INPUTS]) if (!used.has(s.id)) closeSource(s.id);
+    applySources();
+  }
   const SRC_KIND = { file: '영상 파일', image: '이미지', screen: '화면·창', camera: '카메라', ndi: 'NDI' };
   async function pickSource(p, value) {
     let src = null;
     if (value.startsWith('+')) {
       try { src = value === '+ndi' ? await pickNdi() : await openSource(value.slice(1)); } catch (err) {
+        if (err?.name === 'NotAllowedError' && value === '+screen') { drawRight(); return; }   // 화면 선택 창에서 취소
         toast(err?.name === 'NotAllowedError' ? '권한이 거부되었습니다. 브라우저/시스템 설정에서 허용해 주세요.' : '이 환경에서는 사용할 수 없는 입력입니다.');
       }
       if (!src) { drawRight(); return; }
@@ -402,7 +411,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     const patch = { source: src ? { id: src.id, label: src.label } : null };
     if (!src) patch.crop = null;
     setProj(p.id, patch, true);
-    applySources();
+    sweepSources();
     if (src && project.settings.mode !== 'pattern') setSettings({ mode: 'pattern' });
   }
   /** 맥 앱: 네트워크의 NDI 소스 목록에서 고르기 */
@@ -424,6 +433,7 @@ export async function openEditor(app, project, { readOnly = false }) {
           h('p.muted.small', 'NDI Tools(또는 NDI Runtime)가 이 Mac에 설치되어 있어야 합니다. 처음 실행하면 macOS가 로컬 네트워크 접근 허용을 묻습니다.'),
           list,
           h('div.btnrow', h('button.btn', { onclick: load }, '새로 고침'), h('button.btn', { onclick: () => close(null) }, '닫기'))));
+      dlg._close = () => close(null);
       document.body.append(dlg);
       load();
     });
@@ -432,8 +442,8 @@ export async function openEditor(app, project, { readOnly = false }) {
     const cur = p.source ? getSource(p.source.id) : null;
     const crop = p.crop || [0, 0, 1, 1];
     const setCrop = (i, v) => {
-      const c = [...crop]; c[i] = clamp(v / 100, i < 2 ? 0 : 0.02, 1);
-      c[2] = Math.min(c[2], 1 - c[0]); c[3] = Math.min(c[3], 1 - c[1]);
+      const c = [...crop]; c[i] = clamp(v / 100, i < 2 ? 0 : 0.02, i < 2 ? 0.98 : 1);
+      c[2] = Math.max(0.02, Math.min(c[2], 1 - c[0])); c[3] = Math.max(0.02, Math.min(c[3], 1 - c[1]));
       setProj(p.id, { crop: c.map((x) => +x.toFixed(4)) });
       engine.atlasDirty = true;
     };
@@ -695,7 +705,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   // ── 단축키 ──────────────────────────────────────────
   function onKey(e) {
     if (e.target.closest('input, textarea, select')) return;
-    if (document.querySelector('.report, .modal')) { if (e.key === 'Escape') document.querySelector('.modal')?.remove(); return; }
+    if (document.querySelector('.report, .modal')) { if (e.key === 'Escape') { const m = document.querySelector('.modal'); if (m?._close) m._close(); else m?.remove(); } return; }
     if (engine.fly.flying) return;   // 비행 중 WASD/QE는 이동 키
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); undo(); }
@@ -722,6 +732,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   if (DESKTOP && !readOnly) drawTopStatus('프로젝트 폴더에 자동 저장');
   return () => {
     offDesk?.(); offSources();
+    for (const s of [...INPUTS]) closeSource(s.id);   // 에디터를 나가면 카메라·캡처·NDI를 모두 끈다
     disposed = true;
     clearTimeout(saveTimer);
     if (!readOnly) { try { saveProject(project, engine.snapshot(360)); } catch { /* noop */ } }

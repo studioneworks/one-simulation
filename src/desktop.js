@@ -18,6 +18,7 @@ export const desk = {
   on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
 
   async init({ onOpenFiles }) {
+    invoke('ndi_reset').catch(() => {});   // 새로 고침 전에 열려 있던 NDI 수신기 정리
     library = await invoke('get_library');
     await this.refresh();
     const drain = async () => { const paths = await invoke('take_pending'); if (paths.length) onOpenFiles(paths); };

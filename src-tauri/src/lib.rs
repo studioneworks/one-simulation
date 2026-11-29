@@ -27,6 +27,8 @@ struct AppState {
     files: Mutex<HashMap<String, PathBuf>>,
     /// 더블클릭 등으로 열어 달라고 들어온 파일(프런트가 준비되면 가져간다)
     pending: Mutex<Vec<String>>,
+    /// 운영체제가 열어 달라고 넘긴 파일만 read_external로 읽을 수 있다
+    granted: Mutex<Vec<PathBuf>>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -309,8 +311,13 @@ fn restore_backup(app: AppHandle, state: State<AppState>, id: String, secs: u64)
 
 /// Finder에서 더블클릭했거나 앱 아이콘에 끌어다 놓은 파일 읽기
 #[tauri::command]
-fn read_external(app: AppHandle, path: String) -> R<External> {
+fn read_external(app: AppHandle, state: State<AppState>, path: String) -> R<External> {
     let p = fs::canonicalize(&path).map_err(err)?;
+    {
+        let mut granted = state.granted.lock().map_err(err)?;
+        let Some(i) = granted.iter().position(|g| g == &p) else { return Err("not allowed".into()) };
+        granted.swap_remove(i);
+    }
     let ext_ok = p
         .extension()
         .and_then(|e| e.to_str())
@@ -325,7 +332,12 @@ fn read_external(app: AppHandle, path: String) -> R<External> {
 
 #[tauri::command]
 fn take_pending(state: State<AppState>) -> R<Vec<String>> {
-    Ok(std::mem::take(&mut *state.pending.lock().map_err(err)?))
+    let paths = std::mem::take(&mut *state.pending.lock().map_err(err)?);
+    let mut granted = state.granted.lock().map_err(err)?;
+    granted.extend(paths.iter().filter_map(|p| fs::canonicalize(p).ok()));
+    let extra = granted.len().saturating_sub(32);
+    granted.drain(..extra);
+    Ok(paths)
 }
 
 /// 저장 대화상자로 라이브러리 밖에 사본 내보내기
@@ -373,7 +385,8 @@ pub fn run() {
             ndi::ndi_sources,
             ndi::ndi_connect,
             ndi::ndi_frame,
-            ndi::ndi_disconnect
+            ndi::ndi_disconnect,
+            ndi::ndi_reset
         ])
         .build(tauri::generate_context!())
         .expect("failed to start One Simulation")

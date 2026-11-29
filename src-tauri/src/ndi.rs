@@ -84,6 +84,8 @@ struct Frame {
 
 struct Receiver {
     stop: Arc<AtomicBool>,
+    /// 수신 스레드가 끝났는지(연결 실패·오류)
+    dead: Arc<AtomicBool>,
     frame: Arc<Mutex<Frame>>,
 }
 
@@ -183,7 +185,7 @@ pub async fn ndi_sources() -> Result<Vec<String>, String> {
 /// RGBA 프레임을 가로 MAX_W 이하로 줄이면서 위아래를 뒤집어(텍스처 좌표계) 담는다.
 unsafe fn store(frame: &Mutex<Frame>, v: &VideoFrameV2) {
     let (w, h, stride) = (v.xres as usize, v.yres as usize, v.line_stride_in_bytes as usize);
-    if v.p_data.is_null() || w == 0 || h == 0 || w > 16384 || h > 16384 || stride < w * 4 {
+    if v.p_data.is_null() || v.xres <= 0 || v.yres <= 0 || v.line_stride_in_bytes <= 0 || w > 16384 || h > 16384 || stride < w * 4 || stride > w * 8 {
         return;
     }
     let step = w.div_ceil(MAX_W).max(1);
@@ -225,7 +227,8 @@ pub fn ndi_connect(name: String) -> Result<u32, String> {
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let stop = Arc::new(AtomicBool::new(false));
     let frame = Arc::new(Mutex::new(Frame::default()));
-    let (stop2, frame2) = (stop.clone(), frame.clone());
+    let dead = Arc::new(AtomicBool::new(false));
+    let (stop2, frame2, dead2) = (stop.clone(), frame.clone(), dead.clone());
     thread::Builder::new()
         .name(format!("ndi-recv-{id}"))
         .spawn(move || unsafe {
@@ -239,6 +242,7 @@ pub fn ndi_connect(name: String) -> Result<u32, String> {
             };
             let inst = (api.recv_create)(&cfg);
             if inst.is_null() {
+                dead2.store(true, Ordering::Relaxed);
                 return;
             }
             while !stop2.load(Ordering::Relaxed) {
@@ -253,16 +257,20 @@ pub fn ndi_connect(name: String) -> Result<u32, String> {
                 }
             }
             (api.recv_destroy)(inst);
+            dead2.store(true, Ordering::Relaxed);
         })
         .map_err(|e| e.to_string())?;
-    map.insert(id, Receiver { stop, frame });
+    map.insert(id, Receiver { stop, dead, frame });
     Ok(id)
 }
 
 /// 최신 프레임: [w u32][h u32][seq u32] + RGBA. `since`와 같은 프레임이면 헤더만(w = 0) 돌려준다.
 #[tauri::command]
 pub fn ndi_frame(id: u32, since: u32) -> Result<tauri::ipc::Response, String> {
-    let map = receivers().lock().map_err(|e| e.to_string())?;
+    let mut map = receivers().lock().map_err(|e| e.to_string())?;
+    if map.get(&id).map(|r| r.dead.load(Ordering::Relaxed)).unwrap_or(false) {
+        map.remove(&id);
+    }
     let r = map.get(&id).ok_or("closed")?;
     let f = r.frame.lock().map_err(|e| e.to_string())?;
     let fresh = f.seq != since && f.seq != 0;
@@ -279,6 +287,15 @@ pub fn ndi_frame(id: u32, since: u32) -> Result<tauri::ipc::Response, String> {
 #[tauri::command]
 pub fn ndi_disconnect(id: u32) -> Result<(), String> {
     if let Some(r) = receivers().lock().map_err(|e| e.to_string())?.remove(&id) {
+        r.stop.store(true, Ordering::Relaxed);
+    }
+    Ok(())
+}
+
+/// 열려 있는 수신기를 모두 닫는다(웹뷰가 새로 고쳐졌을 때)
+#[tauri::command]
+pub fn ndi_reset() -> Result<(), String> {
+    for (_, r) in receivers().lock().map_err(|e| e.to_string())?.drain() {
         r.stop.store(true, Ordering::Relaxed);
     }
     Ok(())

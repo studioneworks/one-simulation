@@ -56,14 +56,14 @@ export async function openSource(kind) {
     if (f.type.startsWith('image/')) {
       const img = new Image();
       img.src = url;
-      await img.decode();
+      try { await img.decode(); } catch (err) { URL.revokeObjectURL(url); throw err; }
       const texture = new THREE.Texture(img);
       texture.colorSpace = THREE.SRGBColorSpace; texture.needsUpdate = true;
       return add({ id: uid(), kind: 'image', label, texture, live: false, size: () => [img.naturalWidth, img.naturalHeight], stop() { URL.revokeObjectURL(url); texture.dispose(); } });
     }
     const video = document.createElement('video');
     video.loop = true; video.src = url;
-    await startVideo(video);
+    try { await startVideo(video); } catch (err) { video.removeAttribute('src'); video.load(); URL.revokeObjectURL(url); throw err; }
     return videoSource('file', label, video, () => { video.removeAttribute('src'); video.load(); URL.revokeObjectURL(url); });
   }
   const md = navigator.mediaDevices;
@@ -84,7 +84,7 @@ async function streamSource(kind, stream, fallback) {
   const track = stream.getVideoTracks()[0];
   const video = document.createElement('video');
   video.srcObject = stream;
-  await startVideo(video);
+  try { await startVideo(video); } catch (err) { stream.getTracks().forEach((t) => t.stop()); throw err; }   // 실패하면 카메라·캡처를 바로 끈다
   const n = SOURCES.filter((s) => s.kind === kind).length + 1;
   const src = videoSource(kind, `${(track?.label || fallback).slice(0, 48)}${n > 1 ? ` #${n}` : ''}`, video, () => stream.getTracks().forEach((t) => t.stop()));
   // 사용자가 브라우저의 "공유 중지"를 누르면 목록에서도 뺀다
@@ -124,7 +124,7 @@ export async function openNdi(name) {
         size = [w, h];
       }
       fails = 0;
-    } catch { if (++fails > 20) { closeSource(src.id); return; } }
+    } catch (err) { if (String(err).includes('closed') || ++fails > 20) { closeSource(src.id); return; } }   // 송출이 끊기면 소스를 닫는다
     setTimeout(pump, 33);
   };
   pump();

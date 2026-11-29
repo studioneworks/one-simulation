@@ -139,7 +139,8 @@ async function pipe(bytes, stream) {
   return new Uint8Array(await new Response(out).arrayBuffer());
 }
 export async function encodeShare(project) {
-  const slim = { ...project, objects: project.objects.filter((o) => o.type !== 'model') };
+  // 공유 코드에는 가져온 모델과 입력 영상 정보(파일·창 이름)를 넣지 않는다
+  const slim = { ...project, objects: project.objects.filter((o) => o.type !== 'model'), projectors: project.projectors.map(({ source, crop, ...p }) => p) };
   const bytes = new TextEncoder().encode(JSON.stringify(slim));
   return b64u.enc(await pipe(bytes, new CompressionStream('deflate-raw')));
 }
@@ -216,8 +217,8 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
       const base = [0, 0, 1, 0, 1, 1, 0, 1];
       c.qc = base.map((b, i) => (b ? num(p.qc[i], 1, 0.55, 1) : num(p.qc[i], 0, 0, 0.45)));
     }
-    if (p.source && typeof p.source === 'object' && idOk(p.source.id)) c.source = { id: p.source.id, label: str(p.source.label, '입력 영상', 80) };
-    if (Array.isArray(p.crop) && p.crop.length === 4) {   // 입력 영상에서 쓸 영역 [x, y, w, h] (0..1, 왼쪽 위 기준)
+    if (!dropModels && p.source && typeof p.source === 'object' && idOk(p.source.id)) c.source = { id: p.source.id, label: str(p.source.label, '입력 영상', 80) };
+    if (!dropModels && Array.isArray(p.crop) && p.crop.length === 4) {   // 입력 영상에서 쓸 영역 [x, y, w, h] (0..1, 왼쪽 위 기준)
       const w = num(p.crop[2], 1, 0.02, 1), hh = num(p.crop[3], 1, 0.02, 1);
       c.crop = [num(p.crop[0], 0, 0, 1 - w), num(p.crop[1], 0, 0, 1 - hh), w, hh];
     }
