@@ -147,6 +147,8 @@ export function equipmentCsv(project, engine, stats) {
   const lines = [];
   const add = (...cells) => lines.push(cells.map(q).join(','));
   add('프로젝트', project.name);
+  const vn = project.variants?.find((v) => v.id === project.variant)?.name;
+  if (vn) add('배치안', vn);
   add('작성일', new Date().toLocaleDateString('ko-KR'));
   add();
   add('장비 집계');
@@ -164,4 +166,39 @@ export function equipmentCsv(project, engine, stats) {
   add();
   add('무게는 본체 기준이며 렌즈·마운트·케이블은 포함하지 않습니다. 소비 전력은 제조사 데이터시트를 확인하세요.');
   return '﻿' + lines.join('\r\n');
+}
+
+// ── 배치안 비교 ─────────────────────────────────────────
+/** 안별 요약(rows)을 항목별로 나란히. 항목마다 가장 유리한 값에 표시한다 */
+export function compareTable(rows) {
+  const best = (key, dir) => {
+    const vals = rows.map((r) => r[key]).filter((v) => v != null);
+    if (vals.length < 2 || vals.every((v) => v === vals[0])) return null;
+    return dir > 0 ? Math.max(...vals) : Math.min(...vals);
+  };
+  const line = (label, key, text, dir) => {
+    const b = dir ? best(key, dir) : null;
+    return h('tr', h('th', label), rows.map((r) => h(`td${b != null && r[key] === b ? '.best' : ''}`, text(r))));
+  };
+  return h('table.cmp',
+    h('tr', h('th', ''), rows.map((r) => h(`th${r.active ? '.on' : ''}`, r.name, r.active && h('small', '지금 보는 안')))),
+    line('프로젝터', 'count', (r) => `${r.count}대`, -1),
+    line('모델', null, (r) => (r.models.length ? r.models.map((m) => h('div', m)) : '–')),
+    line('렌즈', null, (r) => (r.lenses.length ? r.lenses.map((m) => h('div', m)) : '고정 렌즈')),
+    line('천장 설치', null, (r) => (r.ceiling ? `${r.ceiling}대` : '없음')),
+    line('총 광출력', 'lm', (r) => `${fmtInt(r.lm)} lm`),
+    line('평균 조도', 'avg', (r) => `${fmtInt(r.avg)} lx`, 1),
+    line('최소 / 최대', 'min', (r) => `${fmtInt(r.min)} / ${fmtInt(r.max)} lx`, 1),
+    line('균일도 (최소/평균)', 'uni', (r) => (r.avg ? `${fmt(r.uni * 100, 0)}%` : '–'), 1),
+    line('가장 큰 픽셀', 'px', (r) => (r.px ? `${fmt(r.px, 1)} mm/px` : '–'), -1),
+    line('표면을 벗어난 측정점', 'miss', (r) => `${r.miss}개`, -1),
+    line('본체 무게 합계', 'kg', (r) => `${fmt(r.kg, 1)} kg${r.unknownKg ? ` + 미상 ${r.unknownKg}대` : ''}`, -1));
+}
+export function openCompare({ rows, onPick }) {
+  const dlg = dialog('배치안 비교',
+    h('p.muted.small', '같은 씬과 같은 설정으로 안마다 다시 계산한 값입니다. 색이 들어간 칸이 그 항목에서 가장 유리한 안입니다. 조도는 숨긴 프로젝터를 뺀 13점 측정 기준입니다.'),
+    h('div.cmp-wrap', compareTable(rows)),
+    h('div.btnrow',
+      rows.filter((r) => !r.active).map((r) => h('button.btn.sm', { onclick: () => { dlg.remove(); onPick(r.id); } }, `${r.name}으로 전환`)),
+      h('button.btn', { onclick: () => dlg.remove() }, '닫기')));
 }

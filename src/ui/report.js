@@ -1,12 +1,12 @@
 import { h, icon, I, fmt, fmtInt, EMBED, download, toast } from './dom.js';
-import { equipment, equipmentCsv } from './tools.js';
+import { equipment, equipmentCsv, compareTable } from './tools.js';
 import { DESKTOP, desk } from '../desktop.js';
 import { optics, fmtLux } from '../scene/engine.js';
 import { SOURCES } from '../data/projectors.js';
 import { LOGO } from './home.js';
 
 /** 인쇄(PDF 저장)용 테크 라이더 리포트 */
-export function openReport({ project, engine, stats, scale, readOnly, onChange }) {
+export function openReport({ project, engine, stats, scale, readOnly, onChange, variants }) {
   const shot = engine.snapshot(1400);
   // 저장한 시점마다 한 장씩(최대 6장) 찍고 원래 시점으로 돌아온다
   const here = engine.getView();
@@ -85,6 +85,7 @@ export function openReport({ project, engine, stats, scale, readOnly, onChange }
       viewShots.length ? [h('h2', '시점별 화면'), h('div.rp-views', viewShots.map((v) => h('figure', h('img', { src: v.src, alt: v.name }), h('figcaption', v.name))))] : null,
       h('h2', '프로젝트 개요'),
       kv([
+        variants && ['배치안', `${variants.find((v) => v.active)?.name} (전체 ${variants.length}개 안)`],
         ['프로젝터 수', `${project.projectors.length}대`],
         ['총 광출력', `${fmtInt(rows.reduce((a, r) => a + r.o.flux, 0))} lm`],
         ['측정점 평균 조도', stats ? `${fmtInt(stats.avg)} lx (최소 ${fmtInt(stats.min)} / 최대 ${fmtInt(stats.max)})` : '–'],
@@ -92,6 +93,7 @@ export function openReport({ project, engine, stats, scale, readOnly, onChange }
         ['주변광 가정', `${project.settings.ambient || 0} lx`],
         ['엣지 블렌딩', project.settings.blend ? '적용 (겹친 구간의 조도는 블렌딩 후 값)' : '미적용 (겹친 구간은 합산)'],
       ]),
+      variants ? [h('h2', '배치안 비교'), compareTable(variants), h('p.rp-cap', '아래 프로젝터 목록과 상세는 지금 보는 안 기준입니다.')] : null,
       h('h2', '프로젝터 목록'),
       h('table.grid',
         h('tr', ['#', '이름', '모델', '렌즈', '투사비', '거리', '화면 크기', '평균 lx'].map((t) => h('th', t))),

@@ -141,7 +141,8 @@ async function pipe(bytes, stream) {
 export async function encodeShare(project) {
   // 공유 코드에는 가져온 모델과 입력 영상 정보(파일·창 이름)를 넣지 않는다
   const { logo, ...report } = project.report || {};   // 로고 이미지는 코드가 길어져서 뺀다
-  const slim = { ...project, ...(project.report ? { report } : {}), objects: project.objects.filter((o) => !FILE_TYPES.includes(o.type)), projectors: project.projectors.map(({ source, crop, ...p }) => p) };
+  const slim = { ...project, ...(project.report ? { report } : {}), objects: project.objects.filter((o) => !FILE_TYPES.includes(o.type)), projectors: project.projectors.map(({ source, crop, ...p }) => p),
+    ...(project.variants ? { variants: project.variants.map((v) => (v.projectors ? { ...v, projectors: v.projectors.map(({ source, crop, ...p }) => p) } : v)) } : {}) };
   const bytes = new TextEncoder().encode(JSON.stringify(slim));
   return b64u.enc(await pipe(bytes, new CompressionStream('deflate-raw')));
 }
@@ -167,6 +168,7 @@ export async function decodeShare(code) {
 // ── 외부에서 들어온 프로젝트 데이터 검증 ─────────────────
 // 공유 링크·가져온 파일·저장소에서 읽은 값은 신뢰하지 않고, 허용된 필드만 타입·범위를 맞춰 새 객체로 만든다.
 const OBJ_TYPES = ['ground', 'sample-building', 'box', 'plane', 'model', 'image'];
+export const MAX_VARIANTS = 4;
 const FILE_TYPES = ['model', 'image'];   // 파일을 IndexedDB에 따로 두는 오브젝트
 const MODES = ['layout', 'pattern', 'absolute', 'norm', 'deviation', 'density'];
 const num = (v, d, lo, hi) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
@@ -216,15 +218,17 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
   }
   if (customs.length) out.customModels = customs;
   const prevCustoms = getCustomSpecs();
+  const seen = new Set();
   setCustomModels(customs);
   try {
-  for (const p of raw.projectors.slice(0, 8)) {
+  const cleanProjectors = (list, into) => {
+  for (const p of list.slice(0, 8)) {
     if (!p || typeof p !== 'object') continue;
     const model = getModel(typeof p.modelId === 'string' ? p.modelId : '');
     const lens = getLens(model, typeof p.lensId === 'string' ? p.lensId : '');
     const sr = shiftRange(model, lens);
     const c = {
-      id: idOk(p.id) ? p.id : uid(), name: str(p.name, `프로젝터 ${out.projectors.length + 1}`, 80),
+      id: idOk(p.id) && !seen.has(p.id) ? p.id : uid(), name: str(p.name, `프로젝터 ${into.length + 1}`, 80),
       modelId: model.id, lensId: lens.id,
       tr: num(p.tr, lens.tr[0], lens.tr[0], lens.tr[1]),
       shiftV: num(p.shiftV, Math.min(sr.v[1], Math.max(sr.v[0], 0)), sr.v[0], sr.v[1]),
@@ -232,7 +236,7 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
       pos: vec(p.pos, 3, [0, 1.5, 22], -1e4, 1e4), rot: vec(p.rot, 3, [0, 0, 0], -3600, 3600),
       brightness: num(p.brightness, 100, 10, 100),
       edge: num(p.edge, 100, 30, 100),
-      color: color(p.color, PROJECTOR_COLORS[out.projectors.length % PROJECTOR_COLORS.length]),
+      color: color(p.color, PROJECTOR_COLORS[into.length % PROJECTOR_COLORS.length]),
       visible: p.visible !== false,
     };
     if (Array.isArray(p.qc) && p.qc.length === 8) {   // 퀵 코너: 각 모서리는 자기 쪽 45% 안에서만
@@ -245,7 +249,24 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
       c.crop = [num(p.crop[0], 0, 0, 1 - w), num(p.crop[1], 0, 0, 1 - hh), w, hh];
     }
     if (p.mount && typeof p.mount === 'object') c.mount = { type: p.mount.type === 'ceiling' ? 'ceiling' : 'none', pole: num(p.mount.pole, 0.6, 0.2, 3) };
-    out.projectors.push(c);
+    seen.add(c.id);
+    into.push(c);
+  }
+  return into;
+  };
+  cleanProjectors(raw.projectors, out.projectors);
+  // 배치안: 지금 쓰는 안의 프로젝터는 out.projectors에, 나머지 안은 각자 목록을 갖는다
+  if (Array.isArray(raw.variants) && raw.variants.length > 1) {
+    const vs = [];
+    for (const v of raw.variants.slice(0, MAX_VARIANTS)) {
+      if (!v || typeof v !== 'object') continue;
+      const e = { id: idOk(v.id) && !vs.some((x) => x.id === v.id) ? v.id : uid(), name: str(v.name, `${'ABCD'[vs.length]}안`, 30) };
+      if (Array.isArray(v.projectors)) e.projectors = v.projectors;
+      vs.push(e);
+    }
+    let active = vs.find((v) => v.id === raw.variant && !v.projectors) || vs.find((v) => !v.projectors) || vs[0];
+    for (const v of vs) { if (v === active) delete v.projectors; else v.projectors = cleanProjectors(v.projectors || [], []); }
+    if (vs.length > 1) { out.variants = vs; out.variant = active.id; }
   }
   } finally { setCustomModels(prevCustoms); }
   // 줄자 치수

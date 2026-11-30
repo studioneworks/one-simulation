@@ -2,9 +2,9 @@ import { h, icon, I, fmt, fmtInt, toast, download, armed, fill, EMBED } from './
 import { Engine, optics, fmtLux, fmtLen, SAMPLE_UV, QC_DEFAULT } from '../scene/engine.js';
 import { MAX_PROJECTORS } from '../scene/surfaceMaterial.js';
 import { BRANDS, MODELS, SOURCES, getModel, getLens, lensesFor, shiftRange, clamp, allModels, setCustomModels, CUSTOM_BRAND } from '../data/projectors.js';
-import { openLensFinder, openCustomModel } from './tools.js';
+import { openLensFinder, openCustomModel, openCompare, equipment } from './tools.js';
 import { unzipSync } from 'three/examples/jsm/libs/fflate.module.js';
-import { saveProject, newProjector, uid, idbPut, idbDel, encodeShare, exportBundle, requestPersistence, EXTRA_EXT, MAX_EXTRAS } from '../store.js';
+import { saveProject, newProjector, uid, idbPut, idbDel, encodeShare, exportBundle, requestPersistence, EXTRA_EXT, MAX_EXTRAS, MAX_VARIANTS } from '../store.js';
 import { go } from '../main.js';
 import { DESKTOP, desk } from '../desktop.js';
 import { SOURCES as INPUTS, getSource, openSource, openNdi, closeSource, onSourcesChange, INPUT_QUALITIES, inputQuality, setInputQuality } from '../scene/sources.js';
@@ -312,6 +312,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     if (!project.customModels.length) delete project.customModels;
     setCustomModels(project.customModels);
     for (const p of project.projectors) if (p.modelId === id) setProj(p.id, { modelId: MODELS[0].id, lensId: MODELS[0].defaultLens });
+    for (const v of project.variants || []) for (const p of v.projectors || []) if (p.modelId === id) { p.modelId = MODELS[0].id; p.lensId = MODELS[0].defaultLens; }
     save(); drawRight();
     toast('직접 입력 모델을 삭제했습니다. 쓰던 프로젝터는 기본 모델로 바꿨습니다.');
   }
@@ -326,6 +327,81 @@ export async function openEditor(app, project, { readOnly = false }) {
   function removeMeasure(id) {
     project.measures = (project.measures || []).filter((m) => m.id !== id);
     engine._drawMeasures(); drawLeft(); save();
+  }
+
+  // ── 배치안 ───────────────────────────────────────────
+  // 오브젝트·시점·설정은 함께 쓰고 프로젝터 구성만 안마다 따로 둔다. 지금 쓰는 안의 프로젝터가 project.projectors
+  const allProjectors = () => [...project.projectors, ...(project.variants || []).flatMap((v) => v.projectors || [])];
+  const variantName = () => project.variants?.find((v) => v.id === project.variant)?.name || null;
+  /** 프로젝터 목록만 바꿔 끼운다(엔진 포함). 저장과 화면 갱신은 부르는 쪽에서 */
+  function swapProjectors(id) {
+    const cur = project.variants.find((v) => v.id === project.variant), next = project.variants.find((v) => v.id === id);
+    if (!cur || !next || next === cur) return false;
+    const old = project.projectors;
+    cur.projectors = old; project.projectors = next.projectors || []; delete next.projectors; project.variant = next.id;
+    for (const p of old) engine.syncProjector(p.id);
+    for (const p of project.projectors) engine.syncProjector(p.id);
+    return true;
+  }
+  function leaveProjectorUi() {
+    engine.select(null);
+    if (ui.lensId) { engine.setLensView(null); ui.lensId = null; ui.lensExpanded = false; }
+  }
+  function switchVariant(id) {
+    if (id === project.variant) return;
+    leaveProjectorUi();
+    if (!swapProjectors(id)) return;
+    if (!readOnly) for (const p of project.projectors) setProj(p.id, {});   // 그 사이 바뀐 직접 입력 모델 범위에 맞춘다
+    applySources();
+    save(); drawAll();
+    toast(`${variantName()} 보는 중`);
+  }
+  function addVariant() {
+    const list = (project.variants ||= []);
+    if (!list.length) { const id = uid(); list.push({ id, name: 'A안' }); project.variant = id; }
+    if (list.length >= MAX_VARIANTS) return toast(`배치안은 ${MAX_VARIANTS}개까지 만들 수 있습니다.`);
+    const names = new Set(list.map((v) => v.name));
+    const name = ['A안', 'B안', 'C안', 'D안'].find((n) => !names.has(n)) || `배치안 ${list.length + 1}`;
+    const v = { id: uid(), name, projectors: structuredClone(project.projectors).map((p) => ({ ...p, id: uid() })) };
+    list.push(v);
+    switchVariant(v.id);
+    toast(`${variantName()}을 만들었습니다. 지금 배치를 복제했으니 이 안에서 바꿔 보세요.`);
+  }
+  function removeVariant(id) {
+    if (project.variants.length < 2) return;
+    if (id === project.variant) { leaveProjectorUi(); swapProjectors(project.variants.find((v) => v.id !== id).id); }
+    project.variants = project.variants.filter((v) => v.id !== id);
+    if (project.variants.length < 2) { delete project.variants; delete project.variant; }
+    sweepSources();
+    save(); drawAll();
+  }
+  /** 안마다 잠깐 바꿔 끼워 같은 기준으로 조도를 다시 계산한다 */
+  function variantSummaries() {
+    if (!project.variants) return null;
+    const active = project.variant, out = [];
+    leaveProjectorUi();
+    for (const v of [...project.variants]) {
+      swapProjectors(v.id);
+      clearTimeout(engine.statsTimer); engine._computeStats();
+      const st = engine.stats, eq = equipment(project, engine, st);
+      const infos = project.projectors.map((p) => st.points.get(p.id)).filter(Boolean);
+      const px = infos.filter((i) => i.center).map((i) => i.center.pxMm);
+      out.push({
+        id: v.id, name: v.name, active: v.id === active, count: project.projectors.length,
+        models: eq.items.filter((g) => g.kind === '프로젝터').map((g) => `${g.name} × ${g.qty}`),
+        lenses: eq.items.filter((g) => g.kind === '렌즈').map((g) => `${g.name} × ${g.qty}`),
+        ceiling: project.projectors.filter((p) => p.mount?.type === 'ceiling').length,
+        lm: eq.totalLm, kg: eq.totalKg, unknownKg: eq.unknownKg,
+        avg: st.avg, min: st.min, max: st.max, uni: st.avg ? st.min / st.avg : 0,
+        px: px.length ? Math.max(...px) : null,
+        miss: infos.reduce((a, i) => a + (SAMPLE_UV.length - i.hits), 0),
+      });
+    }
+    swapProjectors(active);
+    clearTimeout(engine.statsTimer); engine._computeStats();
+    applySources();
+    drawAll();
+    return out;
   }
 
   // ── 시점 저장 ────────────────────────────────────────
@@ -408,7 +484,7 @@ export async function openEditor(app, project, { readOnly = false }) {
         h('button.iconbtn', { title: '전체 보기 (F)', onclick: () => engine.frameAll() }, icon(I.frame)),
         h('button.iconbtn', { title: '단축키 안내 (?)', onclick: openKeys }, icon(I.help)),
         !readOnly && !EMBED && h('button.btn', { title: DESKTOP ? '프로젝트 폴더에 지금 저장 (⌘S) · 다른 곳으로 내보내기는 ⇧⌘S' : '프로젝트와 3D 모델을 파일 하나로 저장 (Ctrl+S)', onclick: (e) => saveFile(DESKTOP && e.shiftKey) }, icon(I.save), DESKTOP ? '저장' : '파일 저장'),
-        h('button.btn', { onclick: () => openReport({ project, engine, stats, scale, readOnly, onChange: save }) }, icon(I.doc), '리포트'),
+        h('button.btn', { onclick: () => openReport({ project, engine, variants: variantSummaries(), stats: engine.stats || stats, scale, readOnly, onChange: save }) }, icon(I.doc), '리포트'),
         !readOnly && h('button.btn.primary', { onclick: openShare }, icon(I.share), '공유'),
         readOnly && h('button.btn', { onclick: () => go('#/') }, '내 프로젝트')));
   }
@@ -427,6 +503,16 @@ export async function openEditor(app, project, { readOnly = false }) {
         h('button.iconbtn.sm', { title: item.visible === false ? '표시' : '숨기기', onclick: (e) => { e.stopPropagation(); (kind === 'projector' ? setProj : setObj)(item.id, { visible: item.visible === false }, true); } }, icon(item.visible === false ? I.eyeOff : I.eye, 14)));
     };
     fill(elLeft, 
+      (project.variants || !readOnly) && h('div.sec',
+        h('div.sec-head', h('span', '배치안', h('small', `${project.variants?.length || 1}/${MAX_VARIANTS}`)),
+          project.variants && h('button.chip.sm', { title: '안마다 밝기·장비를 나란히 비교', onclick: () => openCompare({ rows: variantSummaries(), onPick: switchVariant }) }, '비교'),
+          !readOnly && h('button.iconbtn.sm.accent', { title: '지금 배치를 복제해 새 안 만들기', onclick: addVariant }, icon(I.plus, 15))),
+        (project.variants || []).map((v) => h(`div.layer.view${v.id === project.variant ? '.on' : ''}`, { onclick: (e) => { if (!e.target.closest('input, button')) switchVariant(v.id); }, title: v.id === project.variant ? '지금 보는 안' : '클릭해서 이 안으로 전환' },
+          h('i.dot', { style: { background: v.id === project.variant ? 'var(--accent)' : 'var(--line2)' } }),
+          readOnly || v.id !== project.variant ? h('span.lname', v.name) : h('input.lname-in', { title: '이름 바꾸기', value: v.name, maxLength: 30, spellcheck: false, onchange: (e) => { v.name = e.target.value.trim() || v.name; e.target.value = v.name; save(); } }),
+          h('small', `${(v.projectors || project.projectors).length}대`),
+          !readOnly && h('button.iconbtn.sm', { title: '이 안 삭제', onclick: armed(() => removeVariant(v.id)) }, icon(I.close, 13)))),
+        !project.variants && h('p.muted.small', '프로젝터 구성을 A안·B안으로 나눠 밝기와 장비를 비교합니다. 오브젝트와 시점은 모든 안이 함께 씁니다.')),
       h('div.sec',
         h('div.sec-head', h('span', '프로젝터', h('small', `${project.projectors.length}/${MAX_PROJECTORS}`)),
           !readOnly && h('button.iconbtn.sm.accent', { title: '프로젝터 추가', onclick: addProjector }, icon(I.plus, 15))),
@@ -562,7 +648,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   }
   /** 어느 프로젝터도 쓰지 않는 입력은 닫는다(카메라·화면 캡처가 켜진 채 남지 않게) */
   function sweepSources() {
-    const used = new Set(project.projectors.map((p) => p.source?.id).filter(Boolean));
+    const used = new Set(allProjectors().map((p) => p.source?.id).filter(Boolean));
     for (const s of [...INPUTS]) if (!used.has(s.id)) closeSource(s.id);
     applySources();
   }
