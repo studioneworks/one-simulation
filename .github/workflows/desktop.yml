@@ -7,6 +7,10 @@ on:
     branches: [main]
     paths: ['src/**', 'src-tauri/**', 'index.html', 'package.json', 'vite.config.js', 'RELEASE_NOTES.md', '.github/workflows/desktop.yml']
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 빌드 서버 (macOS arm64 대기열이 막혔을 때 macos-15-intel)
+        default: macos-latest
 
 permissions:
   contents: write
@@ -17,7 +21,7 @@ concurrency:
 
 jobs:
   macos:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
