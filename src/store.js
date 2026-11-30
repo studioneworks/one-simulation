@@ -1,5 +1,5 @@
 // 프로젝트 저장소: 메타/본문은 localStorage, 가져온 3D 모델 파일은 IndexedDB
-import { MODELS, getModel, getLens, shiftRange } from './data/projectors.js';
+import { MODELS, getModel, getLens, shiftRange, setCustomModels, getCustomSpecs } from './data/projectors.js';
 import { DESKTOP, desk } from './desktop.js';
 
 const INDEX_KEY = 'beamplot.index';
@@ -196,6 +196,24 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
     const col = color(o.color, null); if (col) c.color = col;
     out.objects.push(c);
   }
+  // 직접 입력 모델: 사양을 검증해 두고, 아래 프로젝터 검증 동안만 등록한다
+  const customs = [];
+  for (const c of Array.isArray(raw.customModels) ? raw.customModels.slice(0, 40) : []) {
+    if (!c || typeof c !== 'object' || typeof c.id !== 'string' || !/^c_\w{1,24}$/.test(c.id) || customs.some((x) => x.id === c.id)) continue;
+    const trLo = num(Array.isArray(c.tr) ? c.tr[0] : undefined, 1.5, 0.1, 30), trHi = num(Array.isArray(c.tr) ? c.tr[1] : undefined, trLo, trLo, 30);
+    const range = (v, d) => { const lo = num(Array.isArray(v) ? v[0] : undefined, -d, -300, 300); return [lo, num(Array.isArray(v) ? v[1] : undefined, d, lo, 300)]; };
+    customs.push({
+      id: c.id, name: str(c.name, '직접 입력 모델', 60), lumens: num(c.lumens, 5000, 100, 200000),
+      res: [Math.round(num(Array.isArray(c.res) ? c.res[0] : undefined, 1920, 320, 16384)), Math.round(num(Array.isArray(c.res) ? c.res[1] : undefined, 1080, 240, 16384))],
+      tr: [trLo, trHi], shiftV: range(c.shiftV, 0), shiftH: range(c.shiftH, 0),
+      weightKg: typeof c.weightKg === 'number' && c.weightKg > 0 ? num(c.weightKg, 10, 0.1, 500) : null,
+      dims: Array.isArray(c.dims) && c.dims.length === 3 && c.dims.every((x) => typeof x === 'number' && x > 0) ? vec(c.dims, 3, [0.5, 0.2, 0.5], 0.05, 3) : null,
+    });
+  }
+  if (customs.length) out.customModels = customs;
+  const prevCustoms = getCustomSpecs();
+  setCustomModels(customs);
+  try {
   for (const p of raw.projectors.slice(0, 8)) {
     if (!p || typeof p !== 'object') continue;
     const model = getModel(typeof p.modelId === 'string' ? p.modelId : '');
@@ -225,12 +243,20 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
     if (p.mount && typeof p.mount === 'object') c.mount = { type: p.mount.type === 'ceiling' ? 'ceiling' : 'none', pole: num(p.mount.pole, 0.6, 0.2, 3) };
     out.projectors.push(c);
   }
+  } finally { setCustomModels(prevCustoms); }
+  // 줄자 치수
+  const ms = [];
+  for (const m of Array.isArray(raw.measures) ? raw.measures.slice(0, 60) : []) {
+    if (!m || typeof m !== 'object') continue;
+    ms.push({ id: idOk(m.id) ? m.id : uid(), a: vec(m.a, 3, [0, 0, 0], -1e4, 1e4), b: vec(m.b, 3, [0, 0, 0], -1e4, 1e4) });
+  }
+  if (ms.length) out.measures = ms;
   const st = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
   const optNum = (v, lo, hi) => (typeof v === 'number' && isFinite(v) && v > 0 ? Math.min(hi, Math.max(lo, v)) : null);
   out.settings = {
     mode: MODES.includes(st.mode) ? st.mode : 'layout',
     maxLux: optNum(st.maxLux, 1, 1e7), target: optNum(st.target, 1, 1e7),
-    devRange: num(st.devRange, 50, 5, 200), ambient: num(st.ambient, 0, 0, 1e6), showPoints: st.showPoints !== false, falloff: st.falloff !== false,
+    devRange: num(st.devRange, 50, 5, 200), ambient: num(st.ambient, 0, 0, 1e6), showPoints: st.showPoints !== false, falloff: st.falloff !== false, blend: st.blend === true, showDims: st.showDims !== false,
   };
   if (!out.objects.some((o) => o.type === 'ground')) out.objects.unshift({ id: uid(), type: 'ground', name: '바닥', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, size: [80, 80], visible: true });
   return out;

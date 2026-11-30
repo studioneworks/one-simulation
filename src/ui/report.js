@@ -1,4 +1,5 @@
-import { h, icon, I, fmt, fmtInt, EMBED } from './dom.js';
+import { h, icon, I, fmt, fmtInt, EMBED, download, toast } from './dom.js';
+import { equipment, equipmentCsv } from './tools.js';
 import { DESKTOP, desk } from '../desktop.js';
 import { optics, fmtLux } from '../scene/engine.js';
 import { SOURCES } from '../data/projectors.js';
@@ -11,6 +12,16 @@ export function openReport({ project, engine, stats, scale }) {
   const rows = project.projectors.map((p) => ({ p, o: optics(p), info: stats?.points.get(p.id) }));
   const usedSources = [...new Set(rows.flatMap((r) => r.o.model.sources))].map((k) => SOURCES[k]);
   const modeLabel = { layout: '배치', pattern: '테스트 패턴', absolute: 'Absolute (lx)', norm: 'Norm', deviation: 'Deviation' }[project.settings.mode];
+  const eq = equipment(project, engine, stats);
+  const exportCsv = async () => {
+    const csv = equipmentCsv(project, engine, stats);
+    const name = `${project.name.replace(/[\\/:*?"<>|]/g, '_')} 장비 목록`;
+    try {
+      if (DESKTOP) { const path = await desk.exportFile(name, csv, 'csv'); if (path) toast(`내보냄: ${path}`); }
+      else if (EMBED) { await navigator.clipboard.writeText(csv.slice(1)); toast('장비 목록을 복사했습니다. 스프레드시트에 붙여 넣으세요.'); }
+      else { download(`${name}.csv`, csv, 'text/csv;charset=utf-8'); toast('장비 목록 CSV를 내려받았습니다.'); }
+    } catch { toast('내보내지 못했습니다.'); }
+  };
   const kv = (pairs) => h('table.kv', pairs.filter(Boolean).map(([k, v]) => h('tr', h('th', k), h('td', v))));
 
   const el = h('div.report',
@@ -18,6 +29,7 @@ export function openReport({ project, engine, stats, scale }) {
       h('b', '테크 라이더 리포트'),
       h('span', EMBED ? '이 미리보기 환경에서는 인쇄가 막혀 있습니다. 직접 호스팅한 버전에서 PDF로 저장할 수 있습니다.' : '인쇄 대화상자에서 “PDF로 저장”을 선택하면 PDF로 내보낼 수 있습니다.'),
       !EMBED && h('button.btn.primary', { onclick: () => (DESKTOP ? desk.print().catch(() => window.print()) : window.print()) }, icon(I.doc), '인쇄 / PDF 저장'),
+      h('button.btn', { onclick: exportCsv }, EMBED ? '장비 목록 복사' : '장비 목록 CSV'),
       h('button.btn', { onclick: () => el.remove() }, '닫기')),
     h('div.paper',
       h('header.rp-head', h('span.brand', h('span.logo', { html: LOGO }), h('b', 'One Simulation')), h('span', date)),
@@ -31,6 +43,7 @@ export function openReport({ project, engine, stats, scale }) {
         ['측정점 평균 조도', stats ? `${fmtInt(stats.avg)} lx (최소 ${fmtInt(stats.min)} / 최대 ${fmtInt(stats.max)})` : '–'],
         ['총 중량 (본체)', rows.every((r) => r.o.model.weightKg) ? `약 ${fmt(rows.reduce((a, r) => a + r.o.model.weightKg, 0), 1)} kg` : '일부 모델 데이터시트 확인'],
         ['주변광 가정', `${project.settings.ambient || 0} lx`],
+        ['엣지 블렌딩', project.settings.blend ? '적용 (겹친 구간의 조도는 블렌딩 후 값)' : '미적용 (겹친 구간은 합산)'],
       ]),
       h('h2', '프로젝터 목록'),
       h('table.grid',
@@ -40,6 +53,17 @@ export function openReport({ project, engine, stats, scale }) {
           h('td', info?.center ? `${fmt(info.center.distance, 1)} m` : '–'),
           h('td', info?.center ? `${fmt(info.center.width, 1)} × ${fmt(info.center.height, 1)} m` : '–'),
           h('td', info ? fmtInt(info.avg) : '–')))),
+      h('h2', '장비 목록'),
+      h('table.grid',
+        h('tr', ['구분', '품목', '수량', '단위 무게', '합계 무게'].map((t) => h('th', t))),
+        eq.items.map((g) => h('tr', h('td', g.kind), h('td', g.name), h('td', g.qty), h('td', g.kg ? `${g.kg} kg` : '–'), h('td', g.kg ? `${fmt(g.kg * g.qty, 1)} kg` : '–'))),
+        h('tr', h('th', '합계'), h('th', ''), h('th', `${project.projectors.length}대`), h('th', ''), h('th', `${fmt(eq.totalKg, 1)} kg${eq.unknownKg ? ` + 미상 ${eq.unknownKg}대` : ''}`))),
+      h('p.rp-cap', '무게는 프로젝터 본체 기준입니다. 렌즈, 마운트, 케이블 무게와 소비 전력은 제조사 데이터시트를 확인하세요.'),
+      project.measures?.length ? [h('h2', '치수'), h('table.grid',
+        h('tr', ['#', '거리', '수평 거리', '높이 차'].map((t) => h('th', t))),
+        project.measures.map((m, i) => h('tr', h('td', i + 1),
+          h('td', `${fmt(Math.hypot(m.b[0] - m.a[0], m.b[1] - m.a[1], m.b[2] - m.a[2]))} m`),
+          h('td', `${fmt(Math.hypot(m.b[0] - m.a[0], m.b[2] - m.a[2]))} m`), h('td', `${fmt(Math.abs(m.b[1] - m.a[1]))} m`))))] : null,
       rows.map(({ p, o, info }, i) => h('section.rp-proj',
         h('h2', h('i.dot', { style: { background: p.color } }), `${i + 1}. ${p.name}`),
         h('div.rp-cols',

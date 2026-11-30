@@ -342,13 +342,18 @@ fn take_pending(state: State<AppState>) -> R<Vec<String>> {
 
 /// 저장 대화상자로 라이브러리 밖에 사본 내보내기
 #[tauri::command]
-async fn export_file(app: AppHandle, name: String, contents: String) -> R<Option<String>> {
+async fn export_file(app: AppHandle, name: String, contents: String, ext: Option<String>) -> R<Option<String>> {
+    // 내보낼 수 있는 형식은 프로젝트 파일과 장비 목록(CSV)뿐
+    let (ext, title, label) = match ext.as_deref() {
+        Some("csv") => ("csv", "장비 목록 내보내기", "CSV"),
+        _ => ("onesim", "프로젝트 내보내기", "One Simulation 프로젝트"),
+    };
     let Some(picked) = app
         .dialog()
         .file()
-        .set_title("프로젝트 내보내기")
-        .set_file_name(format!("{}.onesim", safe_name(&name)))
-        .add_filter("One Simulation 프로젝트", &["onesim"])
+        .set_title(title)
+        .set_file_name(format!("{}.{}", safe_name(&name), ext))
+        .add_filter(label, &[ext])
         .blocking_save_file()
     else {
         return Ok(None);

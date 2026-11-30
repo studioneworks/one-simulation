@@ -9,7 +9,7 @@ import { MAX_PROJECTORS, MODES, createSharedUniforms, createSurfaceMaterial, cre
 import { buildSampleBuilding } from './sample.js';
 import { buildSpider, buildHang, bodyDims } from './mount.js';
 import { FlyNav } from './nav.js';
-import { getModel, getLens } from '../data/projectors.js';
+import { getModel, getLens, setCustomModels } from '../data/projectors.js';
 import { idbGet } from '../store.js';
 import { inputQuality } from './sources.js';
 
@@ -159,12 +159,14 @@ export class Engine {
   // ── 프로젝트 → 씬 ──────────────────────────────────────
   async setProject(project) {
     this.project = project;
+    setCustomModels(project.customModels);
     for (const g of this.objs.values()) this._disposeObj(g);
     for (const r of this.rigs.values()) { this.rigRoot.remove(r.group); if (r.hang) this.rigRoot.remove(r.hang); }
     this.objs.clear(); this.rigs.clear();
     await Promise.all(project.objects.map((o) => this.syncObject(o.id)));
     for (const p of project.projectors) this.syncProjector(p.id);
     this.applySettings();
+    this._drawMeasures();
     this.invalidate();
   }
 
@@ -301,7 +303,7 @@ export class Engine {
     }
     const model = getModel(p.modelId);
     const ceiling = p.mount?.type === 'ceiling';
-    const sig = JSON.stringify([model.id, ceiling, ceiling && p.mount.pole]);
+    const sig = JSON.stringify([model.id, ceiling, ceiling && p.mount.pole, model.custom && [model.dims, model.weightKg]]);
     if (rig.sig !== sig) {
       // 본체(모델별 크기) + 천장 행잉 리그 재생성
       for (const old of [rig.body, rig.hang]) if (old) { old.parent?.remove(old); old.traverse((m) => m.geometry?.dispose()); }
@@ -358,6 +360,7 @@ export class Engine {
     const s = this.project.settings;
     this.shared.uMode.value = MODES[s.mode] ?? 0;
     this.shared.uFalloff.value = s.falloff === false ? 0 : 1;
+    this.shared.uBlend.value = s.blend ? 1 : 0;
     this.shared.uDevRange.value = (s.devRange || 50) / 100;
     this.shared.uAmbient.value = s.ambient || 0;
     this._applyScale();
@@ -446,7 +449,8 @@ export class Engine {
       if (z <= NEAR) continue;
       const u = (local.x / z - o.cx) / o.W + 0.5, v = (local.y / z - o.cy) / o.H + 0.5;
       if (u < 0 || u > 1 || v < 0 || v > 1) continue;
-      if (o.warp) { const [iu, iv] = warpApply(o.warp.inv, u, v); if (iu < 0 || iu > 1 || iv < 0 || iv > 1) continue; }
+      let iu = u, iv = v;
+      if (o.warp) { [iu, iv] = warpApply(o.warp.inv, u, v); if (iu < 0 || iu > 1 || iv < 0 || iv > 1) continue; }
       const origin = rig.group.getWorldPosition(new THREE.Vector3());
       const toP = _v2.copy(origin).sub(point);
       const dist = toP.length();
@@ -457,9 +461,14 @@ export class Engine {
       const r2 = (2 * u - 1) ** 2 * o.wx + (2 * v - 1) ** 2 * (1 - o.wx);
       const fall = (1 - (1 - o.edge) * r2) / (1 - (1 - o.edge) / 3);
       const e = (o.flux / (o.W * o.H * z * z)) * cosSurf / (z / dist) * fall;
-      parts.push({ id: rig.id, lux: e, dist, angle: Math.acos(Math.min(1, cosSurf)) / D2R });
-      total += e;
+      parts.push({ id: rig.id, lux: e, dist, angle: Math.acos(Math.min(1, cosSurf)) / D2R, w: Math.max(0, Math.min(iu, 1 - iu, iv, 1 - iv)) + 1e-5 });
     }
+    // 엣지 블렌딩: 겹친 프로젝터끼리 영상 가장자리 거리 비율로 밝기를 나눈다(셰이더와 같은 식)
+    if (this.project.settings.blend && parts.length > 1) {
+      const sum = parts.reduce((a, x) => a + x.w, 0);
+      for (const x of parts) x.lux *= x.w / sum;
+    }
+    for (const x of parts) total += x.lux;
     return { total: total + (this.project.settings.ambient || 0), parts };
   }
 
@@ -492,19 +501,23 @@ export class Engine {
         all.push(lux.total);
         return { point: hit.point, lux: lux.total, own: lux.parts.find((x) => x.id === rig.id)?.lux || 0 };
       });
+      let cells = 0, shared = 0;
       // 스케일 자동 설정용 조밀 샘플(7×7) — 13점이 놓치는 중첩 영역의 최대값을 잡는다
       for (let a = 0; a < 7; a++) for (let b = 0; b < 7; b++) {
         const hit = this.castImagePoint(rig, (a + 0.5) / 7, (b + 0.5) / 7);
-        if (hit) dense.push(this.luxAt(hit.point, hit.normal).total);
+        if (!hit) continue;
+        const lx = this.luxAt(hit.point, hit.normal);
+        dense.push(lx.total);
+        cells++; if (lx.parts.length > 1) shared++;
       }
       const center = this.castImagePoint(rig, 0.5, 0.5);
       const o = rig.o;
-      const info = { list, center: null };
+      const info = { list, center: null, overlap: cells ? shared / cells : 0 };
       if (center) {
         // 중심 광선이 닿는 지점의 광축 방향 깊이 기준 화면 크기
         const local = center.point.clone().applyMatrix4(_m.copy(rig.group.matrixWorld).invert());
         const depth = -local.z;
-        info.center = { distance: center.distance, depth, width: o.W * depth, height: o.H * depth, pxMm: (o.W * depth * 1000) / o.model.res[0] };
+        info.center = { point: center.point, distance: center.distance, depth, width: o.W * depth, height: o.H * depth, pxMm: (o.W * depth * 1000) / o.model.res[0] };
       }
       const vals = list.filter(Boolean).map((x) => x.lux);
       info.avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
@@ -601,6 +614,13 @@ export class Engine {
       if (this.lens.expanded) return;
       const rc = new THREE.Raycaster();
       rc.setFromCamera(ndc(e), this.camera);
+      if (this.measure) {
+        const pt = this._measurePoint(rc);
+        if (!pt) return;
+        if (!this.measure.a) { this.measure.a = pt; this._drawMeasures(); this.cb.onAimDone?.(); }
+        else { const a = this.measure.a; this.measure.a = null; this.cb.onMeasure?.(a.toArray(), pt.toArray()); }
+        return;
+      }
       if (this.aimPick) {
         const h = rc.intersectObject(this.surfaceRoot, true).find((x) => isShown(x.object));
         this.aimPick = false;
@@ -622,6 +642,12 @@ export class Engine {
       if (now - last < 40 || !this.project) return;
       last = now;
       const mode = this.project.settings.mode;
+      if (this.measure?.a && !e.buttons) {   // 줄자: 첫 점에서 커서까지 미리보기
+        const prc = new THREE.Raycaster();
+        prc.setFromCamera(ndc(e), this.camera);
+        this.measure.hover = this._measurePoint(prc);
+        this._drawMeasures();
+      }
       if (e.buttons || this.lens.expanded || !['absolute', 'norm', 'deviation'].includes(mode)) return this.cb.onHover?.(null);
       const rc = this.raycaster;
       rc.setFromCamera(ndc(e), this.camera);
@@ -638,15 +664,82 @@ export class Engine {
 
   startAimPick() { this.aimPick = true; this.container.classList.add('picking'); }
 
+  // ── 줄자 ──────────────────────────────────────────────
+  /** 줄자 모드 켜기/끄기. 켜진 동안 표면이나 프로젝터를 두 번 클릭하면 onMeasure(a, b)를 부른다 */
+  setMeasureMode(on) {
+    this.measure = on ? { a: null, hover: null } : null;
+    this.container.classList.toggle('picking', !!on);
+    this._drawMeasures();
+  }
+  /** 클릭 지점: 프로젝터를 누르면 렌즈 중심, 아니면 표면 위 점 */
+  _measurePoint(rc) {
+    const ph = rc.intersectObject(this.rigRoot, true).find((x) => x.object.userData.projId && isShown(x.object));
+    const sh = rc.intersectObject(this.surfaceRoot, true).find((x) => isShown(x.object));
+    if (ph && (!sh || ph.distance < sh.distance)) return this.rigs.get(ph.object.userData.projId).group.getWorldPosition(new THREE.Vector3());
+    return sh ? sh.point.clone() : null;
+  }
+  /** 저장된 치수선과 그리는 중인 선을 다시 만든다 */
+  _drawMeasures() {
+    if (!this.measureRoot) {
+      this.measureRoot = new THREE.Group();
+      this.measureRoot.renderOrder = 10;
+      this.helperRoot.add(this.measureRoot);
+      this.measureMat = new THREE.LineBasicMaterial({ color: 0xffd23f, depthTest: false, transparent: true });
+      this.measureDot = new THREE.MeshBasicMaterial({ color: 0xffd23f, depthTest: false, transparent: true });
+      this.measureGeo = new THREE.SphereGeometry(1, 10, 8);
+    }
+    for (const c of [...this.measureRoot.children]) { this.measureRoot.remove(c); if (c.isLine) c.geometry.dispose(); }
+    const seg = (a, b) => {
+      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), this.measureMat);
+      line.renderOrder = 10; line.frustumCulled = false;
+      this.measureRoot.add(line);
+      for (const p of [a, b]) {
+        const dot = new THREE.Mesh(this.measureGeo, this.measureDot);
+        dot.position.copy(p); dot.scale.setScalar(Math.max(0.03, a.distanceTo(b) * 0.006)); dot.renderOrder = 10;
+        this.measureRoot.add(dot);
+      }
+    };
+    for (const m of this.project?.measures || []) seg(new THREE.Vector3().fromArray(m.a), new THREE.Vector3().fromArray(m.b));
+    if (this.measure?.a) seg(this.measure.a, this.measure.hover || this.measure.a);
+    this._rebuildLabels();
+    if (this.measure?.a && this.measure.hover) {
+      const { a, hover } = this.measure;
+      const el = document.createElement('div');
+      el.className = 'ms-label live';
+      el.innerHTML = `<b>${fmtLen(a.distanceTo(hover))}</b>`;
+      this.labelLayer.appendChild(el);
+      this.labels.push({ el, point: a.clone().lerp(hover, 0.5), main: true });
+    }
+  }
+
   // ── 13점 라벨 ─────────────────────────────────────────
   _rebuildLabels() {
     this.labelLayer.textContent = '';
     this.labels = [];
     const s = this.project?.settings;
-    if (!s || !s.showPoints || !['absolute', 'norm', 'deviation'].includes(s.mode)) return;
+    if (!s) return;
+    const add = (cls, html, point, title) => {
+      const el = document.createElement('div');
+      el.className = cls;
+      el.innerHTML = html;
+      if (title) el.title = title;
+      this.labelLayer.appendChild(el);
+      this.labels.push({ el, point, main: cls !== 'pt-label' });
+    };
+    // 줄자 치수
+    for (const m of this.project.measures || []) {
+      const a = new THREE.Vector3().fromArray(m.a), b = new THREE.Vector3().fromArray(m.b);
+      add('ms-label', `<b>${fmtLen(a.distanceTo(b))}</b>`, a.clone().lerp(b, 0.5));
+    }
     const id = this.selection?.kind === 'projector' ? this.selection.id : null;
     const info = id && this.stats.points.get(id);
     if (!info) return;
+    // 선택한 프로젝터의 화면 크기·투사 거리
+    if (s.showDims !== false && info.center) {
+      const c = info.center;
+      add('dim-label', `<b>${fmtLen(c.width)} × ${fmtLen(c.height)} · 거리 ${fmtLen(c.distance)}</b>`, c.point);
+    }
+    if (!s.showPoints || !['absolute', 'norm', 'deviation'].includes(s.mode)) return;
     info.list.forEach((pt, i) => {
       if (!pt) return;
       const el = document.createElement('div');
@@ -662,7 +755,7 @@ export class Engine {
     const w = this.container.clientWidth, h = this.container.clientHeight;
     for (const l of this.labels) {
       _v.copy(l.point).project(cam);
-      const ok = _v.z > -1 && _v.z < 1 && Math.abs(_v.x) <= 1 && Math.abs(_v.y) <= 1;
+      const ok = _v.z > -1 && _v.z < 1 && Math.abs(_v.x) <= 1 && Math.abs(_v.y) <= 1 && !(rect && l.main);
       l.el.style.display = ok ? '' : 'none';
       if (!ok) continue;
       const x = rect ? rect.x + ((_v.x + 1) / 2) * rect.w : ((_v.x + 1) / 2) * w;
@@ -876,6 +969,7 @@ export class Engine {
     for (const g of this.objs.values()) this._disposeObj(g);
     for (const t of this.depthTargets) t.dispose();
     this.atlas.dispose(); this.patternTex.dispose();
+    this.measureGeo?.dispose(); this.measureMat?.dispose(); this.measureDot?.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss?.();
     this.container.textContent = '';
@@ -890,6 +984,10 @@ export function niceCeil(x) {
   const p = Math.pow(10, Math.floor(Math.log10(x)));
   for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= x) return m * p;
   return 10 * p;
+}
+/** 길이 표시: 1 m 미만은 cm */
+export function fmtLen(x) {
+  return x < 1 ? `${Math.round(x * 100)} cm` : `${x.toFixed(2)} m`;
 }
 export function fmtLux(x) {
   if (x >= 10000) return Math.round(x / 100) / 10 + 'k';

@@ -1,7 +1,8 @@
 import { h, icon, I, fmt, fmtInt, toast, download, armed, fill, EMBED } from './dom.js';
-import { Engine, optics, fmtLux, SAMPLE_UV, QC_DEFAULT } from '../scene/engine.js';
+import { Engine, optics, fmtLux, fmtLen, SAMPLE_UV, QC_DEFAULT } from '../scene/engine.js';
 import { MAX_PROJECTORS } from '../scene/surfaceMaterial.js';
-import { BRANDS, MODELS, SOURCES, getModel, getLens, lensesFor, shiftRange, clamp } from '../data/projectors.js';
+import { BRANDS, MODELS, SOURCES, getModel, getLens, lensesFor, shiftRange, clamp, allModels, setCustomModels, CUSTOM_BRAND } from '../data/projectors.js';
+import { openLensFinder, openCustomModel } from './tools.js';
 import { saveProject, newProjector, uid, idbPut, idbDel, encodeShare, exportBundle, requestPersistence, EXTRA_EXT, MAX_EXTRAS } from '../store.js';
 import { go } from '../main.js';
 import { DESKTOP, desk } from '../desktop.js';
@@ -41,6 +42,11 @@ export async function openEditor(app, project, { readOnly = false }) {
     onStats: (s, sc) => { stats = s; scale = sc; drawLegend(); drawStats(); },
     onHover: (hov) => drawTip(hov),
     onFrame: (rect) => placeLensBar(rect),
+    onMeasure: (a, b) => {
+      (project.measures ||= []).push({ id: uid(), a: a.map((x) => +x.toFixed(3)), b: b.map((x) => +x.toFixed(3)) });
+      if (project.measures.length > 60) project.measures.shift();
+      engine._drawMeasures(); drawLeft(); drawHint(); save();
+    },
     onSpeed: (v) => { drawHint(`이동 속도 ${fmt(v, 1)} m/s`); clearTimeout(speedTimer); speedTimer = setTimeout(() => drawHint(), 1200); },
   });
   let speedTimer = null;
@@ -131,6 +137,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     engine.select(null);
     sweepSources();
     engine.setLensView(null); ui.lensId = null; ui.lensExpanded = false;
+    if (ui.measure) setMeasure(false);
     saveProject(project, engine.snapshot(360));
     drawAll();
     toast('실행 취소');
@@ -245,6 +252,37 @@ export async function openEditor(app, project, { readOnly = false }) {
     engine.frameAll();
     save();
   }
+  // ── 직접 입력 모델 ───────────────────────────────────
+  function saveCustom(spec, useFor) {
+    const list = (project.customModels ||= []);
+    const i = list.findIndex((c) => c.id === spec.id);
+    if (i >= 0) list[i] = spec; else list.push(spec);
+    setCustomModels(list);
+    for (const p of project.projectors) if (p.modelId === spec.id && p.id !== useFor) setProj(p.id, {});   // 바뀐 범위에 맞춰 다시 맞춤
+    if (useFor) setProj(useFor, { modelId: spec.id, lensId: null, tr: (spec.tr[0] + spec.tr[1]) / 2 });
+    save(); drawRight();
+  }
+  function deleteCustom(id) {
+    project.customModels = (project.customModels || []).filter((c) => c.id !== id);
+    if (!project.customModels.length) delete project.customModels;
+    setCustomModels(project.customModels);
+    for (const p of project.projectors) if (p.modelId === id) setProj(p.id, { modelId: MODELS[0].id, lensId: MODELS[0].defaultLens });
+    save(); drawRight();
+    toast('직접 입력 모델을 삭제했습니다. 쓰던 프로젝터는 기본 모델로 바꿨습니다.');
+  }
+  function newCustom(p) { openCustomModel({ onSave: (spec) => saveCustom(spec, p.id) }); }
+
+  // ── 줄자 ─────────────────────────────────────────────
+  function setMeasure(on) {
+    ui.measure = !!on;
+    engine.setMeasureMode(ui.measure);
+    drawTop(); drawHint();
+  }
+  function removeMeasure(id) {
+    project.measures = (project.measures || []).filter((m) => m.id !== id);
+    engine._drawMeasures(); drawLeft(); save();
+  }
+
   function setLens(id, expanded = false) {
     ui.lensId = id; ui.lensExpanded = !!id && expanded;
     engine.setLensView(id, ui.lensExpanded);
@@ -273,6 +311,7 @@ export async function openEditor(app, project, { readOnly = false }) {
           h(`button${ui.gizmo === 'translate' ? '.on' : ''}`, { title: '이동 (W)', onclick: () => setGizmo('translate') }, icon(I.move)),
           h(`button${ui.gizmo === 'rotate' ? '.on' : ''}`, { title: '회전 (E)', onclick: () => setGizmo('rotate') }, icon(I.rotate))),
         !readOnly && h('button.iconbtn', { title: '실행 취소 (Ctrl+Z)', onclick: undo }, icon(I.undo)),
+        !readOnly && h(`button.iconbtn${ui.measure ? '.accent' : ''}`, { title: '줄자 (M) — 두 지점을 클릭해 거리 재기', onclick: () => setMeasure(!ui.measure) }, icon(I.ruler)),
         h('button.iconbtn', { title: '전체 보기 (F)', onclick: () => engine.frameAll() }, icon(I.frame)),
         !readOnly && !EMBED && h('button.btn', { title: DESKTOP ? '프로젝트 폴더에 지금 저장 (⌘S) · 다른 곳으로 내보내기는 ⇧⌘S' : '프로젝트와 3D 모델을 파일 하나로 저장 (Ctrl+S)', onclick: (e) => saveFile(DESKTOP && e.shiftKey) }, icon(I.save), DESKTOP ? '저장' : '파일 저장'),
         h('button.btn', { onclick: () => openReport({ project, engine, stats, scale }) }, icon(I.doc), '리포트'),
@@ -308,7 +347,18 @@ export async function openEditor(app, project, { readOnly = false }) {
           h('button.chip', { onclick: () => addObject('plane') }, '스크린'),
           h('button.chip', { onclick: () => addObject('box') }, '박스'),
           h('button.chip', { onclick: () => addObject('sample-building') }, '샘플 건물')),
-        !readOnly && h('p.muted.small', 'GLB · GLTF · OBJ 지원. OBJ는 .mtl과 텍스처를, GLTF는 .bin과 텍스처를 함께 선택하거나 뷰포트에 끌어다 놓으세요. 단위는 미터 기준입니다.')));
+        !readOnly && h('p.muted.small', 'GLB · GLTF · OBJ 지원. OBJ는 .mtl과 텍스처를, GLTF는 .bin과 텍스처를 함께 선택하거나 뷰포트에 끌어다 놓으세요. 단위는 미터 기준입니다.')),
+      (project.measures?.length || !readOnly) && h('div.sec',
+        h('div.sec-head', h('span', '치수', h('small', `${project.measures?.length || 0}`)),
+          !readOnly && h(`button.iconbtn.sm${ui.measure ? '.accent' : ''}`, { title: '줄자 (M)', onclick: () => setMeasure(!ui.measure) }, icon(I.ruler, 14))),
+        (project.measures || []).map((m, i) => {
+          const d = Math.hypot(m.b[0] - m.a[0], m.b[1] - m.a[1], m.b[2] - m.a[2]);
+          const flat = Math.hypot(m.b[0] - m.a[0], m.b[2] - m.a[2]), up = Math.abs(m.b[1] - m.a[1]);
+          return h('div.layer.measure', { title: `수평 ${fmtLen(flat)} · 높이 차 ${fmtLen(up)}` },
+            h('i.ms'), h('span.lname', `${i + 1}. ${fmtLen(d)}`), h('small', `수평 ${fmt(flat, 2)} · 높이 ${fmt(up, 2)}`),
+            !readOnly && h('button.iconbtn.sm', { title: '삭제', onclick: () => removeMeasure(m.id) }, icon(I.close, 13)));
+        }),
+        !project.measures?.length && h('p.muted.small', '줄자 버튼을 누르고 표면이나 프로젝터를 두 번 클릭하면 거리를 잽니다.')));
   }
 
   // ── 오른쪽: 인스펙터 ────────────────────────────────
@@ -352,10 +402,18 @@ export async function openEditor(app, project, { readOnly = false }) {
         !readOnly && h('button.iconbtn.sm', { title: '복제 (Ctrl+D)', onclick: duplicateSel }, icon(I.copy, 15)),
         !readOnly && h('button.iconbtn.sm.danger', { title: '삭제', onclick: armed(() => removeSel()) }, icon(I.trash, 15))),
       h('div.sec', h('div.sec-head', h('span', '장비')),
-        field('브랜드', h('select', { disabled: readOnly, onchange: (e) => { const m = MODELS.find((x) => x.brand === e.target.value); setProj(p.id, { modelId: m.id, lensId: m.defaultLens, tr: 0 }, true); } },
-          BRANDS.map((b) => h('option', { value: b, selected: b === model.brand }, b)))),
-        field('모델', h('select', { disabled: readOnly, onchange: (e) => { const m = getModel(e.target.value); const keep = lensesFor(m).some((l) => l.id === p.lensId); setProj(p.id, { modelId: m.id, lensId: keep ? p.lensId : m.defaultLens }, true); } },
-          MODELS.filter((m) => m.brand === model.brand).map((m) => h('option', { value: m.id, selected: m.id === model.id }, `${m.model} · ${fmtInt(m.lumens)} lm`)))),
+        field('브랜드', h('select', { disabled: readOnly, onchange: (e) => {
+          const m = allModels().find((x) => x.brand === e.target.value);
+          if (!m) { drawRight(); return newCustom(p); }   // 직접 입력 모델이 아직 없으면 바로 만들기
+          setProj(p.id, { modelId: m.id, lensId: m.defaultLens, tr: 0 }, true);
+        } },
+          [...BRANDS, CUSTOM_BRAND].map((b) => h('option', { value: b, selected: b === model.brand }, b)))),
+        field('모델', h('select', { disabled: readOnly, onchange: (e) => {
+          if (e.target.value === '+') { drawRight(); return newCustom(p); }
+          const m = getModel(e.target.value); const keep = lensesFor(m).some((l) => l.id === p.lensId); setProj(p.id, { modelId: m.id, lensId: keep ? p.lensId : m.defaultLens }, true);
+        } },
+          allModels().filter((m) => m.brand === model.brand).map((m) => h('option', { value: m.id, selected: m.id === model.id }, `${m.model} · ${fmtInt(m.lumens)} lm`)),
+          model.custom && h('option', { value: '+' }, '+ 새 모델 직접 입력…'))),
         h('dl.spec',
           h('dt', '광출력'), h('dd', `${fmtInt(model.lumens)} lm`),
           h('dt', '해상도'), h('dd', model.resLabel),
@@ -363,11 +421,14 @@ export async function openEditor(app, project, { readOnly = false }) {
           h('dt', '무게'), h('dd', model.weightKg ? `약 ${model.weightKg} kg${model.weightNote ? ` (${model.weightNote})` : ''}` : '데이터시트 확인'),
           h('dt', '본체 크기'), h('dd', model.dims ? `${model.dims.map((x) => Math.round(x * 1000)).join(' × ')} mm (W×H×D)${model.dimsNote ? ` — ${model.dimsNote}` : ''}` : '추정 크기 (데이터시트 확인)'),
           h('dt', '렌즈 시프트'), h('dd', model.shiftV[0] === model.shiftV[1] ? `없음 (오프셋 고정 V +${model.shiftV[0]}%)` : `V ${rng(model.shiftV)}% · H ${rng(model.shiftH)}%`)),
-        h('p.src', '출처: ', src.map((x, i) => [i ? ' · ' : '', h('a', { href: x.url, target: '_blank', rel: 'noopener' }, x.label)]))),
+        model.custom
+          ? h('div.btnrow', h('span.muted.small', '직접 입력한 사양입니다.'), !readOnly && h('button.btn.sm', { onclick: () => openCustomModel({ spec: project.customModels.find((c) => c.id === model.id), onSave: (spec) => saveCustom(spec), onDelete: () => deleteCustom(model.id) }) }, '사양 수정'))
+          : h('p.src', '출처: ', src.map((x, i) => [i ? ' · ' : '', h('a', { href: x.url, target: '_blank', rel: 'noopener' }, x.label)]))),
       h('div.sec', h('div.sec-head', h('span', '렌즈')),
         field('렌즈', h('select', { disabled: readOnly, onchange: (e) => { const l = getLens(model, e.target.value); setProj(p.id, { lensId: l.id, tr: (l.tr[0] + l.tr[1]) / 2 }, true); } },
           lenses.map((l) => h('option', { value: l.id, selected: l.id === lens.id }, `${l.name} · ${l.tr[0] === l.tr[1] ? l.tr[0] : `${l.tr[0]}–${l.tr[1]}`}:1`)))),
         h('p.muted.small', lens.type, lens.note ? ` — ${lens.note}` : ''),
+        !readOnly && h('div.btnrow', h('button.btn.sm', { title: '화면 폭과 투사 거리로 맞는 렌즈 찾기', onclick: () => openLensFinder({ p, info: stats?.points.get(p.id), onApply: (patch) => setProj(p.id, patch, true) }) }, icon(I.wand, 14), '렌즈 추천')),
         slider('투사비 (줌)', p.tr, { min: lens.tr[0], max: lens.tr[1], step: 0.001, unit: ':1', onInput: (v) => setProj(p.id, { tr: v }) }),
         slider('수직 시프트', p.shiftV, { min: range.v[0], max: range.v[1], step: 0.5, unit: '%', onInput: (v) => setProj(p.id, { shiftV: v }) }),
         slider('수평 시프트', p.shiftH, { min: range.h[0], max: range.h[1], step: 0.5, unit: '%', onInput: (v) => setProj(p.id, { shiftH: v }) }),
@@ -534,7 +595,8 @@ export async function openEditor(app, project, { readOnly = false }) {
         h('dt', '픽셀 크기'), h('dd', `${fmt(c.pxMm, 1)} mm/px`),
         h('dt', '13점 평균'), h('dd', `${fmtInt(info.avg)} lx`),
         h('dt', '최소 / 최대'), h('dd', `${fmtInt(info.min)} / ${fmtInt(info.max)} lx`),
-        h('dt', '균일도 (최소/평균)'), h('dd', info.avg ? `${fmt((info.min / info.avg) * 100, 0)}%` : '–'))
+        h('dt', '균일도 (최소/평균)'), h('dd', info.avg ? `${fmt((info.min / info.avg) * 100, 0)}%` : '–'),
+        project.projectors.length > 1 && h('dt', '다른 프로젝터와 겹침'), project.projectors.length > 1 && h('dd', `화면의 약 ${fmt(info.overlap * 100, 0)}%`))
         : h('p.muted', '화면 중심이 표면에 닿지 않습니다. 방향을 조정해 주세요.'),
       h('div.ptwrap', h('small', '13점 조도 (lx) — 9구역 중심'), grid, h('small', `모서리 4점: ${corners.join(' · ')}`),
         info.hits < SAMPLE_UV.length && h('small.warn', `${SAMPLE_UV.length - info.hits}개 측정점이 표면을 벗어났습니다.`)),
@@ -582,7 +644,11 @@ export async function openEditor(app, project, { readOnly = false }) {
         field('주변광', numInput(s.ambient || 0, { min: 0, step: 5, onInput: (v) => setSettings({ ambient: Math.max(0, v) }, false) }), 'lx'),
         h('p.muted.small', '최대·목표 칸을 비워 두면 13점 측정값에서 자동으로 정합니다.'),
         h('label.check', h('input', { type: 'checkbox', checked: s.showPoints, onchange: (e) => setSettings({ showPoints: e.target.checked }, false) }), '선택한 프로젝터의 13점 조도 표시'),
-        h('label.check', h('input', { type: 'checkbox', checked: s.falloff !== false, onchange: (e) => setSettings({ falloff: e.target.checked }, false) }), '배치·테스트 패턴에 거리별 밝기 반영')),
+        h('label.check', h('input', { type: 'checkbox', checked: s.falloff !== false, onchange: (e) => setSettings({ falloff: e.target.checked }, false) }), '배치·테스트 패턴에 거리별 밝기 반영'),
+        h('label.check', h('input', { type: 'checkbox', checked: s.showDims !== false, onchange: (e) => setSettings({ showDims: e.target.checked }, false) }), '선택한 프로젝터의 화면 크기·거리 표시')),
+      h('div.sec', h('div.sec-head', h('span', '엣지 블렌딩')),
+        h('label.check', h('input', { type: 'checkbox', checked: !!s.blend, disabled: readOnly, onchange: (e) => { setSettings({ blend: e.target.checked }, false); engine.invalidate(); } }), '겹친 구간에 블렌딩 적용'),
+        h('p.muted.small', '배치 모드에서 두 대 이상 겹치는 구간은 빗금으로 보입니다. 블렌딩을 켜면 겹친 구간의 밝기를 영상 가장자리 쪽으로 서서히 줄여 이음매가 고르게 되고, 조도 히트맵과 수치도 블렌딩 후 값으로 바뀝니다. 끄면 겹친 만큼 그대로 더해집니다.')),
       h('div.sec', h('div.sec-head', h('span', '프로젝터 요약')), elStats),
       h('div.sec', h('p.muted.small', '조도는 정격 광출력을 기준으로 지점마다 거리(역제곱)와 입사각, 주변부 밝기 설정을 반영한 이론값입니다. 배치·테스트 패턴 모드에서도 먼 곳과 비스듬한 면이 어둡게 보입니다. 렌즈 투과율·줌에 따른 밝기 변화·표면 반사율은 반영하지 않으므로 실제 설치 시 10–25% 여유를 두세요.')));
     drawSceneSummary();
@@ -666,7 +732,8 @@ export async function openEditor(app, project, { readOnly = false }) {
   }
   function drawHint(text) {
     const edit = readOnly ? '' : ' · W/E: 이동/회전 기즈모';
-    elHint.textContent = text || (ui.lensExpanded ? 'Esc: 렌즈 뷰 닫기'
+    elHint.textContent = text || (ui.measure ? (engine.measure?.a ? '줄자: 두 번째 지점을 클릭하세요 · Esc: 끝내기' : '줄자: 표면이나 프로젝터를 클릭해 첫 지점을 찍으세요 · Esc: 끝내기')
+      : ui.lensExpanded ? 'Esc: 렌즈 뷰 닫기'
       : ui.nav === 'unreal' ? `우클릭 드래그: 둘러보기 (+WASD/QE 이동, 휠 속도) · Alt+드래그: 오빗 · 휠클릭: 팬 · F: 포커스${edit}`
       : `드래그: 회전 · 휠: 줌 · 우클릭 드래그: 이동 · F: 포커스${edit}`);
   }
@@ -717,7 +784,9 @@ export async function openEditor(app, project, { readOnly = false }) {
     else if (k === 'w' && !readOnly) setGizmo('translate');
     else if (k === 'e' && !readOnly) setGizmo('rotate');
     else if (k === 'f') engine.frameSelection();
+    else if (k === 'm' && !readOnly) setMeasure(!ui.measure);
     else if (k === 'delete' || k === 'backspace') { if (ui.sel && !(ui.sel.kind === 'object' && O(ui.sel.id)?.type === 'ground')) removeSel(); }
+    else if (k === 'escape' && ui.measure) setMeasure(false);
     else if (k === 'escape') { if (ui.lensExpanded) setLens(ui.lensId, false); else engine.select(null); }
   }
   window.addEventListener('keydown', onKey);

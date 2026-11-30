@@ -93,7 +93,7 @@ export const desk = {
   backups: (id) => invoke('list_backups', { id }),
   async restore(id, secs) { await this.flush(id); await invoke('restore_backup', { id, secs }); await this.refresh(); },
   readExternal: (path) => invoke('read_external', { path }),
-  exportFile: (name, contents) => invoke('export_file', { name, contents }),
+  exportFile: (name, contents, ext = 'onesim') => invoke('export_file', { name, contents, ext }),
   print: () => invoke('print_page'),
   updateCheck: () => invoke('update_check'),
   /** 저장을 마친 뒤 내려받아 설치하고 앱을 다시 시작한다. onProgress(받은 바이트, 전체 또는 null) */

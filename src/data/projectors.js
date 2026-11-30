@@ -332,9 +332,29 @@ export const MODELS = [
 ];
 
 export const BRANDS = [...new Set(MODELS.map((m) => m.brand))];
-export const getModel = (id) => MODELS.find((m) => m.id === id) || MODELS[0];
+
+// ── 직접 입력 모델 (프로젝트에 저장되는 사용자 사양) ─────────
+// spec: { id, name, lumens, res:[w,h], tr:[min,max], shiftV:[lo,hi], shiftH:[lo,hi], weightKg|null, dims:[w,h,d](m)|null }
+export const CUSTOM_BRAND = '직접 입력';
+export const CUSTOM_LENS = '직접 입력 렌즈';
+let customSpecs = [], customModels = [];
+const toModel = (c) => ({
+  id: c.id, brand: CUSTOM_BRAND, model: c.name, custom: true,
+  lumens: c.lumens, res: c.res, resLabel: `${c.res[0]}×${c.res[1]}`, tech: '직접 입력한 사양',
+  weightKg: c.weightKg || null, dims: c.dims || null, shiftV: c.shiftV, shiftH: c.shiftH,
+  lenses: [L(CUSTOM_LENS, c.tr[0] === c.tr[1] ? '고정 초점' : '줌', c.tr)], defaultLens: CUSTOM_LENS, sources: [],
+});
+/** 열려 있는 프로젝트의 직접 입력 모델을 등록한다(getModel이 찾을 수 있게) */
+export function setCustomModels(list) {
+  customSpecs = Array.isArray(list) ? list : [];
+  customModels = customSpecs.map(toModel);
+}
+export const getCustomSpecs = () => customSpecs;
+export const allModels = () => (customModels.length ? [...MODELS, ...customModels] : MODELS);
+
+export const getModel = (id) => MODELS.find((m) => m.id === id) || customModels.find((m) => m.id === id) || MODELS[0];
 export const lensesFor = (model) =>
-  LENS_SETS[model.lensSet].filter((l) => !(model.excludeLenses || []).includes(l.id));
+  model.lenses || LENS_SETS[model.lensSet].filter((l) => !(model.excludeLenses || []).includes(l.id));
 export const getLens = (model, lensId) => {
   const list = lensesFor(model);
   return list.find((l) => l.id === lensId) || list.find((l) => l.id === model.defaultLens) || list[0];

@@ -38,6 +38,7 @@ uniform float uMaxLux;
 uniform float uTarget;
 uniform float uDevRange;
 uniform float uAmbient;
+uniform float uBlend;     // 1: 겹친 구간을 화면 가장자리 거리 비율로 나눠 합이 일정하게(엣지 블렌딩)
 uniform float uFalloff;   // 1: 배치·테스트 패턴에 거리·각도 밝기 반영
 uniform vec3 uBase;
 uniform sampler2D uMap;      // 모델의 디퓨즈 텍스처(없으면 흰색)
@@ -88,6 +89,12 @@ void main() {
   vec3 tint = vec3(0.0);
   float edge = 0.0;
   float selEdge = 0.0;
+  float eArr[${MAX_PROJECTORS}];
+  float wArr[${MAX_PROJECTORS}];
+  vec3 pArr[${MAX_PROJECTORS}];
+  float sumW = 0.0;
+  float cover = 0.0;
+  for (int i = 0; i < ${MAX_PROJECTORS}; i++) { eArr[i] = 0.0; wArr[i] = 0.0; pArr[i] = vec3(0.0); }
 
 ${unroll((i) => `
   if (${i} < uCount) {
@@ -109,10 +116,12 @@ ${unroll((i) => `
         float k = 1.0 - uPEdge[${i}].x;
         float fall = (1.0 - k * r2) / (1.0 - k / 3.0);                             // 총 광속은 유지
         float e = uPInfo[${i}].x / (uPInfo[${i}].y * clip.w * clip.w) * cosSurf / max(cosAxis, 1e-4) * fall * vis;
-        lux += e;
-        float g = mix(0.8, max(0.10, pow(clamp(e / max(uMaxLux, 1e-3), 0.0, 1.0), 0.5)), uFalloff);   // 거리·각도에 따른 상대 밝기
-        pattern += texture(uPattern, (vec2(${i % 4}.0, ${Math.floor(i / 4)}.0) + clamp(iuv, 0.001, 0.999)) * vec2(0.25, 0.5)).rgb * vis * g * 1.25;
-        tint += uPColor[${i}] * vis * (0.25 + 0.95 * g);
+        vec2 bw = min(iuv, 1.0 - iuv);
+        eArr[${i}] = e;
+        wArr[${i}] = max(min(bw.x, bw.y), 0.0) * vis + 1e-5 * vis;                 // 영상 가장자리까지의 거리 = 블렌딩 가중치
+        pArr[${i}] = texture(uPattern, (vec2(${i % 4}.0, ${Math.floor(i / 4)}.0) + clamp(iuv, 0.001, 0.999)) * vec2(0.25, 0.5)).rgb * vis;
+        sumW += wArr[${i}];
+        cover += step(0.5, vis);
         vec2 bp = min(uv, 1.0 - uv);
         edge = max(edge, (1.0 - smoothstep(0.0, 0.004, min(bp.x, bp.y))) * vis0 * 0.45);   // 패널 전체 외곽
         vec2 b = min(iuv, 1.0 - iuv);
@@ -123,6 +132,16 @@ ${unroll((i) => `
     }
   }`)}
 
+  for (int i = 0; i < ${MAX_PROJECTORS}; i++) {
+    if (i >= uCount || wArr[i] <= 0.0) continue;
+    float f = mix(1.0, wArr[i] / max(sumW, 1e-6), uBlend);
+    float e = eArr[i] * f;
+    lux += e;
+    float g = mix(0.8, max(0.10, pow(clamp(eArr[i] / max(uMaxLux, 1e-3), 0.0, 1.0), 0.5)), uFalloff);   // 거리·각도에 따른 상대 밝기
+    pattern += pArr[i] * g * f * 1.25;
+    tint += uPColor[i] * clamp(wArr[i] * 1e5, 0.0, 1.0) * (0.25 + 0.95 * g) * mix(1.0, f, uBlend);
+  }
+
   vec3 L = normalize(vec3(0.35, 0.9, 0.45));
   float shade = 0.42 + 0.38 * abs(dot(N, L)) + 0.20 * (N.y * 0.5 + 0.5);
   vec3 albedo = uBase * mix(vec3(1.0), texture(uMap, vUv).rgb, uUseMap);
@@ -131,6 +150,10 @@ ${unroll((i) => `
 
   if (uMode == 0) {
     col = base * 0.85 + tint * 0.32;
+    if (cover > 1.5) {                                                           // 두 대 이상 겹치는 구간: 빗금
+      float s = step(0.5, fract((vWorld.x + vWorld.y * 1.3 + vWorld.z) * 2.5));
+      col = mix(col, vec3(1.0), 0.10 + 0.14 * s);
+    }
   } else if (uMode == 1) {
     col = base * 0.30 + pattern * (0.55 + 0.45 * shade);
   } else {
@@ -168,6 +191,7 @@ export function createSharedUniforms() {
     uPattern: { value: null },
     uMode: { value: 0 },
     uFalloff: { value: 1 },
+    uBlend: { value: 0 },
     uSelected: { value: -1 },
     uMaxLux: { value: 1000 },
     uTarget: { value: 500 },
