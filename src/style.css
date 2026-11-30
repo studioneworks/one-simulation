@@ -190,7 +190,7 @@ select, .num { height: 28px; background: var(--bg); border: 1px solid var(--line
 
 @media print {
   body { overflow: visible; background: #fff; }
-  #app, .report-bar, .toast { display: none !important; }
+  #app, .report-bar, .rp-form, .toast { display: none !important; }
   .report { position: static; background: #fff; overflow: visible; }
   .paper { width: auto; margin: 0; padding: 0; border-radius: 0; }
   @page { margin: 14mm; }
@@ -284,3 +284,20 @@ select, .num { height: 28px; background: var(--bg); border: 1px solid var(--line
 .keys { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 12.5px; }
 .keys td { padding: 5px 8px 5px 0; border-top: 1px solid var(--line); color: var(--dim); }
 .keys td:first-child { white-space: nowrap; width: 1%; }
+
+/* 리포트 표지 정보 */
+.rp-form { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 12px; padding: 12px 18px; background: var(--panel2); border-bottom: 1px solid var(--line); align-items: end; }
+.rp-form[hidden] { display: none; }
+.rp-form label { display: grid; gap: 3px; font-size: 11.5px; color: var(--dim); }
+.rp-form label.wide { grid-column: span 3; }
+.rp-form .btnrow { margin: 0; }
+.rp-cover { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: flex-start; margin: 4px 0 14px; }
+.rp-cover:empty { display: none; }
+.rp-cover .rp-logo { max-width: 150px; max-height: 70px; object-fit: contain; flex: none; }
+.rp-cover .kv { flex: 1 1 260px; width: auto; min-width: 0; }
+.rp-notes { white-space: pre-wrap; margin: 0; font-size: 12px; color: #444; flex: 1 1 100%; }
+.rp-views { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.rp-views figure { margin: 0; break-inside: avoid; }
+.rp-views img { width: 100%; border-radius: 4px; display: block; }
+.rp-views figcaption { font-size: 11px; color: #666; margin-top: 3px; }
+@media (max-width: 820px) { .rp-form { grid-template-columns: 1fr 1fr; } .rp-form label.wide { grid-column: span 2; } }

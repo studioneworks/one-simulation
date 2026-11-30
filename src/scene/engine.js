@@ -4,6 +4,7 @@ import { TransformControls } from 'three/examples/jsm/controls/TransformControls
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
+import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import { MAX_PROJECTORS, MODES, createSharedUniforms, createSurfaceMaterial, createPatternTexture } from './surfaceMaterial.js';
 import { buildSampleBuilding } from './sample.js';
@@ -178,6 +179,8 @@ export class Engine {
     if (!o) { if (g) { this._disposeObj(g); this.objs.delete(id); } this.invalidate(); return; }
     const sig = JSON.stringify([o.type, o.size, o.modelKey, o.color]);
     if (!g || g.userData.sig !== sig) {
+      const reattach = this.gizmo && this.selection?.kind === 'object' && this.selection.id === id;
+      if (reattach) this.gizmo.detach();   // 다시 만드는 동안 사라진 그룹을 잡고 있지 않게
       if (g) this._disposeObj(g);
       g = new THREE.Group();
       g.userData = { objId: id, sig };
@@ -185,6 +188,8 @@ export class Engine {
       this.surfaceRoot.add(g);
       await this._buildObject(o, g);
       g.traverse((m) => { if (m.isMesh) { m.geometry.computeBoundsTree(); m.userData.objId = id; } });
+      // 크기 변경 등으로 다시 만든 경우 기즈모를 새 그룹에 다시 붙인다
+      if (reattach && this.selection?.kind === 'object' && this.selection.id === id && this.objs.get(id) === g) this.gizmo.attach(g);
     }
     g.position.fromArray(o.pos);
     g.rotation.set(o.rot[0] * D2R, o.rot[1] * D2R, o.rot[2] * D2R, 'YXZ');
@@ -212,6 +217,24 @@ export class Engine {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), this.mat(color ?? 0xd8d8d4));
       m.position.y = h / 2;
       g.add(m);
+    } else if (o.type === 'image') {
+      // 평면도: 바닥에 눕힌 이미지. 폭은 o.size[0](m), 깊이는 o.size[1]
+      const file = await idbGet(o.modelKey);
+      if (!file) { g.userData.missing = true; return; }
+      try {
+        const bmp = await createImageBitmap(new Blob([file.data]), { imageOrientation: 'flipY' });
+        const tex = new THREE.Texture(bmp);
+        tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true;
+        g.userData.rawSize = [bmp.width, bmp.height];
+        const [w, d] = o.size || [20, 15];
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), this.mat(0xffffff, tex));
+        m.rotation.x = -Math.PI / 2;
+        m.position.y = 0.012;
+        g.add(m);
+      } catch (err) {
+        console.error('이미지 로드 실패', err);
+        g.userData.missing = true;
+      }
     } else if (o.type === 'model') {
       const file = await idbGet(o.modelKey);
       if (!file) {
@@ -240,7 +263,8 @@ export class Engine {
             loader.setMaterials(mats);
           }
           root = loader.parse(text);
-        } else root = (await new GLTFLoader(mgr).parseAsync(file.data.slice(0), '')).scene;
+        } else if (/\.fbx$/i.test(file.name)) root = new FBXLoader(mgr).parse(file.data.slice(0), '');
+        else root = (await new GLTFLoader(mgr).parseAsync(file.data.slice(0), '')).scene;
         root.updateMatrixWorld(true);
         const holder = new THREE.Group();
         const convert = (src) => {
@@ -490,7 +514,7 @@ export class Engine {
     const h = this._hit(origin, dir);
     if (!h) return null;
     const normal = h.face.normal.clone().applyNormalMatrix(_n3.getNormalMatrix(h.object.matrixWorld)).normalize();
-    return { point: h.point.clone(), normal, distance: h.distance, depth: -_v.copy(h.point).applyMatrix4(_m.copy(rig.group.matrixWorld).invert()).z };
+    return { point: h.point.clone(), normal, objId: h.object.userData.objId, distance: h.distance, depth: -_v.copy(h.point).applyMatrix4(_m.copy(rig.group.matrixWorld).invert()).z };
   }
 
   _computeStats() {
@@ -522,7 +546,7 @@ export class Engine {
         // 중심 광선이 닿는 지점의 광축 방향 깊이 기준 화면 크기
         const local = center.point.clone().applyMatrix4(_m.copy(rig.group.matrixWorld).invert());
         const depth = -local.z;
-        info.center = { point: center.point, distance: center.distance, depth, width: o.W * depth, height: o.H * depth, pxMm: (o.W * depth * 1000) / o.model.res[0] };
+        info.center = { gain: this.project.objects.find((x) => x.id === center.objId)?.gain ?? 1, point: center.point, distance: center.distance, depth, width: o.W * depth, height: o.H * depth, pxMm: (o.W * depth * 1000) / o.model.res[0] };
       }
       const vals = list.filter(Boolean).map((x) => x.lux);
       info.avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
@@ -664,7 +688,7 @@ export class Engine {
       const normal = h.face.normal.clone().applyNormalMatrix(_n3.getNormalMatrix(h.object.matrixWorld)).normalize();
       const lux = this.luxAt(h.point, normal);
       const r = el.getBoundingClientRect();
-      this.cb.onHover?.({ x: e.clientX - r.left, y: e.clientY - r.top, ...lux });
+      this.cb.onHover?.({ x: e.clientX - r.left, y: e.clientY - r.top, gain: this.project.objects.find((x) => x.id === h.object.userData.objId)?.gain ?? 1, ...lux });
     });
     el.addEventListener('pointerleave', () => this.cb.onHover?.(null));
   }

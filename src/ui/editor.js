@@ -3,6 +3,7 @@ import { Engine, optics, fmtLux, fmtLen, SAMPLE_UV, QC_DEFAULT } from '../scene/
 import { MAX_PROJECTORS } from '../scene/surfaceMaterial.js';
 import { BRANDS, MODELS, SOURCES, getModel, getLens, lensesFor, shiftRange, clamp, allModels, setCustomModels, CUSTOM_BRAND } from '../data/projectors.js';
 import { openLensFinder, openCustomModel } from './tools.js';
+import { unzipSync } from 'three/examples/jsm/libs/fflate.module.js';
 import { saveProject, newProjector, uid, idbPut, idbDel, encodeShare, exportBundle, requestPersistence, EXTRA_EXT, MAX_EXTRAS } from '../store.js';
 import { go } from '../main.js';
 import { DESKTOP, desk } from '../desktop.js';
@@ -19,6 +20,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   const ui = { sel: null, lensId: null, lensExpanded: false, gizmo: 'translate' };
   const history = [JSON.stringify(project)];
   let saveTimer = null, stats = null, scale = null, disposed = false;
+  let elStats = h('div');   // 씬을 불러오는 동안에도 통계 콜백이 올 수 있어 먼저 만들어 둔다
 
   // ── 골격 ────────────────────────────────────────────
   const elTop = h('header.topbar');
@@ -207,7 +209,7 @@ export async function openEditor(app, project, { readOnly = false }) {
       engine.select({ kind: 'projector', id: p.id });
     } else {
       const src = O(s.id);
-      if (src.type === 'model' || src.type === 'ground') return toast('이 오브젝트는 복제할 수 없습니다.');
+      if (src.modelKey || src.type === 'ground') return toast('이 오브젝트는 복제할 수 없습니다.');
       const o = { ...structuredClone(src), id: uid(), name: `${src.name} 사본`, pos: [src.pos[0] + 3, src.pos[1], src.pos[2]] };
       project.objects.push(o);
       engine.syncObject(o.id).then(() => engine.select({ kind: 'object', id: o.id }));
@@ -237,11 +239,41 @@ export async function openEditor(app, project, { readOnly = false }) {
     else if (type === 'box') Object.assign(o, { name: `박스 ${n}`, size: [4, 3, 4], pos: [0, 0, 8] });
     if (type === 'plane') Object.assign(o, { name: `스크린 ${n}`, size: [8, 4.5], pos: [0, 1, 8] });
     if (type === 'sample-building') Object.assign(o, { name: `샘플 건물 ${n}` });
+    let fbx = false;
+    if (type === 'image') {
+      if (file.size > 40 * 1024 * 1024) return toast('40MB가 넘는 이미지는 쓸 수 없습니다.');
+      o.name = `평면도 · ${file.name.replace(/\.[^.]+$/, '')}`.slice(0, 80);
+      o.modelKey = `m_${uid()}`;
+      o.size = [20, 15];
+      await idbPut(o.modelKey, { name: file.name, data: await file.arrayBuffer(), extras: [] });
+      project.objects.push(o);
+      await engine.syncObject(o.id);
+      const g = engine.objs.get(o.id);
+      if (g?.userData.missing) { project.objects.pop(); engine.syncObject(o.id); idbDel(o.modelKey); return toast('이미지를 읽지 못했습니다. PNG, JPG, WebP를 지원합니다.'); }
+      const [iw, ih] = g.userData.rawSize;
+      o.size = [20, +(20 * ih / iw).toFixed(3)];
+      await engine.syncObject(o.id);
+      engine.select({ kind: 'object', id: o.id });
+      save();
+      return toast('평면도를 바닥에 깔았습니다. 오른쪽에서 실제 폭(m)을 넣어 축척을 맞추세요.');
+    }
     if (type === 'model') {
       // file: 함께 선택한 파일 목록 — 본체(.obj/.glb/.gltf) 1개 + 부속(.mtl/.bin/텍스처)
-      const files = [...file];
-      const main = files.find((f) => /\.(glb|gltf|obj)$/i.test(f.name));
-      if (!main) return toast('모델 본체(.obj · .glb · .gltf)를 함께 선택해 주세요.');
+      let files = [...file];
+      // zip 묶음은 풀어서 안의 파일을 그대로 쓴다(폴더 구조는 무시하고 파일 이름으로 연결)
+      for (const z of files.filter((f) => /\.zip$/i.test(f.name))) {
+        if (z.size > 300 * 1024 * 1024) return toast('300MB가 넘는 zip은 열 수 없습니다.');
+        try {
+          const out = unzipSync(new Uint8Array(await z.arrayBuffer()), { filter: (f) => !f.name.endsWith('/') && !/(^|\/)(__MACOSX\/|\.)/.test(f.name) && f.originalSize < 300 * 1024 * 1024 });
+          for (const [path, data] of Object.entries(out)) files.push(new File([data], path.split('/').pop()));
+        } catch { return toast('zip 파일을 풀지 못했습니다.'); }
+      }
+      files = files.filter((f) => !/\.zip$/i.test(f.name));
+      // 이미지 한 장만 넣으면 평면도로 깐다
+      if (files.length === 1 && /\.(png|jpe?g|webp)$/i.test(files[0].name)) return addObject('image', files[0]);
+      const main = files.find((f) => /\.(glb|gltf|obj|fbx)$/i.test(f.name));
+      if (!main) return toast('모델 본체(.obj · .glb · .gltf · .fbx)를 함께 선택해 주세요.');
+      fbx = /\.fbx$/i.test(main.name);
       if (files.reduce((a, f) => a + f.size, 0) > 300 * 1024 * 1024) return toast('합계 300MB가 넘는 모델은 가져올 수 없습니다. 메시나 텍스처를 줄여 주세요.');
       const extras = files.filter((f) => f !== main && EXTRA_EXT.test(f.name)).slice(0, MAX_EXTRAS);
       o.name = main.name.replace(/\.[^.]+$/, '');
@@ -254,12 +286,12 @@ export async function openEditor(app, project, { readOnly = false }) {
     const g = engine.objs.get(o.id);
     if (g?.userData.missing) {
       project.objects.pop(); engine.syncObject(o.id);
-      return toast('모델을 읽지 못했습니다. GLTF는 .bin을 함께 선택해야 하고, Draco 압축 모델은 지원하지 않습니다.');
+      { idbDel(o.modelKey); return toast('모델을 읽지 못했습니다. GLTF는 .bin을 함께 선택해야 하고, Draco 압축 모델은 지원하지 않습니다.'); }
     }
     const raw = g?.userData.rawSize;
-    if (raw && Math.max(...raw) > 300) {   // 수백 m 이상이면 mm 단위 모델로 보고 자동 변환
-      o.scale = 0.001; await engine.syncObject(o.id);
-      toast('mm 단위 모델로 보고 배율 0.001을 적용했습니다. 인스펙터에서 바꿀 수 있습니다.');
+    if (raw && Math.max(...raw) > 300) {   // 수백 m 이상이면 mm(FBX는 cm) 단위 모델로 보고 자동 변환
+      o.scale = fbx && Math.max(...raw) < 30000 ? 0.01 : 0.001; await engine.syncObject(o.id);
+      toast(`${o.scale === 0.01 ? 'cm' : 'mm'} 단위 모델로 보고 배율 ${o.scale}을 적용했습니다. 인스펙터에서 바꿀 수 있습니다.`);
     }
     engine.select({ kind: 'object', id: o.id });
     engine.frameAll();
@@ -376,7 +408,7 @@ export async function openEditor(app, project, { readOnly = false }) {
         h('button.iconbtn', { title: '전체 보기 (F)', onclick: () => engine.frameAll() }, icon(I.frame)),
         h('button.iconbtn', { title: '단축키 안내 (?)', onclick: openKeys }, icon(I.help)),
         !readOnly && !EMBED && h('button.btn', { title: DESKTOP ? '프로젝트 폴더에 지금 저장 (⌘S) · 다른 곳으로 내보내기는 ⇧⌘S' : '프로젝트와 3D 모델을 파일 하나로 저장 (Ctrl+S)', onclick: (e) => saveFile(DESKTOP && e.shiftKey) }, icon(I.save), DESKTOP ? '저장' : '파일 저장'),
-        h('button.btn', { onclick: () => openReport({ project, engine, stats, scale }) }, icon(I.doc), '리포트'),
+        h('button.btn', { onclick: () => openReport({ project, engine, stats, scale, readOnly, onChange: save }) }, icon(I.doc), '리포트'),
         !readOnly && h('button.btn.primary', { onclick: openShare }, icon(I.share), '공유'),
         readOnly && h('button.btn', { onclick: () => go('#/') }, '내 프로젝트')));
   }
@@ -384,7 +416,8 @@ export async function openEditor(app, project, { readOnly = false }) {
 
   // ── 왼쪽: 씬 레이어 ─────────────────────────────────
   function drawLeft() {
-    const modelInput = h('input', { type: 'file', multiple: true, accept: '.glb,.gltf,.obj,.mtl,.bin,.png,.jpg,.jpeg,.webp', hidden: true, onchange: (e) => { if (e.target.files.length) addObject('model', e.target.files); e.target.value = ''; } });
+    const modelInput = h('input', { type: 'file', multiple: true, accept: '.glb,.gltf,.obj,.fbx,.zip,.mtl,.bin,.png,.jpg,.jpeg,.webp', hidden: true, onchange: (e) => { if (e.target.files.length) addObject('model', e.target.files); e.target.value = ''; } });
+    const planInput = h('input', { type: 'file', accept: '.png,.jpg,.jpeg,.webp', hidden: true, onchange: (e) => { if (e.target.files[0]) addObject('image', e.target.files[0]); e.target.value = ''; } });
     const row = (kind, item, extra) => {
       const on = ui.sel?.kind === kind && ui.sel.id === item.id;
       return h(`div.layer${on ? '.on' : ''}${item.visible === false ? '.off' : ''}`, { onclick: () => engine.select({ kind, id: item.id }), ondblclick: () => engine.frameSelection(), title: '더블클릭: 가까이 보기' },
@@ -402,15 +435,16 @@ export async function openEditor(app, project, { readOnly = false }) {
               h(`button.iconbtn.sm${ui.lensId === p.id ? '.accent' : ''}`, { title: '렌즈 뷰', onclick: (e) => { e.stopPropagation(); setLens(ui.lensId === p.id ? null : p.id); } }, icon(I.lens, 14))))
           : h('p.muted', readOnly ? '프로젝터가 없습니다.' : '＋ 버튼으로 프로젝터를 추가하세요.')),
       h('div.sec',
-        h('div.sec-head', h('span', '오브젝트'), modelInput),
+        h('div.sec-head', h('span', '오브젝트'), modelInput, planInput),
         project.objects.map((o) => row('object', o)),
         !readOnly && h('div.addgrid',
           h('button.chip', { onclick: () => modelInput.click() }, icon(I.upload, 13), '3D 모델 가져오기'),
+          h('button.chip', { title: '공연장 도면 이미지를 바닥에 깔기', onclick: () => planInput.click() }, '평면도'),
           h('button.chip', { onclick: () => addObject('plane') }, '스크린'),
           h('button.chip', { onclick: () => addObject('box') }, '박스'),
           h('button.chip', { title: '사람 크기 장애물 — 빔을 가리는 그림자 확인용', onclick: () => addObject('person') }, '관객'),
           h('button.chip', { onclick: () => addObject('sample-building') }, '샘플 건물')),
-        !readOnly && h('p.muted.small', 'GLB · GLTF · OBJ 지원. OBJ는 .mtl과 텍스처를, GLTF는 .bin과 텍스처를 함께 선택하거나 뷰포트에 끌어다 놓으세요. 단위는 미터 기준입니다.')),
+        !readOnly && h('p.muted.small', 'GLB · GLTF · OBJ · FBX 지원. OBJ는 .mtl과 텍스처를, GLTF는 .bin과 텍스처를 함께 선택하거나 zip으로 묶어 뷰포트에 끌어다 놓으세요. 단위는 미터 기준입니다.')),
       (project.views?.length || !readOnly) && h('div.sec',
         h('div.sec-head', h('span', '시점', h('small', `${project.views?.length || 0}/12`)),
           !readOnly && h('button.iconbtn.sm.accent', { title: '지금 보는 시점 저장', onclick: addView }, icon(I.plus, 15))),
@@ -455,7 +489,6 @@ export async function openEditor(app, project, { readOnly = false }) {
     h('div.vec', h('span.vec-label', label), h('div.vec-row', arr.map((v, i) =>
       h('label', h('b', names[i]), numInput(fmt(v, 2), { step, onInput: (x) => { const a = [...arr]; a[i] = x; arr = a; onInput(a); } }), unit && i === 2 ? null : null))));
 
-  let elStats = h('div');
   function drawRight() {
     const s = ui.sel;
     if (s?.kind === 'projector' && P(s.id)) return drawProjector(P(s.id));
@@ -516,6 +549,7 @@ export async function openEditor(app, project, { readOnly = false }) {
           h('button.btn.sm', { onclick: () => setLens(p.id, true) }, icon(I.lens, 14), '렌즈 뷰'),
           !readOnly && h('button.btn.sm', { title: '같은 화면에 한 대를 포개 밝기를 올립니다', onclick: () => stackSel(p) }, icon(I.copy, 14), '더블 스택'))),
       mountSection(p),
+      bulkSection(p),
       cornerSection(p),
       !readOnly && sourceSection(p),
       h('div.sec', h('div.sec-head', h('span', '커버리지 · 조도')), elStats));
@@ -633,6 +667,28 @@ export async function openEditor(app, project, { readOnly = false }) {
         : h('p.muted.small', '네 모서리를 안쪽으로 당겨 영상을 원하는 면에 맞춥니다. 렌즈 뷰를 열고 모서리 점을 끌거나 값을 입력하세요. 실제 프로젝터처럼 당긴 만큼 해상도와 광량을 잃습니다.'));
   }
 
+  /** 이 프로젝터의 값을 나머지 전체에 맞춰 넣기 */
+  function bulkSection(p) {
+    if (readOnly || project.projectors.length < 2) return null;
+    const others = project.projectors.filter((x) => x.id !== p.id);
+    const each = (fn, msg) => () => { for (const x of others) setProj(x.id, fn(x)); drawLeft(); toast(msg); };
+    const spread = () => {
+      const list = [...project.projectors].sort((a, b) => a.pos[0] - b.pos[0]);
+      const x0 = list[0].pos[0], x1 = list[list.length - 1].pos[0];
+      list.forEach((x, i) => setProj(x.id, { pos: [+(x0 + ((x1 - x0) * i) / (list.length - 1)).toFixed(3), x.pos[1], x.pos[2]] }));
+      drawRight(); toast('좌우 간격을 같게 맞췄습니다.');
+    };
+    return h('div.sec', h('div.sec-head', h('span', '전체에 맞추기')),
+      h('div.btnrow',
+        h('button.btn.sm', { title: '모든 프로젝터를 이 모델·렌즈·줌으로', onclick: each(() => ({ modelId: p.modelId, lensId: p.lensId, tr: p.tr }), '모델과 렌즈를 전체에 적용했습니다.') }, '모델·렌즈'),
+        h('button.btn.sm', { title: '모든 프로젝터를 이 높이(Y)로', onclick: each((x) => ({ pos: [x.pos[0], p.pos[1], x.pos[2]] }), '높이를 전체에 맞췄습니다.') }, '높이'),
+        h('button.btn.sm', { title: '모든 프로젝터를 이 거리(Z)로', onclick: each((x) => ({ pos: [x.pos[0], x.pos[1], p.pos[2]] }), '앞뒤 위치를 전체에 맞췄습니다.') }, '앞뒤 위치'),
+        h('button.btn.sm', { title: '모든 프로젝터를 이 틸트·롤과 시프트로', onclick: each((x) => ({ rot: [p.rot[0], x.rot[1], p.rot[2]], shiftV: p.shiftV, shiftH: p.shiftH }), '틸트와 시프트를 전체에 맞췄습니다.') }, '틸트·시프트'),
+        h('button.btn.sm', { title: '모든 프로젝터를 이 밝기로', onclick: each(() => ({ brightness: p.brightness, edge: p.edge ?? 100 }), '밝기를 전체에 맞췄습니다.') }, '밝기'),
+        project.projectors.length > 2 && h('button.btn.sm', { title: '가장 왼쪽과 오른쪽 사이에 같은 간격으로', onclick: spread }, '좌우 간격 균등')),
+      h('p.muted.small', '이 프로젝터의 값을 나머지 프로젝터에 한 번에 넣습니다. Ctrl+Z로 되돌릴 수 있습니다.'));
+  }
+
   function mountSection(p) {
     const ceiling = p.mount?.type === 'ceiling';
     const ceilY = () => engine.rigs.get(p.id)?.ceilingY;
@@ -667,6 +723,7 @@ export async function openEditor(app, project, { readOnly = false }) {
         h('dt', '화면 크기'), h('dd', `${fmt(c.width)} × ${fmt(c.height)} m`),
         h('dt', '픽셀 크기'), h('dd', `${fmt(c.pxMm, 1)} mm/px`),
         h('dt', '13점 평균'), h('dd', `${fmtInt(info.avg)} lx`),
+        h('dt', '화면 휘도 (약)'), h('dd', `${fmtInt((info.avg * c.gain) / Math.PI)} nit${c.gain !== 1 ? ` (게인 ${fmt(c.gain, 2)})` : ''}`),
         h('dt', '최소 / 최대'), h('dd', `${fmtInt(info.min)} / ${fmtInt(info.max)} lx`),
         h('dt', '균일도 (최소/평균)'), h('dd', info.avg ? `${fmt((info.min / info.avg) * 100, 0)}%` : '–'),
         (project.settings.ambient || 0) > 0 && h('dt', '명암비 (주변광 기준)'), (project.settings.ambient || 0) > 0 && h('dd', `약 ${fmtInt(info.avg / project.settings.ambient)}:1`),
@@ -699,13 +756,18 @@ export async function openEditor(app, project, { readOnly = false }) {
       h('div.sec', h('div.sec-head', h('span', '변환')),
         vec3('위치 (m)', o.pos, ['X', 'Y', 'Z'], 0.1, (a) => setObj(o.id, { pos: a })),
         vec3('회전 (°)', o.rot, ['X', 'Y', 'Z'], 1, (a) => setObj(o.id, { rot: a })),
-        o.type !== 'ground' && field('배율', numInput(o.scale || 1, { min: 0.001, step: 0.1, onInput: (v) => v > 0 && setObj(o.id, { scale: v }) }), '×'),
+        o.type === 'image' && field('실제 폭', numInput(o.size[0], { min: 0.1, step: 0.5, onInput: (v) => { if (v > 0) { const cur = O(o.id).size; setObj(o.id, { size: [v, +(v * cur[1] / cur[0]).toFixed(3)] }); } }, onCommit: () => drawRight() }), 'm'),
+        o.type === 'image' && h('p.muted.small', `도면에서 길이를 아는 구간을 기준으로 전체 폭을 넣으세요. 지금 ${fmt(o.size[0], 1)} × ${fmt(o.size[1], 1)} m입니다. 줄자로 확인하면 정확합니다.`),
+        o.type !== 'ground' && o.type !== 'image' && field('배율', numInput(o.scale || 1, { min: 0.001, step: 0.1, onInput: (v) => v > 0 && setObj(o.id, { scale: v }) }), '×'),
         raw && h('p.muted.small', `원본 크기 ${raw.map((x) => fmt(x)).join(' × ')} m → 현재 ${raw.map((x) => fmt(x * (o.scale || 1))).join(' × ')} m. mm 단위 모델이면 배율 0.001을 입력하세요.`)),
-      o.size && h('div.sec', h('div.sec-head', h('span', '크기 (m)')),
+      o.type !== 'ground' && o.type !== 'image' && h('div.sec', h('div.sec-head', h('span', '표면')),
+        field('스크린 게인', numInput(o.gain ?? 1, { min: 0.1, max: 5, step: 0.1, onInput: (v) => { if (v > 0) { setObj(o.id, { gain: +clamp(v, 0.1, 5).toFixed(2) }); engine.invalidate(); } } }), '×'),
+        h('p.muted.small', '막이나 벽의 반사 특성입니다. 무광 흰 면은 1.0, 회색 스크린은 0.6–0.9, 고게인 스크린은 1.3 이상. 조도(lx)는 그대로이고 눈에 보이는 휘도(nit)가 게인만큼 달라집니다.')),
+      o.size && o.type !== 'image' && h('div.sec', h('div.sec-head', h('span', '크기 (m)')),
         h('div.vec', h('div.vec-row', o.size.map((v, i) =>
           h('label', h('b', (o.type === 'ground' ? ['폭', '깊이'] : ['폭', '높이', '깊이'])[i]),
             numInput(v, { min: 0.1, step: 0.1, onInput: (x) => { if (x > 0) { const sz = [...O(o.id).size]; sz[i] = x; setObj(o.id, { size: sz }); } } })))))),
-      g?.userData.missing && h('p.warn', '이 모델 파일은 이 브라우저에 저장되어 있지 않습니다. 모델을 다시 가져와 주세요.'));
+      g?.userData.missing && h('p.warn', '이 파일은 이 브라우저에 저장되어 있지 않습니다. 다시 가져와 주세요.'));
   }
 
   function drawScene() {
@@ -776,6 +838,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     const dens = project.settings.mode === 'density';
     fill(elTip, h('b', dens ? (hov.parts.length ? `${fmt(Math.min(...hov.parts.map((x) => x.px)), 1)} mm/px` : '–') : `${fmtInt(hov.total)} lx`),
       hov.parts.map((x) => { const p = P(x.id); return h('span', h('i.dot', { style: { background: p?.color } }), dens ? `${p?.name ?? ''} ${fmt(x.px, 1)} mm/px · ${fmt(x.dist, 1)} m · 입사각 ${fmt(x.angle, 0)}°` : `${p?.name ?? ''} ${fmtInt(x.lux)} lx · ${fmt(x.dist, 1)} m · 입사각 ${fmt(x.angle, 0)}°`); }),
+      !dens && hov.parts.length > 0 && h('span', `휘도 약 ${fmtInt((hov.total * hov.gain) / Math.PI)} nit${hov.gain !== 1 ? ` · 게인 ${fmt(hov.gain, 2)}` : ''}`),
       !hov.parts.length && h('span', '투사 영역 밖'));
   }
   function drawLensBar() {
@@ -825,7 +888,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   async function openShare() {
     const code = await encodeShare(project);
     const url = `${location.origin}${location.pathname}#v=${code}`;
-    const hasModel = project.objects.some((o) => o.type === 'model');
+    const hasModel = project.objects.some((o) => o.modelKey);
     const copy = async (text, label) => { try { await navigator.clipboard.writeText(text); toast(`${label} 복사됨`); } catch { toast('복사하지 못했습니다. 직접 선택해 복사해 주세요.'); } };
     const dlg = h('div.modal', { onclick: (e) => e.target === dlg && dlg.remove() },
       h('div.dialog',

@@ -48,7 +48,7 @@ export function renderHome(app) {
                     h('small', `프로젝터 ${p.projectors ?? 0}대 · ${new Date(p.updated).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })}`)),
                   h('div.card-actions',
                     DESKTOP && h('button.iconbtn', { title: '백업에서 복원', onclick: (e) => { e.stopPropagation(); openBackups(p, draw); } }, icon(I.undo)),
-                    h('button.iconbtn', { title: '복제', onclick: (e) => { e.stopPropagation(); if (DESKTOP) { duplicateFromLibrary(p.id).then(draw, () => toast('복제하지 못했습니다.')); return; } const c = loadProject(p.id); if (!c) return; c.id = uid(); c.name += ' 사본'; c.objects = c.objects.filter((o) => o.type !== 'model'); saveProject(c, p.thumb); draw(); } }, icon(I.copy)),
+                    h('button.iconbtn', { title: '복제', onclick: (e) => { e.stopPropagation(); if (DESKTOP) { duplicateFromLibrary(p.id).then(draw, () => toast('복제하지 못했습니다.')); return; } const c = loadProject(p.id); if (!c) return; c.id = uid(); c.name += ' 사본'; c.objects = c.objects.filter((o) => !o.modelKey); saveProject(c, p.thumb); draw(); } }, icon(I.copy)),
                     h('button.iconbtn.danger', { title: '삭제', onclick: armed(() => { deleteProject(p.id); draw(); }) }, icon(I.trash))))))
             : h('div.empty', '아직 저장된 프로젝트가 없습니다. 새 프로젝트를 만들거나 샘플 씬으로 시작해 보세요.')),
         h('section.open-share',

@@ -140,7 +140,8 @@ async function pipe(bytes, stream) {
 }
 export async function encodeShare(project) {
   // 공유 코드에는 가져온 모델과 입력 영상 정보(파일·창 이름)를 넣지 않는다
-  const slim = { ...project, objects: project.objects.filter((o) => o.type !== 'model'), projectors: project.projectors.map(({ source, crop, ...p }) => p) };
+  const { logo, ...report } = project.report || {};   // 로고 이미지는 코드가 길어져서 뺀다
+  const slim = { ...project, ...(project.report ? { report } : {}), objects: project.objects.filter((o) => !FILE_TYPES.includes(o.type)), projectors: project.projectors.map(({ source, crop, ...p }) => p) };
   const bytes = new TextEncoder().encode(JSON.stringify(slim));
   return b64u.enc(await pipe(bytes, new CompressionStream('deflate-raw')));
 }
@@ -165,7 +166,8 @@ export async function decodeShare(code) {
 
 // ── 외부에서 들어온 프로젝트 데이터 검증 ─────────────────
 // 공유 링크·가져온 파일·저장소에서 읽은 값은 신뢰하지 않고, 허용된 필드만 타입·범위를 맞춰 새 객체로 만든다.
-const OBJ_TYPES = ['ground', 'sample-building', 'box', 'plane', 'model'];
+const OBJ_TYPES = ['ground', 'sample-building', 'box', 'plane', 'model', 'image'];
+const FILE_TYPES = ['model', 'image'];   // 파일을 IndexedDB에 따로 두는 오브젝트
 const MODES = ['layout', 'pattern', 'absolute', 'norm', 'deviation', 'density'];
 const num = (v, d, lo, hi) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
 const str = (v, d, n) => (typeof v === 'string' && v.trim() ? v.slice(0, n) : d);
@@ -183,7 +185,7 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
   };
   for (const o of raw.objects.slice(0, 100)) {
     if (!o || !OBJ_TYPES.includes(o.type)) continue;
-    if (o.type === 'model' && (dropModels || typeof o.modelKey !== 'string' || !/^m_\w{1,24}$/.test(o.modelKey))) continue;
+    if (FILE_TYPES.includes(o.type) && (dropModels || typeof o.modelKey !== 'string' || !/^m_\w{1,24}$/.test(o.modelKey))) continue;
     const c = {
       id: idOk(o.id) ? o.id : uid(), type: o.type, name: str(o.name, '오브젝트', 80),
       pos: vec(o.pos, 3, [0, 0, 0], -1e4, 1e4), rot: vec(o.rot, 3, [0, 0, 0], -3600, 3600),
@@ -192,7 +194,9 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
     if (o.type === 'ground') c.size = vec(o.size, 2, [80, 80], 0.1, 2000);
     if (o.type === 'box') c.size = vec(o.size, 3, [4, 3, 4], 0.01, 2000);
     if (o.type === 'plane') c.size = vec(o.size, 2, [8, 4.5], 0.01, 2000);
-    if (o.type === 'model') c.modelKey = o.modelKey;
+    if (FILE_TYPES.includes(o.type)) c.modelKey = o.modelKey;
+    if (o.type === 'image') c.size = vec(o.size, 2, [20, 15], 0.1, 2000);
+    if (o.type !== 'ground' && typeof o.gain === 'number') c.gain = num(o.gain, 1, 0.1, 5);
     const col = color(o.color, null); if (col) c.color = col;
     out.objects.push(c);
   }
@@ -251,6 +255,14 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
     ms.push({ id: idOk(m.id) ? m.id : uid(), a: vec(m.a, 3, [0, 0, 0], -1e4, 1e4), b: vec(m.b, 3, [0, 0, 0], -1e4, 1e4) });
   }
   if (ms.length) out.measures = ms;
+  // 리포트 표지 정보
+  if (raw.report && typeof raw.report === 'object') {
+    const r = raw.report, rep = {};
+    for (const k of ['company', 'show', 'venue', 'date']) if (typeof r[k] === 'string' && r[k].trim()) rep[k] = r[k].slice(0, 80);
+    if (typeof r.notes === 'string' && r.notes.trim()) rep.notes = r.notes.slice(0, 2000);
+    if (typeof r.logo === 'string' && r.logo.length < 400_000 && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(r.logo)) rep.logo = r.logo;
+    if (Object.keys(rep).length) out.report = rep;
+  }
   // 저장한 시점
   const views = [];
   for (const v of Array.isArray(raw.views) ? raw.views.slice(0, 12) : []) {
@@ -282,7 +294,7 @@ function b64Parts(buf) {
   return parts;
 }
 /** 모델과 함께 가져올 수 있는 부속 파일(재질·버퍼·텍스처) */
-export const EXTRA_EXT = /\.(mtl|bin|png|jpe?g|webp)$/i;
+export const EXTRA_EXT = /\.(mtl|bin|png|jpe?g|webp|bmp|tga)$/i;
 export const MAX_EXTRAS = 64;
 function unb64(str) {
   const bin = atob(str), data = new Uint8Array(bin.length);
