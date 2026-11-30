@@ -166,7 +166,7 @@ export async function decodeShare(code) {
 // ── 외부에서 들어온 프로젝트 데이터 검증 ─────────────────
 // 공유 링크·가져온 파일·저장소에서 읽은 값은 신뢰하지 않고, 허용된 필드만 타입·범위를 맞춰 새 객체로 만든다.
 const OBJ_TYPES = ['ground', 'sample-building', 'box', 'plane', 'model'];
-const MODES = ['layout', 'pattern', 'absolute', 'norm', 'deviation'];
+const MODES = ['layout', 'pattern', 'absolute', 'norm', 'deviation', 'density'];
 const num = (v, d, lo, hi) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
 const str = (v, d, n) => (typeof v === 'string' && v.trim() ? v.slice(0, n) : d);
 const vec = (v, n, d, lo, hi) => Array.from({ length: n }, (_, i) => num(Array.isArray(v) ? v[i] : undefined, d[i], lo, hi));
@@ -251,11 +251,18 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
     ms.push({ id: idOk(m.id) ? m.id : uid(), a: vec(m.a, 3, [0, 0, 0], -1e4, 1e4), b: vec(m.b, 3, [0, 0, 0], -1e4, 1e4) });
   }
   if (ms.length) out.measures = ms;
+  // 저장한 시점
+  const views = [];
+  for (const v of Array.isArray(raw.views) ? raw.views.slice(0, 12) : []) {
+    if (!v || typeof v !== 'object') continue;
+    views.push({ id: idOk(v.id) ? v.id : uid(), name: str(v.name, `시점 ${views.length + 1}`, 40), pos: vec(v.pos, 3, [22, 16, 38], -1e4, 1e4), target: vec(v.target, 3, [0, 5, 0], -1e4, 1e4) });
+  }
+  if (views.length) out.views = views;
   const st = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
   const optNum = (v, lo, hi) => (typeof v === 'number' && isFinite(v) && v > 0 ? Math.min(hi, Math.max(lo, v)) : null);
   out.settings = {
     mode: MODES.includes(st.mode) ? st.mode : 'layout',
-    maxLux: optNum(st.maxLux, 1, 1e7), target: optNum(st.target, 1, 1e7),
+    maxLux: optNum(st.maxLux, 1, 1e7), maxPx: optNum(st.maxPx, 0.1, 1000), target: optNum(st.target, 1, 1e7),
     devRange: num(st.devRange, 50, 5, 200), ambient: num(st.ambient, 0, 0, 1e6), showPoints: st.showPoints !== false, falloff: st.falloff !== false, blend: st.blend === true, showDims: st.showDims !== false,
   };
   if (!out.objects.some((o) => o.type === 'ground')) out.objects.unshift({ id: uid(), type: 'ground', name: '바닥', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, size: [80, 80], visible: true });

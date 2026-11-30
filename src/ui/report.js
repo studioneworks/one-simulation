@@ -11,7 +11,7 @@ export function openReport({ project, engine, stats, scale }) {
   const date = new Date().toLocaleDateString('ko-KR', { dateStyle: 'long' });
   const rows = project.projectors.map((p) => ({ p, o: optics(p), info: stats?.points.get(p.id) }));
   const usedSources = [...new Set(rows.flatMap((r) => r.o.model.sources))].map((k) => SOURCES[k]);
-  const modeLabel = { layout: '배치', pattern: '테스트 패턴', absolute: 'Absolute (lx)', norm: 'Norm', deviation: 'Deviation' }[project.settings.mode];
+  const modeLabel = { layout: '배치', pattern: '테스트 패턴', absolute: 'Absolute (lx)', norm: 'Norm', deviation: 'Deviation', density: '픽셀 밀도' }[project.settings.mode];
   const eq = equipment(project, engine, stats);
   const exportCsv = async () => {
     const csv = equipmentCsv(project, engine, stats);

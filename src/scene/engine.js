@@ -375,6 +375,11 @@ export class Engine {
       target: s.target || Math.max(st.avg, 1),
       autoMax, autoTarget: Math.round(st.avg),
     };
+    // 픽셀 밀도 스케일: 가장 큰 화면 중심 픽셀의 2배까지
+    let px = 0;
+    for (const info of st.points.values()) if (info.center) px = Math.max(px, info.center.pxMm);
+    this.scale.maxPx = s.maxPx || niceCeil(Math.max(px * 2, 1));
+    this.shared.uMaxPx.value = this.scale.maxPx;
     this.shared.uMaxLux.value = this.scale.max;
     this.shared.uTarget.value = this.scale.target;
   }
@@ -461,7 +466,7 @@ export class Engine {
       const r2 = (2 * u - 1) ** 2 * o.wx + (2 * v - 1) ** 2 * (1 - o.wx);
       const fall = (1 - (1 - o.edge) * r2) / (1 - (1 - o.edge) / 3);
       const e = (o.flux / (o.W * o.H * z * z)) * cosSurf / (z / dist) * fall;
-      parts.push({ id: rig.id, lux: e, dist, angle: Math.acos(Math.min(1, cosSurf)) / D2R, w: Math.max(0, Math.min(iu, 1 - iu, iv, 1 - iv)) + 1e-5 });
+      parts.push({ id: rig.id, px: (o.W * z * 1000) / o.model.res[0] / Math.max(cosSurf, 0.2), lux: e, dist, angle: Math.acos(Math.min(1, cosSurf)) / D2R, w: Math.max(0, Math.min(iu, 1 - iu, iv, 1 - iv)) + 1e-5 });
     }
     // 엣지 블렌딩: 겹친 프로젝터끼리 영상 가장자리 거리 비율로 밝기를 나눈다(셰이더와 같은 식)
     if (this.project.settings.blend && parts.length > 1) {
@@ -485,7 +490,7 @@ export class Engine {
     const h = this._hit(origin, dir);
     if (!h) return null;
     const normal = h.face.normal.clone().applyNormalMatrix(_n3.getNormalMatrix(h.object.matrixWorld)).normalize();
-    return { point: h.point.clone(), normal, distance: h.distance };
+    return { point: h.point.clone(), normal, distance: h.distance, depth: -_v.copy(h.point).applyMatrix4(_m.copy(rig.group.matrixWorld).invert()).z };
   }
 
   _computeStats() {
@@ -499,7 +504,7 @@ export class Engine {
         if (!hit) return null;
         const lux = this.luxAt(hit.point, hit.normal);
         all.push(lux.total);
-        return { point: hit.point, lux: lux.total, own: lux.parts.find((x) => x.id === rig.id)?.lux || 0 };
+        return { point: hit.point, depth: hit.depth, lux: lux.total, own: lux.parts.find((x) => x.id === rig.id)?.lux || 0 };
       });
       let cells = 0, shared = 0;
       // 스케일 자동 설정용 조밀 샘플(7×7) — 13점이 놓치는 중첩 영역의 최대값을 잡는다
@@ -524,6 +529,8 @@ export class Engine {
       info.min = vals.length ? Math.min(...vals) : 0;
       info.max = vals.length ? Math.max(...vals) : 0;
       info.hits = vals.length;
+      const depths = list.filter(Boolean).map((x) => x.depth);
+      info.depthMin = depths.length ? Math.min(...depths) : 0; info.depthMax = depths.length ? Math.max(...depths) : 0;
       points.set(rig.id, info);
       this._updateFrustum(rig, info);
     }
@@ -648,7 +655,7 @@ export class Engine {
         this.measure.hover = this._measurePoint(prc);
         this._drawMeasures();
       }
-      if (e.buttons || this.lens.expanded || !['absolute', 'norm', 'deviation'].includes(mode)) return this.cb.onHover?.(null);
+      if (e.buttons || this.lens.expanded || !['absolute', 'norm', 'deviation', 'density'].includes(mode)) return this.cb.onHover?.(null);
       const rc = this.raycaster;
       rc.setFromCamera(ndc(e), this.camera);
       rc.near = 0.05; rc.far = 2000;
@@ -660,6 +667,24 @@ export class Engine {
       this.cb.onHover?.({ x: e.clientX - r.left, y: e.clientY - r.top, ...lux });
     });
     el.addEventListener('pointerleave', () => this.cb.onHover?.(null));
+  }
+
+  /** 현재 시점(카메라 위치와 바라보는 점) */
+  getView() {
+    const r = (v) => v.toArray().map((x) => +x.toFixed(3));
+    const target = this.navMode === 'unreal' ? this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(this.camera.position.distanceTo(this.orbit.target) || 10).add(this.camera.position) : this.orbit.target;
+    return { pos: r(this.camera.position), target: r(target) };
+  }
+  setView(v) {
+    this.camera.position.fromArray(v.pos);
+    this.orbit.target.fromArray(v.target);
+    this.camera.lookAt(this.orbit.target);
+    this.orbit.update();
+  }
+  /** 기즈모 스냅: 이동 step(m), 회전 5° (0이면 끔) */
+  setSnap(step) {
+    this.gizmo?.setTranslationSnap(step || null);
+    this.gizmo?.setRotationSnap(step ? 5 * D2R : null);
   }
 
   startAimPick() { this.aimPick = true; this.container.classList.add('picking'); }
@@ -810,6 +835,7 @@ export class Engine {
       rig.group.getWorldPosition(sh.uPPos.value[i]);
       sh.uPInfo.value[i].set(rig.o.flux, rig.o.W * rig.o.H, NEAR, FAR);
       sh.uPEdge.value[i].set(rig.o.edge, rig.o.wx);
+      sh.uPPx.value[i] = (rig.o.W * 1000) / rig.o.model.res[0];
       if (rig.o.warp) sh.uPWarp.value[i].copy(rig.o.warp.inv); else sh.uPWarp.value[i].identity();
       sh.uPColor.value[i].set(this.project.projectors.find((p) => p.id === rig.id).color);
       sh.uDepth.value[i] = this.depthTargets[i].depthTexture;

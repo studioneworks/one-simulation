@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 export const MAX_PROJECTORS = 8;
-export const MODES = { layout: 0, pattern: 1, absolute: 2, norm: 3, deviation: 4 };
+export const MODES = { layout: 0, pattern: 1, absolute: 2, norm: 3, deviation: 4, density: 5 };
 
 const unroll = (fn) => Array.from({ length: MAX_PROJECTORS }, (_, i) => fn(i)).join('\n');
 
@@ -29,6 +29,8 @@ uniform vec3 uPPos[${MAX_PROJECTORS}];
 uniform vec4 uPInfo[${MAX_PROJECTORS}];   // x: 광속(lm), y: 거리 1m에서의 화면 면적(m²), z: near, w: far
 uniform vec3 uPColor[${MAX_PROJECTORS}];
 uniform mat3 uPWarp[${MAX_PROJECTORS}];   // 퀵 코너: 패널 uv → 영상 uv
+uniform float uPPx[${MAX_PROJECTORS}];    // 깊이 1m에서의 픽셀 크기(mm)
+uniform float uMaxPx;
 uniform vec2 uPEdge[${MAX_PROJECTORS}];   // x: 모서리/중심 밝기 비, y: 가로 방향 가중치
 uniform sampler2D uDepth[${MAX_PROJECTORS}];
 uniform sampler2D uPattern;   // 프로젝터별 투사 화면 아틀라스(4×2칸: 테스트 패턴 또는 입력 영상)
@@ -94,6 +96,7 @@ void main() {
   vec3 pArr[${MAX_PROJECTORS}];
   float sumW = 0.0;
   float cover = 0.0;
+  float px = 1e9;
   for (int i = 0; i < ${MAX_PROJECTORS}; i++) { eArr[i] = 0.0; wArr[i] = 0.0; pArr[i] = vec3(0.0); }
 
 ${unroll((i) => `
@@ -122,6 +125,7 @@ ${unroll((i) => `
         pArr[${i}] = texture(uPattern, (vec2(${i % 4}.0, ${Math.floor(i / 4)}.0) + clamp(iuv, 0.001, 0.999)) * vec2(0.25, 0.5)).rgb * vis;
         sumW += wArr[${i}];
         cover += step(0.5, vis);
+        if (vis > 0.5) px = min(px, uPPx[${i}] * clip.w / max(cosSurf, 0.2));       // 비스듬한 면에서는 픽셀이 늘어남
         vec2 bp = min(uv, 1.0 - uv);
         edge = max(edge, (1.0 - smoothstep(0.0, 0.004, min(bp.x, bp.y))) * vis0 * 0.45);   // 패널 전체 외곽
         vec2 b = min(iuv, 1.0 - iuv);
@@ -156,6 +160,8 @@ ${unroll((i) => `
     }
   } else if (uMode == 1) {
     col = base * 0.30 + pattern * (0.55 + 0.45 * shade);
+  } else if (uMode == 5) {
+    col = px > 1e8 ? base * 0.28 : pow(turbo(px / max(uMaxPx, 1e-3)), vec3(2.2)) * (0.72 + 0.28 * shade);
   } else {
     float total = lux + uAmbient;
     vec3 dark = base * 0.28;
@@ -185,6 +191,8 @@ export function createSharedUniforms() {
     uPPos: { value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Vector3()) },
     uPInfo: { value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Vector4(0, 1, 0.1, 500)) },
     uPWarp: { value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Matrix3()) },
+    uPPx: { value: new Array(MAX_PROJECTORS).fill(1) },
+    uMaxPx: { value: 10 },
     uPEdge: { value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Vector2(1, 0.5)) },
     uPColor: { value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Color(1, 1, 1)) },
     uDepth: { value: Array.from({ length: MAX_PROJECTORS }, () => blankDepth) },
