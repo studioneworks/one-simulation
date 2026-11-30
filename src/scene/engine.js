@@ -11,6 +11,7 @@ import { buildSpider, buildHang, bodyDims } from './mount.js';
 import { FlyNav } from './nav.js';
 import { getModel, getLens } from '../data/projectors.js';
 import { idbGet } from '../store.js';
+import { inputQuality } from './sources.js';
 
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
@@ -18,7 +19,7 @@ THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 const NEAR = 0.1, FAR = 400, DEPTH_SIZE = 2048;
 const D2R = Math.PI / 180;
-const ATLAS_CELL = [1280, 720];
+const ATLAS_ASPECT = 9 / 16;
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _m = new THREE.Matrix4(), _n3 = new THREE.Matrix3();
 
 /** 13점 측정 위치(화면 정규좌표, v는 위쪽이 1): 3×3 구역 중심 9점 + 모서리 4점 */
@@ -112,8 +113,7 @@ export class Engine {
     this.shared = createSharedUniforms();
     // 투사 화면 아틀라스: 프로젝터마다 한 칸(4×2). 기본은 테스트 패턴, 입력 영상이 물리면 그 영상
     this.patternTex = createPatternTexture();
-    const cellW = Math.min(ATLAS_CELL[0], Math.floor(this.renderer.capabilities.maxTextureSize / 4));   // 최대 텍스처 크기가 작은 GPU 대응
-    this.atlas = new THREE.WebGLRenderTarget(cellW * 4, Math.round((cellW * ATLAS_CELL[1]) / ATLAS_CELL[0]) * 2, { depthBuffer: false });
+    this.atlas = this._makeAtlas(inputQuality());
     this.atlasScene = new THREE.Scene();
     this.atlasScene.background = new THREE.Color(0x000000);
     this.atlasCam = new THREE.OrthographicCamera(0, 4, 2, 0, -1, 1);
@@ -794,6 +794,20 @@ export class Engine {
     if (this.gizmoHelper) this.gizmoHelper.visible = gv;
     for (const [f, v] of others) f.visible = v;
     this.cb.onFrame?.(rect);
+  }
+
+  /** 아틀라스 한 칸의 가로 픽셀을 정해 렌더 타깃을 만든다(GPU 최대 텍스처 크기에 맞춰 줄임) */
+  _makeAtlas(quality) {
+    const cellW = Math.min(quality, Math.floor(this.renderer.capabilities.maxTextureSize / 4));
+    return new THREE.WebGLRenderTarget(cellW * 4, Math.round(cellW * ATLAS_ASPECT) * 2, { depthBuffer: false });
+  }
+  /** 입력 화질을 바꾸면 아틀라스를 새 크기로 다시 만든다 */
+  setInputQuality(quality) {
+    const next = this._makeAtlas(quality);
+    this.atlas.dispose();
+    this.atlas = next;
+    this.shared.uPattern.value = next.texture;
+    this.atlasDirty = true;
   }
 
   snapshot(maxW = 1280) {

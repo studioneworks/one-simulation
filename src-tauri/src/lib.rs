@@ -436,6 +436,7 @@ pub fn run() {
             ndi::ndi_sources,
             ndi::ndi_connect,
             ndi::ndi_frame,
+            ndi::ndi_quality,
             ndi::ndi_disconnect,
             ndi::ndi_reset
         ])

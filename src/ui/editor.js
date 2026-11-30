@@ -5,7 +5,7 @@ import { BRANDS, MODELS, SOURCES, getModel, getLens, lensesFor, shiftRange, clam
 import { saveProject, newProjector, uid, idbPut, idbDel, encodeShare, exportBundle, requestPersistence, EXTRA_EXT, MAX_EXTRAS } from '../store.js';
 import { go } from '../main.js';
 import { DESKTOP, desk } from '../desktop.js';
-import { SOURCES as INPUTS, getSource, openSource, openNdi, closeSource, onSourcesChange } from '../scene/sources.js';
+import { SOURCES as INPUTS, getSource, openSource, openNdi, closeSource, onSourcesChange, INPUT_QUALITIES, inputQuality, setInputQuality } from '../scene/sources.js';
 import { LOGO } from './home.js';
 import { openReport } from './report.js';
 
@@ -456,6 +456,8 @@ export async function openEditor(app, project, { readOnly = false }) {
         h('option', { value: '+screen' }, '+ 화면·창 캡처…'),
         h('option', { value: '+camera' }, '+ 카메라…'),
         DESKTOP && h('option', { value: '+ndi' }, '+ NDI 소스… (실험적)'))),
+      field('화질', h('select', { title: '프로젝터 한 대에 들어가는 입력 영상의 최대 해상도(이 기기에 저장)', onchange: (e) => { setInputQuality(+e.target.value); engine.setInputQuality(+e.target.value); } },
+        INPUT_QUALITIES.map(([w, label]) => h('option', { value: w, selected: inputQuality() === w }, label)))),
       cur && h('div.qcrow.four', h('span', '사용 영역 %'),
         ...['X', 'Y', '폭', '높이'].map((t, i) => h('label', h('small', t), numInput(+(crop[i] * 100).toFixed(1), { min: i < 2 ? 0 : 2, max: 100, step: 1, onInput: (v) => setCrop(i, v), onCommit: () => drawRight() })))),
       cur && h('div.btnrow', h('button.btn.sm', { onclick: () => { closeSource(cur.id); } }, '이 소스 닫기')),

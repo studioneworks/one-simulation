@@ -1,5 +1,5 @@
 //! NDI 수신(실험적). NDI 런타임(libndi)은 앱에 넣지 않고, 사용자가 설치한 것을 실행 중에 불러온다.
-//! 받은 프레임은 RGBA로 줄여(가로 최대 1280) 최신 한 장만 들고 있다가 웹뷰가 가져간다.
+//! 받은 프레임은 RGBA로 줄여(가로 최대 MAX_W, 기본 1920) 최신 한 장만 들고 있다가 웹뷰가 가져간다.
 
 use std::{
     collections::HashMap,
@@ -13,7 +13,8 @@ use std::{
 
 use libloading::Library;
 
-const MAX_W: usize = 1280;
+/// 웹뷰로 넘기는 프레임의 최대 가로 픽셀(입력 화질 설정). 넘는 소스는 정수 배로 줄인다.
+static MAX_W: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1920);
 const RECV_COLOR_RGBX_RGBA: i32 = 2;
 const RECV_BANDWIDTH_HIGHEST: i32 = 100;
 const FRAME_TYPE_VIDEO: i32 = 1;
@@ -188,7 +189,7 @@ unsafe fn store(frame: &Mutex<Frame>, v: &VideoFrameV2) {
     if v.p_data.is_null() || v.xres <= 0 || v.yres <= 0 || v.line_stride_in_bytes <= 0 || w > 16384 || h > 16384 || stride < w * 4 || stride > w * 8 {
         return;
     }
-    let step = w.div_ceil(MAX_W).max(1);
+    let step = w.div_ceil(MAX_W.load(std::sync::atomic::Ordering::Relaxed)).max(1);
     let (ow, oh) = (w / step, h / step);
     if ow == 0 || oh == 0 {
         return;
@@ -265,6 +266,11 @@ pub fn ndi_connect(name: String) -> Result<u32, String> {
 }
 
 /// 최신 프레임: [w u32][h u32][seq u32] + RGBA. `since`와 같은 프레임이면 헤더만(w = 0) 돌려준다.
+#[tauri::command]
+pub fn ndi_quality(max_w: u32) {
+    MAX_W.store((max_w as usize).clamp(640, 3840), std::sync::atomic::Ordering::Relaxed);
+}
+
 #[tauri::command]
 pub fn ndi_frame(id: u32, since: u32) -> Result<tauri::ipc::Response, String> {
     let mut map = receivers().lock().map_err(|e| e.to_string())?;

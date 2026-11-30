@@ -1,6 +1,6 @@
 // 프로젝터에 물리는 영상 입력(세션 동안만 유지). 영상/이미지 파일, 화면·창 캡처, 카메라.
 import * as THREE from 'three';
-import { desk } from '../desktop.js';
+import { DESKTOP, desk } from '../desktop.js';
 
 /** 이번 실행 동안 열어 둔 소스 목록 — 에디터를 닫았다 열어도 유지된다 */
 export const SOURCES = [];
@@ -74,7 +74,7 @@ export async function openSource(kind) {
   }
   if (kind === 'camera') {
     if (!md?.getUserMedia) throw new Error('unsupported');
-    const stream = await md.getUserMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+    const stream = await md.getUserMedia({ video: { width: { ideal: Math.max(1920, inputQuality()) }, height: { ideal: Math.max(1080, Math.round(inputQuality() * 9 / 16)) } }, audio: false });
     return streamSource('camera', stream, '카메라');
   }
   throw new Error('unknown source');
@@ -130,3 +130,18 @@ export async function openNdi(name) {
   pump();
   return src;
 }
+
+// ── 입력 화질 (기기별 설정) ─────────────────────────────
+// 프로젝터 한 대에 들어가는 영상의 최대 가로 픽셀. 720p / 1080p(기본) / 4K
+export const INPUT_QUALITIES = [[1280, '720p (가벼움)'], [1920, '1080p'], [3840, '4K (무거움)']];
+const Q_KEY = 'onesim.inputQuality';
+export function inputQuality() {
+  let v = 1920;
+  try { v = +localStorage.getItem(Q_KEY) || 1920; } catch { /* 저장소 사용 불가 */ }
+  return INPUT_QUALITIES.some(([w]) => w === v) ? v : 1920;
+}
+export function setInputQuality(w) {
+  try { localStorage.setItem(Q_KEY, String(w)); } catch { /* 무시 */ }
+  if (DESKTOP) desk.ndiQuality(w).catch(() => {});
+}
+if (DESKTOP) desk.ndiQuality(inputQuality()).catch(() => {});

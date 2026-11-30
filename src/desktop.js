@@ -106,5 +106,6 @@ export const desk = {
   ndiSources: () => invoke('ndi_sources'),
   ndiConnect: (name) => invoke('ndi_connect', { name }),
   ndiFrame: (id, since) => invoke('ndi_frame', { id, since }),
+  ndiQuality: (maxW) => invoke('ndi_quality', { maxW }),
   ndiDisconnect: (id) => invoke('ndi_disconnect', { id }),
 };
