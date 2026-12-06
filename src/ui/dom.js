@@ -24,12 +24,20 @@ export function toast(msg) {
   setTimeout(() => t.classList.add('out'), 2200);
   setTimeout(() => t.remove(), 2700);
 }
+/** 아이패드 앱(ios/)이 넣어 주는 네이티브 다리. 브라우저와 맥 앱에는 없다 */
+const NATIVE = typeof window !== 'undefined' ? window.OneSimNative : null;
+export const IOS_APP = NATIVE?.platform === 'ios';
 /**
- * 파일 내보내기. iPad·iPhone에서는 공유 시트("파일에 저장", AirDrop 등)로, 그 밖에서는 다운로드로 보낸다.
- * 결과: 'shared' | 'downloaded' | 'cancelled'
+ * 파일 내보내기. 아이패드 앱에서는 네이티브 "파일에 저장" 화면으로, iPad·iPhone Safari에서는 공유 시트로, 그 밖에서는 다운로드로 보낸다.
+ * 결과: 'native' | 'shared' | 'downloaded' | 'cancelled'
  */
 export async function download(name, text, type = 'application/json') {
   const blob = text instanceof Blob ? text : new Blob([text], { type });
+  if (IOS_APP) {   // 웹뷰는 파일을 내려받지 못한다
+    const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = no; r.readAsDataURL(blob); });
+    NATIVE.saveFile(name, data);
+    return 'native';
+  }
   const file = new File([blob], name, { type: blob.type || type });
   if (canShareFile(file)) {
     try { await navigator.share({ files: [file] }); return 'shared'; } catch (err) {

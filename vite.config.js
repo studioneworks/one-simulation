@@ -81,13 +81,16 @@ const stripPwa = {
 
 // `vite build --mode desktop` → 맥 앱(Tauri)에 넣는 빌드(dist-desktop/)
 // `vite build` → 일반 정적 사이트(dist/), `vite build --mode single` → 단일 HTML(dist-single/)
+// `vite build --mode ios` → 아이패드 앱(ios/)에 넣는 빌드(ios/web/)
 export default defineConfig(({ mode }) => ({
   base: './',
   plugins: mode === 'single' ? [viteSingleFile(), stripPwa]
     : mode === 'desktop' ? [cspPlugin(true), stripPwa]
+    : mode === 'ios' ? [cspPlugin(false), stripPwa]
     : [cspPlugin(false), swPlugin()],
   build: {
-    outDir: mode === 'single' ? 'dist-single' : mode === 'desktop' ? 'dist-desktop' : 'dist',
+    outDir: mode === 'single' ? 'dist-single' : mode === 'desktop' ? 'dist-desktop' : mode === 'ios' ? 'ios/web' : 'dist',
+    emptyOutDir: true,
     chunkSizeWarningLimit: 2000,
   },
 }));

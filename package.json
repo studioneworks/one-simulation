@@ -8,6 +8,7 @@
     "build": "vite build",
     "build:single": "vite build --mode single",
     "build:desktop": "vite build --mode desktop",
+    "build:ios": "vite build --mode ios",
     "tauri": "tauri",
     "app:dev": "tauri dev",
     "app:build": "tauri build",

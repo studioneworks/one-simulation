@@ -4,8 +4,8 @@ const mq = (q) => { try { return matchMedia(q).matches; } catch { return false; 
 
 /** iPad·iPhone (iPadOS 13+는 데스크톱 Safari처럼 'Macintosh'로 보고하므로 터치 포인트로 가린다) */
 export const IOS = /iPad|iPhone|iPod/.test(nav.userAgent || '') || (/Macintosh/.test(nav.userAgent || '') && nav.maxTouchPoints > 1);
-/** 홈 화면에 추가해 주소창 없이 실행 중인지 */
-export const STANDALONE = mq('(display-mode: standalone)') || mq('(display-mode: fullscreen)') || nav.standalone === true;
+/** 홈 화면에 추가해 주소창 없이 실행 중인지 (네이티브 아이패드 앱 포함) */
+export const STANDALONE = mq('(display-mode: standalone)') || mq('(display-mode: fullscreen)') || nav.standalone === true || (typeof window !== 'undefined' && !!window.OneSimNative);
 /** 손가락이 주 입력 장치인지(키보드·트랙패드를 붙인 아이패드도 포함) */
 export const TOUCH = mq('(pointer: coarse)') || (nav.maxTouchPoints > 0 && !mq('(hover: hover)'));
 

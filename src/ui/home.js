@@ -1,4 +1,4 @@
-import { h, icon, I, toast, armed, fill, EMBED } from './dom.js';
+import { h, icon, I, toast, armed, fill, EMBED, IOS_APP } from './dom.js';
 import { accept, IOS, STANDALONE } from '../platform.js';
 import { listProjects, saveProject, deleteProject, loadProject, blankProject, sampleProject, uid, importBundle, duplicateFromLibrary } from '../store.js';
 import { DESKTOP, desk } from '../desktop.js';
@@ -40,7 +40,7 @@ export function renderHome(app) {
                 h('span.libbtns',
                   h('button.btn.sm', { onclick: () => desk.reveal() }, 'Finder에서 보기'),
                   h('button.btn.sm', { onclick: async () => { if (await desk.chooseLibrary()) { toast('프로젝트 폴더를 바꿨습니다.'); draw(); } } }, '폴더 변경')))
-            : h('h2', '저장된 프로젝트', h('small', `${projects.length}개 · 이 브라우저(이 주소)에만 저장됩니다. 보관·이동은 편집 화면의 “파일 저장”을 쓰세요.`)),
+            : h('h2', '저장된 프로젝트', h('small', `${projects.length}개 · ${IOS_APP ? '이 앱 안' : '이 브라우저(이 주소)'}에만 저장됩니다. 보관·이동은 편집 화면의 “파일 저장”을 쓰세요.`)),
           projects.length
             ? h('div.cards', projects.map((p) =>
                 h('article.card', { onclick: () => go(`#/p/${p.id}`) },

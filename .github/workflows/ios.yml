@@ -1,0 +1,80 @@
+name: Build iPad app
+
+# 아이패드 앱(ios/)을 빌드한다. 서명하지 않은 .ipa 와 시뮬레이터 실행 화면을 Artifacts 로 올리고,
+# main 에서는 package.json 버전의 Release(v<버전>)에도 .ipa 를 올린다.
+# 서명이 없으므로 아이패드에 넣을 때는 ios/README.md 의 안내(Sideloadly 또는 Xcode)를 따른다.
+on:
+  push:
+    branches: [main]
+    paths: ['src/**', 'ios/**', 'index.html', 'package.json', 'vite.config.js', '.github/workflows/ios.yml']
+  pull_request:
+    paths: ['src/**', 'ios/**', 'index.html', 'package.json', 'vite.config.js', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipad:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build web bundle into ios/web
+        run: npm run build:ios
+      - name: Build for iPad (unsigned)
+        run: |
+          xcodebuild -version
+          xcodebuild -project ios/OneSimulation.xcodeproj -target OneSimulation -configuration Release \
+            -sdk iphoneos SYMROOT="$PWD/ios/build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Package .ipa
+        run: |
+          mkdir -p out/Payload
+          cp -R ios/build/Release-iphoneos/OneSimulation.app out/Payload/
+          (cd out && zip -qry One-Simulation-iPad-unsigned.ipa Payload && rm -rf Payload)
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: One-Simulation-iPad
+          path: out/*.ipa
+      # 시뮬레이터에서 실제로 켜 보고 화면을 찍어 둔다(빈 화면·스크립트 차단 확인용)
+      - name: Launch in iPad simulator
+        run: |
+          xcodebuild -project ios/OneSimulation.xcodeproj -target OneSimulation -configuration Debug \
+            -sdk iphonesimulator SYMROOT="$PWD/ios/build" build
+          UDID="$(xcrun simctl list devices available | grep -m1 'iPad' | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')"
+          echo "Simulator: $UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" ios/build/Debug-iphonesimulator/OneSimulation.app
+          xcrun simctl launch "$UDID" com.studioneworks.onesimulation.ipad
+          mkdir -p shots
+          sleep 25
+          xcrun simctl io "$UDID" screenshot shots/ipad-home.png
+          # 프로세스가 살아 있는지 확인(바로 죽었다면 실패)
+          xcrun simctl spawn "$UDID" launchctl list | grep onesimulation
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator-screenshot
+          path: shots/*
+          if-no-files-found: ignore
+      - name: Attach .ipa to release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v$(node -p "require('./package.json').version")"
+          gh release upload "$TAG" out/*.ipa --clobber || echo "::warning::Release $TAG 가 아직 없어 .ipa 를 올리지 못했습니다. Artifacts 에서 받을 수 있습니다."
