@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
+import { TOUCH } from '../platform.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
@@ -134,7 +135,7 @@ export class Engine {
 
     if (!this.readOnly) {
       this.gizmo = new TransformControls(this.camera, renderer.domElement);
-      this.gizmo.setSize(0.9);
+      this.gizmo.setSize(TOUCH ? 1.25 : 0.9);   // 손가락으로 잡기 쉽게
       this.gizmoHelper = this.gizmo.getHelper();
       this.scene.add(this.gizmoHelper);
       this.gizmo.addEventListener('dragging-changed', (e) => {
@@ -638,8 +639,19 @@ export class Engine {
       const r = el.getBoundingClientRect();
       return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     };
-    el.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
+    const active = new Set();   // 화면에 닿아 있는 손가락: 두 손가락 이상이면 탭(선택)으로 보지 않는다
+    let multi = false;
+    el.addEventListener('pointerdown', (e) => {
+      active.add(e.pointerId);
+      if (active.size > 1) multi = true;
+      down = { x: e.clientX, y: e.clientY };
+    });
+    const lift = (e) => { active.delete(e.pointerId); if (!active.size) setTimeout(() => { multi = false; }); };
+    el.addEventListener('pointercancel', (e) => { lift(e); down = null; });
     el.addEventListener('pointerup', (e) => {
+      const wasMulti = multi;
+      lift(e);
+      if (wasMulti) { down = null; return; }
       if (!down || e.button !== 0 || e.altKey || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4 || this.dragging) { down = null; return; }
       down = null;
       if (this.lens.expanded) return;
@@ -660,6 +672,7 @@ export class Engine {
         this.cb.onAimDone?.();
         return;
       }
+      if (e.pointerType !== 'mouse') this._hoverAt(e, ndc(e));   // 터치·펜슬: 마우스 호버 대신 탭한 지점의 조도 표시
       const ph = rc.intersectObject(this.rigRoot, true).find((x) => x.object.userData.projId && isShown(x.object));
       if (ph) return this.select({ kind: 'projector', id: ph.object.userData.projId });
       if (this.readOnly) return this.select(null);
@@ -672,25 +685,32 @@ export class Engine {
       const now = performance.now();
       if (now - last < 40 || !this.project) return;
       last = now;
-      const mode = this.project.settings.mode;
       if (this.measure?.a && !e.buttons) {   // 줄자: 첫 점에서 커서까지 미리보기
         const prc = new THREE.Raycaster();
         prc.setFromCamera(ndc(e), this.camera);
         this.measure.hover = this._measurePoint(prc);
         this._drawMeasures();
       }
-      if (e.buttons || this.lens.expanded || !['absolute', 'norm', 'deviation', 'density'].includes(mode)) return this.cb.onHover?.(null);
-      const rc = this.raycaster;
-      rc.setFromCamera(ndc(e), this.camera);
-      rc.near = 0.05; rc.far = 2000;
-      const h = rc.intersectObject(this.surfaceRoot, true).find((x) => isShown(x.object));
-      if (!h) return this.cb.onHover?.(null);
-      const normal = h.face.normal.clone().applyNormalMatrix(_n3.getNormalMatrix(h.object.matrixWorld)).normalize();
-      const lux = this.luxAt(h.point, normal);
-      const r = el.getBoundingClientRect();
-      this.cb.onHover?.({ x: e.clientX - r.left, y: e.clientY - r.top, gain: this.project.objects.find((x) => x.id === h.object.userData.objId)?.gain ?? 1, ...lux });
+      if (e.buttons) return this.cb.onHover?.(null);
+      if (e.pointerType === 'touch') return;   // 손가락은 호버가 없다(탭 때 표시한 값을 그대로 둔다)
+      this._hoverAt(e, ndc(e));
     });
-    el.addEventListener('pointerleave', () => this.cb.onHover?.(null));
+    el.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') this.cb.onHover?.(null); });
+  }
+
+  /** 화면 지점(e: clientX/Y, p: NDC)의 조도를 onHover로 알린다. 히트맵 모드가 아니면 숨김 */
+  _hoverAt(e, p) {
+    const mode = this.project?.settings.mode;
+    if (this.lens.expanded || !['absolute', 'norm', 'deviation', 'density'].includes(mode)) return this.cb.onHover?.(null);
+    const rc = this.raycaster;
+    rc.setFromCamera(p, this.camera);
+    rc.near = 0.05; rc.far = 2000;
+    const h = rc.intersectObject(this.surfaceRoot, true).find((x) => isShown(x.object));
+    if (!h) return this.cb.onHover?.(null);
+    const normal = h.face.normal.clone().applyNormalMatrix(_n3.getNormalMatrix(h.object.matrixWorld)).normalize();
+    const lux = this.luxAt(h.point, normal);
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.cb.onHover?.({ x: e.clientX - r.left, y: e.clientY - r.top, gain: this.project.objects.find((x) => x.id === h.object.userData.objId)?.gain ?? 1, ...lux });
   }
 
   /** 현재 시점(카메라 위치와 바라보는 점) */
