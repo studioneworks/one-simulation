@@ -3,9 +3,12 @@ import { renderHome } from './ui/home.js';
 import { openEditor } from './ui/editor.js';
 import { loadProject, decodeShare, openFromLibrary, importBundle, saveProject } from './store.js';
 import { DESKTOP, desk } from './desktop.js';
-import { h, toast } from './ui/dom.js';
+import { h, toast, EMBED } from './ui/dom.js';
+import { markPlatform, registerServiceWorker } from './platform.js';
 
 const app = document.getElementById('app');
+markPlatform();
+if (!DESKTOP && !EMBED) registerServiceWorker();
 let cleanup = null;
 
 let current = null;
