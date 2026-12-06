@@ -1,4 +1,5 @@
 import { h, icon, I, toast, armed, fill, EMBED, IOS_APP } from './dom.js';
+import { accept, IOS, STANDALONE } from '../platform.js';
 import { listProjects, saveProject, deleteProject, loadProject, blankProject, sampleProject, uid, importBundle, duplicateFromLibrary } from '../store.js';
 import { DESKTOP, desk } from '../desktop.js';
 import { checkForUpdate } from './update.js';
@@ -10,7 +11,7 @@ export function renderHome(app) {
   const draw = () => {
     const projects = listProjects();
     const create = (p) => { saveProject(p); go(`#/p/${p.id}`); };
-    const fileInput = h('input', { type: 'file', accept: '.onesim,.json', hidden: true, onchange: async (e) => {
+    const fileInput = h('input', { type: 'file', accept: accept('.onesim,.json'), hidden: true, onchange: async (e) => {
       const f = e.target.files[0];
       if (!f) return;
       try {
@@ -31,7 +32,8 @@ export function renderHome(app) {
           h('div.hero-actions',
             h('button.btn.primary', { onclick: () => create(blankProject()) }, icon(I.plus), '새 프로젝트'),
             h('button.btn', { onclick: () => create(sampleProject()) }, icon(I.box), '샘플 씬 열기'),
-            !EMBED && h('button.btn.ghost', { onclick: () => fileInput.click() }, icon(I.upload), '프로젝트 파일 열기'), fileInput)),
+            !EMBED && h('button.btn.ghost', { onclick: () => fileInput.click() }, icon(I.upload), '프로젝트 파일 열기'), fileInput),
+          installHint(draw)),
         h('section',
           DESKTOP
             ? h('h2', '프로젝트', h('small', `${projects.length}개 · ${desk.library()}`),
@@ -58,6 +60,19 @@ export function renderHome(app) {
   draw();
   app.append(root);
   return () => root.remove();
+}
+
+/** iPad·iPhone 브라우저에서 열었을 때: 홈 화면에 추가하는 방법 안내(한 번 닫으면 다시 안 보임) */
+function installHint(redraw) {
+  if (!IOS || STANDALONE || EMBED || DESKTOP) return null;
+  try { if (localStorage.getItem('onesim.installHint') === 'off') return null; } catch { /* 표시 */ }
+  const off = () => { try { localStorage.setItem('onesim.installHint', 'off'); } catch { /* noop */ } redraw(); };
+  return h('div.install-hint',
+    h('div',
+      h('b', '앱처럼 쓰기 — 홈 화면에 추가'),
+      h('p', 'Safari: 주소창 옆 공유 버튼 → “홈 화면에 추가”. Chrome: 주소창의 공유 버튼 → “홈 화면에 추가”. 홈 화면 아이콘으로 열면 주소창 없이 전체 화면으로 실행되고, 한 번 열어 두면 인터넷 없이도 열립니다.'),
+      h('p.small', '홈 화면 앱은 브라우저와 저장 공간이 따로입니다. 여기서 만든 프로젝트는 “파일 저장”으로 파일 앱에 저장한 뒤 앱에서 “프로젝트 파일 열기”로 옮기세요.')),
+    h('button.iconbtn', { title: '닫기', onclick: off }, icon(I.close)));
 }
 
 /** 맥 앱: 자동 백업 목록에서 골라 되돌리기 */

@@ -1,3 +1,4 @@
+import { canShareFile } from '../platform.js';
 /** 작은 DOM 헬퍼: h('div.cls', {onclick}, child, ...) */
 export function h(spec, props, ...kids) {
   const [tag, ...cls] = spec.split('.');
@@ -26,17 +27,45 @@ export function toast(msg) {
 /** 아이패드 앱(ios/)이 넣어 주는 네이티브 다리. 브라우저와 맥 앱에는 없다 */
 const NATIVE = typeof window !== 'undefined' ? window.OneSimNative : null;
 export const IOS_APP = NATIVE?.platform === 'ios';
-export function download(name, text, type = 'application/json') {
+/**
+ * 파일 내보내기. 아이패드 앱에서는 네이티브 "파일에 저장" 화면으로, iPad·iPhone Safari에서는 공유 시트로, 그 밖에서는 다운로드로 보낸다.
+ * 결과: 'native' | 'shared' | 'downloaded' | 'cancelled'
+ */
+export async function download(name, text, type = 'application/json') {
   const blob = text instanceof Blob ? text : new Blob([text], { type });
-  if (IOS_APP) {   // 웹뷰는 파일을 내려받지 못하므로 네이티브의 "파일에 저장" 화면으로 넘긴다
-    const r = new FileReader();
-    r.onload = () => NATIVE.saveFile(name, String(r.result).split(',')[1] || '');
-    r.readAsDataURL(blob);
-    return;
+  if (IOS_APP) {   // 웹뷰는 파일을 내려받지 못한다
+    const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = no; r.readAsDataURL(blob); });
+    NATIVE.saveFile(name, data);
+    return 'native';
+  }
+  const file = new File([blob], name, { type: blob.type || type });
+  if (canShareFile(file)) {
+    try { await navigator.share({ files: [file] }); return 'shared'; } catch (err) {
+      if (err?.name === 'AbortError') return 'cancelled';
+      // 저장 준비(압축 등)가 길어 탭 직후가 아니면 Safari가 공유를 막는다 → 한 번 더 탭하게 한다
+      if (err?.name === 'NotAllowedError') return shareByTap(file);
+    }
   }
   const a = h('a', { href: URL.createObjectURL(blob), download: name });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  return 'downloaded';
+}
+function shareByTap(file) {
+  return new Promise((resolve) => {
+    const close = (r) => { dlg.remove(); resolve(r); };
+    const dlg = h('div.modal', { onclick: (e) => e.target === dlg && close('cancelled') },
+      h('div.dialog',
+        h('h3', '파일 준비됨'),
+        h('p', `${file.name} — 공유 시트에서 “파일에 저장”을 고르면 파일 앱(iCloud Drive 등)에 저장됩니다.`),
+        h('div.btnrow',
+          h('button.btn', { onclick: () => close('cancelled') }, '취소'),
+          h('button.btn.primary', { onclick: async () => {
+            try { await navigator.share({ files: [file] }); close('shared'); } catch { close('cancelled'); }
+          } }, '저장 / 공유…'))));
+    dlg._close = () => close('cancelled');
+    document.body.append(dlg);
+  });
 }
 export const icon = (d, size = 16) =>
   h('span.ico', { html: `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>` });

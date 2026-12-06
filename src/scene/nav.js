@@ -7,6 +7,9 @@ import * as THREE from 'three';
  *  - 가운데 버튼(또는 좌+우) 드래그: 팬
  *  - Alt+좌클릭 드래그: 초점 중심 오빗 / Alt+우클릭 드래그: 돌리
  *  - 휠: 앞뒤 이동
+ *  아이패드(터치·Apple Pencil):
+ *  - 한 손가락/펜슬 드래그: 둘러보기
+ *  - 두 손가락 드래그: 팬 / 핀치: 앞뒤 이동
  */
 export class FlyNav {
   constructor(camera, dom, { getTarget, setTarget, canStart, onSpeed }) {
@@ -16,10 +19,11 @@ export class FlyNav {
     this.keys = new Set();
     this.drag = null;             // { mode, x, y, moved }
     this.yaw = 0; this.pitch = 0;
+    this.touches = new Map();      // pointerId → {x, y} (터치만)
     this._h = {
       down: (e) => this._down(e), move: (e) => this._move(e), up: (e) => this._up(e),
       wheel: (e) => this._wheel(e), ctx: (e) => { if (this.enabled) e.preventDefault(); },
-      kd: (e) => this._key(e, true), ku: (e) => this._key(e, false), blur: () => { this.keys.clear(); this.drag = null; },
+      kd: (e) => this._key(e, true), ku: (e) => this._key(e, false), blur: () => { this.keys.clear(); this.drag = null; this.touches.clear(); },
     };
     dom.addEventListener('pointerdown', this._h.down);
     dom.addEventListener('pointermove', this._h.move);
@@ -47,13 +51,23 @@ export class FlyNav {
   }
 
   _down(e) {
-    if (!this.enabled || !this.canStart(e)) return;
+    if (!this.enabled) return;
+    if (e.pointerType === 'touch') {
+      this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.touches.size === 2 && this.drag) {   // 두 번째 손가락: 팬 + 핀치로 전환
+        this.drag = { mode: 'touch2', ...this._pinch(), moved: true, dist: this._dist(), id: e.pointerId };
+        try { this.dom.setPointerCapture(e.pointerId); } catch { /* noop */ }
+        return;
+      }
+      if (this.touches.size > 1) return;
+    }
+    if (!this.canStart(e)) return;
     let mode = null;
     if (e.altKey && e.button === 0) mode = 'orbit';
     else if (e.altKey && e.button === 2) mode = 'dolly';
     else if (e.button === 1 || (e.buttons & 3) === 3) mode = 'pan';
     else if (e.button === 2) mode = 'look';
-    else if (e.button === 0) mode = 'walk';
+    else if (e.button === 0) mode = e.pointerType === 'mouse' ? 'walk' : 'look';
     if (!mode) return;
     if (e.button === 1) e.preventDefault();
     this.syncFromCamera();
@@ -61,9 +75,33 @@ export class FlyNav {
     try { this.dom.setPointerCapture(e.pointerId); } catch { /* noop */ }
   }
 
+  _pinch() {
+    const [a, b] = [...this.touches.values()];
+    return { mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, span: Math.hypot(a.x - b.x, a.y - b.y) };
+  }
+
   _move(e) {
+    if (this.touches.has(e.pointerId)) this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const d = this.drag;
     if (!d || !this.enabled) return;
+    if (d.mode === 'touch2') {
+      if (this.touches.size < 2) return;
+      const p = this._pinch(), cam = this.camera;
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion);
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
+      const f = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+      const s = d.dist * 0.0016;
+      cam.position.addScaledVector(right, -(p.mx - d.mx) * s).addScaledVector(up, (p.my - d.my) * s);
+      if (d.span > 10 && p.span > 10) {
+        const step = d.dist * Math.log(p.span / d.span) * 1.2;   // 벌리면 앞으로, 오므리면 뒤로
+        cam.position.addScaledVector(f, step);
+        d.dist = Math.max(0.5, d.dist - step);
+      }
+      Object.assign(d, p);
+      this._retarget(d.dist);
+      return;
+    }
+    if (d.mode === 'none') return;
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
     d.x = e.clientX; d.y = e.clientY;
     if (Math.abs(dx) + Math.abs(dy) > 0) d.total = (d.total || 0) + Math.abs(dx) + Math.abs(dy);
@@ -99,6 +137,10 @@ export class FlyNav {
   }
 
   _up(e) {
+    if (this.touches.delete(e.pointerId) && this.drag) {
+      // 두 손가락 제스처 중 한 손가락을 떼면 나머지 손가락이 다른 동작을 시작하지 않도록 모두 뗄 때까지 멈춘다
+      if (this.touches.size) { if (this.drag.mode === 'touch2') this.drag = { ...this.drag, mode: 'none' }; return; }
+    }
     if (!this.drag) return;
     try { this.dom.releasePointerCapture(this.drag.id); } catch { /* noop */ }
     this.lastMoved = this.drag.moved;

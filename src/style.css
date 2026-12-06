@@ -317,3 +317,78 @@ select, .num { height: 28px; background: var(--bg); border: 1px solid var(--line
 .paper .cmp td.best { color: #000; font-weight: 700; background: #f1f3f5; }
 .paper .cmp tr:first-child th small { color: #777; }
 .cmp-wrap { overflow-x: auto; margin: 4px 0 14px; }
+
+/* ── 아이패드 · 홈 화면 앱(PWA) ─────────────────────────── */
+html { -webkit-text-size-adjust: 100%; }
+html, body { overscroll-behavior: none; }
+body { -webkit-tap-highlight-color: transparent; }
+.stage canvas { touch-action: none !important; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.topbar, .sec-head, .btn, .iconbtn, .seg, .chip, .navchip, .layer, .card { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
+/* 홈 화면 앱은 상태 막대(시계·배터리) 아래까지 화면을 쓴다 → 안전 영역만큼 띄우기 */
+.editor { grid-template-rows: calc(48px + env(safe-area-inset-top, 0px)) 1fr; }
+.topbar { padding-top: env(safe-area-inset-top, 0px); padding-left: max(10px, env(safe-area-inset-left, 0px)); padding-right: max(10px, env(safe-area-inset-right, 0px)); }
+.home-head { padding-top: calc(18px + env(safe-area-inset-top, 0px)); padding-left: max(32px, env(safe-area-inset-left, 0px)); padding-right: max(32px, env(safe-area-inset-right, 0px)); }
+.home-main { padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
+.side { padding-bottom: env(safe-area-inset-bottom, 0px); }
+.chips, .hint { bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+.toast { bottom: calc(32px + env(safe-area-inset-bottom, 0px)); }
+.modal { padding: max(20px, env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) max(20px, env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px)); }
+
+/* 전체 화면(발표) 보기: 3D 뷰만 — AirPlay 미러링, 외부 모니터, Stage Manager 외부 디스플레이 */
+.editor.present { grid-template-rows: 1fr; height: 100%; }
+.editor.present .topbar, .editor.present .side { display: none; }
+.editor.present .body { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+.editor.present .stage { grid-column: 1; grid-row: 1; height: auto; }
+.editor.present .legend { top: calc(12px + env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); }
+.editor.present .hint { display: none; }
+
+/* 홈 화면 추가 안내 */
+.install-hint { display: flex; gap: 12px; align-items: flex-start; margin-top: 22px; max-width: 640px; padding: 12px 12px 12px 16px; border: 1px solid #5c4410; background: #221a08; border-radius: 11px; }
+.install-hint b { color: var(--accent); }
+.install-hint p { margin: 4px 0 0; color: var(--dim); font-size: 12.5px; }
+
+/* 손가락 조작: 누르기 쉬운 크기(44pt 권장에 가깝게), 호버 전용 UI는 항상 표시 */
+html.touch .btn { height: 40px; padding: 0 14px; }
+html.touch .btn.sm { height: 34px; }
+html.touch .iconbtn { width: 40px; height: 40px; }
+html.touch .iconbtn.sm { width: 32px; height: 32px; }
+html.touch .seg button { height: 34px; padding: 0 12px; }
+html.touch select, html.touch .num { height: 36px; }
+html.touch .layer { min-height: 40px; }
+html.touch .chip { height: 34px; padding: 0 12px; }
+html.touch .navchip { height: 32px; padding: 0 12px; font-size: 12px; }
+html.touch .chips { gap: 10px; }
+html.touch .card-actions { opacity: 1; }
+html.touch input[type=range] { height: 28px; }
+@media (hover: none) {
+  .card:hover { transform: none; border-color: var(--line); }
+  .btn:hover { border-color: var(--line2); background: var(--panel2); }
+  .btn.primary:hover { background: var(--accent); filter: none; }
+}
+
+/* 아이패드 세로(768–900px): 3D 뷰를 위에 크게, 패널 두 개를 아래에 나란히 */
+@media (min-width: 721px) and (max-width: 900px) and (orientation: portrait) {
+  .body { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 56%) minmax(0, 1fr); }
+  .stage { grid-column: 1 / -1; grid-row: 1; }
+  .side.left { grid-row: 2; grid-column: 1; border-right: 1px solid var(--line); border-top: 1px solid var(--line); }
+  .side.right { grid-row: 2; grid-column: 2; border-left: 0; border-top: 1px solid var(--line); }
+}
+
+/* 좁은 화면(아이폰, 아이패드 Split View 1/3·1/2): 위의 안전 영역 규칙이 기존 세로 배치를 덮지 않도록 */
+@media (max-width: 720px) {
+  .editor:not(.present) { grid-template-rows: auto 1fr; }
+  .topbar { padding-top: calc(8px + env(safe-area-inset-top, 0px)); }
+  .home-head { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+}
+
+/* 아이패드 세로·11" 가로·Split View(721–1199px): 상단 바를 두 줄로(모드 선택은 아랫줄) — 가로로 넘쳐 화면이 밀리지 않게 */
+@media (min-width: 721px) and (max-width: 1199px) {
+  .editor:not(.present) { grid-template-rows: auto 1fr; }
+  .topbar { flex-wrap: wrap; row-gap: 6px; padding-bottom: 6px; padding-top: calc(6px + env(safe-area-inset-top, 0px)); }
+  .tb-left { flex: 1 1 0; min-width: 120px; }
+  .seg.modes { order: 3; width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .seg.modes button { flex: 1 0 auto; justify-content: center; }
+}
+/* 터치에서는 조작 안내를 왼쪽 아래에 두 줄까지(오른쪽 칩과 겹치지 않게) */
+html.touch .hint { left: 12px; transform: none; max-width: calc(100% - 360px); white-space: normal; text-align: left; border-radius: 9px; line-height: 1.4; padding: 4px 10px; }

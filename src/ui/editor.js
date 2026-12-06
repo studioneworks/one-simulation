@@ -1,4 +1,5 @@
 import { h, icon, I, fmt, fmtInt, toast, download, armed, fill, EMBED, IOS_APP } from './dom.js';
+import { accept, TOUCH, STANDALONE } from '../platform.js';
 import { Engine, optics, fmtLux, fmtLen, SAMPLE_UV, QC_DEFAULT } from '../scene/engine.js';
 import { MAX_PROJECTORS } from '../scene/surfaceMaterial.js';
 import { BRANDS, MODELS, SOURCES, getModel, getLens, lensesFor, shiftRange, clamp, allModels, setCustomModels, CUSTOM_BRAND } from '../data/projectors.js';
@@ -53,7 +54,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   });
   let speedTimer = null;
   const navPref = () => { try { return localStorage.getItem('onesim.nav'); } catch { return null; } };
-  ui.nav = navPref() || (readOnly ? 'orbit' : 'unreal');
+  ui.nav = navPref() || (readOnly || TOUCH ? 'orbit' : 'unreal');   // 아이패드는 손가락 조작이 자연스러운 오빗이 기본
   engine.setNavMode(ui.nav);
   const elNav = h('button.navchip', { title: '시점 조작 방식 전환', onclick: () => {
     ui.nav = ui.nav === 'unreal' ? 'orbit' : 'unreal';
@@ -66,7 +67,24 @@ export async function openEditor(app, project, { readOnly = false }) {
     try { localStorage.setItem('onesim.snap', String(ui.snap)); } catch { /* noop */ }
     engine.setSnap(ui.snap); drawSnap();
   } });
-  const elChips = h('div.chips', elNav);
+  // 전체 화면(발표) 보기: 패널을 숨기고 3D 뷰만. AirPlay·외부 모니터 미러링이나 Stage Manager 외부 디스플레이에 띄울 때
+  const elFull = h('button.navchip', { title: '패널을 숨기고 3D 뷰만 크게 봅니다 (Esc로 돌아오기)', onclick: () => setPresent(!ui.present) });
+  function setPresent(on) {
+    ui.present = !!on;
+    root.classList.toggle('present', ui.present);
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if (ui.present && !fsEl && !STANDALONE) {
+      const req = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
+      try { req?.call(document.documentElement)?.catch?.(() => {}); } catch { /* 지원 안 함: 패널만 숨김 */ }
+    } else if (!ui.present && fsEl) {
+      try { (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {}); } catch { /* noop */ }
+    }
+    fill(elFull, ui.present ? '패널 ' : '전체 화면 ', h('b', ui.present ? '보이기' : '보기'));
+  }
+  const onFsChange = () => { if (ui.present && !(document.fullscreenElement || document.webkitFullscreenElement) && !STANDALONE) setPresent(false); };
+  document.addEventListener('fullscreenchange', onFsChange);
+  document.addEventListener('webkitfullscreenchange', onFsChange);
+  const elChips = h('div.chips', elFull, elNav);
   elStage.append(elChips);
   const elFall = h('button.navchip.fall', { title: '배치·테스트 패턴 화면에 거리와 입사각에 따른 밝기 감소를 반영합니다 (히트맵 수치는 항상 반영)', onclick: () => setSettings({ falloff: project.settings.falloff === false }) });
   elChips.append(elFall);
@@ -83,6 +101,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   drawFall();
   function drawNav() { fill(elNav, '시점 ', h('b', ui.nav === 'unreal' ? '언리얼' : '오빗')); }
   drawNav();
+  fill(elFull, '전체 화면 ', h('b', '보기'));
   await engine.setProject(project);
   engine.frameAll();
   if (!readOnly) requestPersistence();
@@ -132,8 +151,9 @@ export async function openEditor(app, project, { readOnly = false }) {
         await w.write(blob); await w.close();
         toast(`${ui.fileHandle.name} 저장됨` + (missing ? ` (모델 ${missing}개 누락)` : ''));
       } else {
-        download(name, blob);
-        toast((IOS_APP ? '저장할 위치를 선택해 주세요.' : '다운로드 폴더에 저장했습니다.') + (missing ? ` (모델 ${missing}개 누락)` : ''));
+        const r = await download(name, blob);
+        if (r === 'cancelled') return;
+        toast((r === 'native' ? '저장할 위치를 선택해 주세요.' : r === 'shared' ? '파일을 보냈습니다.' : '다운로드 폴더에 저장했습니다.') + (missing ? ` (모델 ${missing}개 누락)` : ''));
       }
       drawTopStatus(`파일 저장됨 ${new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}`);
     } catch (err) {
@@ -492,7 +512,7 @@ export async function openEditor(app, project, { readOnly = false }) {
 
   // ── 왼쪽: 씬 레이어 ─────────────────────────────────
   function drawLeft() {
-    const modelInput = h('input', { type: 'file', multiple: true, accept: '.glb,.gltf,.obj,.fbx,.zip,.mtl,.bin,.png,.jpg,.jpeg,.webp', hidden: true, onchange: (e) => { if (e.target.files.length) addObject('model', e.target.files); e.target.value = ''; } });
+    const modelInput = h('input', { type: 'file', multiple: true, accept: accept('.glb,.gltf,.obj,.fbx,.zip,.mtl,.bin,.png,.jpg,.jpeg,.webp'), hidden: true, onchange: (e) => { if (e.target.files.length) addObject('model', e.target.files); e.target.value = ''; } });
     const planInput = h('input', { type: 'file', accept: '.png,.jpg,.jpeg,.webp', hidden: true, onchange: (e) => { if (e.target.files[0]) addObject('image', e.target.files[0]); e.target.value = ''; } });
     const row = (kind, item, extra) => {
       const on = ui.sel?.kind === kind && ui.sel.id === item.id;
@@ -707,7 +727,7 @@ export async function openEditor(app, project, { readOnly = false }) {
         p.source && !cur && h('option', { value: p.source.id, selected: true, disabled: true }, `연결 끊김 · ${p.source.label}`),
         INPUTS.map((s) => h('option', { value: s.id, selected: cur === s }, `${SRC_KIND[s.kind] || ''} · ${s.label}`)),
         h('option', { value: '+file' }, '+ 영상·이미지 파일 열기…'),
-        h('option', { value: '+screen' }, '+ 화면·창 캡처…'),
+        navigator.mediaDevices?.getDisplayMedia && h('option', { value: '+screen' }, '+ 화면·창 캡처…'),   // 아이패드 Safari에는 화면 캡처가 없다
         h('option', { value: '+camera' }, '+ 카메라…'),
         DESKTOP && h('option', { value: '+ndi' }, '+ NDI 소스… (실험적)'))),
       field('화질', h('select', { title: '프로젝터 한 대에 들어가는 입력 영상의 최대 해상도(이 기기에 저장)', onchange: (e) => { setInputQuality(+e.target.value); engine.setInputQuality(+e.target.value); } },
@@ -966,6 +986,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     const edit = readOnly ? '' : ' · W/E: 이동/회전 기즈모';
     elHint.textContent = text || (ui.measure ? (engine.measure?.a ? '줄자: 두 번째 지점을 클릭하세요 · Esc: 끝내기' : '줄자: 표면이나 프로젝터를 클릭해 첫 지점을 찍으세요 · Esc: 끝내기')
       : ui.lensExpanded ? 'Esc: 렌즈 뷰 닫기'
+      : TOUCH ? (ui.nav === 'unreal' ? `한 손가락: 둘러보기 · 두 손가락: 이동 · 핀치: 앞뒤 이동 · 탭: 선택${edit}` : `한 손가락: 회전 · 핀치: 줌 · 두 손가락 드래그: 이동 · 탭: 선택${edit}`)
       : ui.nav === 'unreal' ? `우클릭 드래그: 둘러보기 (+WASD/QE 이동, 휠 속도) · Alt+드래그: 오빗 · 휠클릭: 팬 · F: 포커스${edit}`
       : `드래그: 회전 · 휠: 줌 · 우클릭 드래그: 이동 · F: 포커스${edit}`);
   }
@@ -983,6 +1004,7 @@ export async function openEditor(app, project, { readOnly = false }) {
         h('p', '받는 사람은 씬을 돌려 보고, 모드를 바꾸고, 렌즈 뷰와 조도를 확인할 수 있지만 편집은 할 수 없습니다. 씬 데이터가 ' + (codeOnly ? '코드' : '링크') + ' 자체에 담기므로 서버 업로드가 없습니다.'),
         h('textarea.text.mono', { readOnly: true, rows: 3, value: codeOnly ? code : url, onfocus: (e) => e.target.select() }),
         h('div.btnrow',
+          !codeOnly && navigator.share && h('button.btn', { title: 'AirDrop·메시지·메일 등으로 보내기', onclick: () => navigator.share({ title: `${project.name} — One Simulation`, url }).catch(() => {}) }, icon(I.share), '보내기…'),
           !codeOnly && h('button.btn.primary', { onclick: () => copy(url, '링크') }, '링크 복사'),
           h(`button.btn${codeOnly ? '.primary' : ''}`, { onclick: () => copy(code, '공유 코드') }, codeOnly ? '공유 코드 복사' : '코드만 복사'),
           !codeOnly && h('a.btn', { href: url, target: '_blank', rel: 'noopener' }, '새 탭에서 열기'),
@@ -1021,6 +1043,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     else if (e.key === '?') openKeys();
     else if (/^[1-9]$/.test(k) && project.views?.[+k - 1]) engine.setView(project.views[+k - 1]);
     else if (k === 'delete' || k === 'backspace') { if (ui.sel && !(ui.sel.kind === 'object' && O(ui.sel.id)?.type === 'ground')) removeSel(); }
+    else if (k === 'escape' && ui.present) setPresent(false);
     else if (k === 'escape' && ui.measure) setMeasure(false);
     else if (k === 'escape') { if (ui.lensExpanded) setLens(ui.lensId, false); else engine.select(null); }
   }
@@ -1043,6 +1066,9 @@ export async function openEditor(app, project, { readOnly = false }) {
     clearTimeout(saveTimer);
     if (!readOnly) { try { saveProject(project, engine.snapshot(360)); } catch { /* noop */ } }
     window.removeEventListener('keydown', onKey);
+    document.removeEventListener('fullscreenchange', onFsChange);
+    document.removeEventListener('webkitfullscreenchange', onFsChange);
+    if (ui.present) setPresent(false);
     engine.dispose();
     root.remove();
   };

@@ -62,7 +62,7 @@ export function openReport({ project, engine, stats, scale, readOnly, onChange, 
     try {
       if (DESKTOP) { const path = await desk.exportFile(name, csv, 'csv'); if (path) toast(`내보냄: ${path}`); }
       else if (EMBED) { await navigator.clipboard.writeText(csv.slice(1)); toast('장비 목록을 복사했습니다. 스프레드시트에 붙여 넣으세요.'); }
-      else { download(`${name}.csv`, csv, 'text/csv;charset=utf-8'); toast('장비 목록 CSV를 내려받았습니다.'); }
+      else { const r = await download(`${name}.csv`, csv, 'text/csv;charset=utf-8'); if (r !== 'cancelled') toast(r === 'native' ? '저장할 위치를 선택해 주세요.' : r === 'shared' ? '장비 목록 CSV를 보냈습니다.' : '장비 목록 CSV를 내려받았습니다.'); }
     } catch { toast('내보내지 못했습니다.'); }
   };
   const kv = (pairs) => h('table.kv', pairs.filter(Boolean).map(([k, v]) => h('tr', h('th', k), h('td', v))));
