@@ -65,10 +65,6 @@ jobs:
           xcrun simctl io "$UDID" screenshot shots/ipad-home.png
           # 프로세스가 살아 있는지 확인(바로 죽었다면 실패)
           xcrun simctl spawn "$UDID" launchctl list | grep onesimulation
-      - name: TEMP print screenshot
-        run: |
-          sips -Z 1100 -s format jpeg -s formatOptions 45 shots/ipad-home.png --out shots/small.jpg >/dev/null
-          echo "B64START"; base64 -i shots/small.jpg | fold -w 200; echo "B64END"; rm shots/small.jpg
       - uses: actions/upload-artifact@v4
         if: always()
         with:
