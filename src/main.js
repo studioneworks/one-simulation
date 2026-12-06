@@ -71,6 +71,16 @@ async function openFiles(paths) {
   }
 }
 
+/** 아이패드 앱: 파일 앱·AirDrop에서 연 .onesim 을 네이티브가 넘겨준다 */
+window.__onesimOpenText = async (text) => {
+  try {
+    const project = await importBundle(text);
+    saveProject(project);
+    go(`#/p/${project.id}`);
+    return true;
+  } catch { return false; }
+};
+
 if (DESKTOP) {
   document.documentElement.classList.add('desktop');
   desk.on((ev) => { if (ev.type === 'error') toast('프로젝트 폴더에 저장하지 못했습니다. 폴더 권한과 디스크 공간을 확인해 주세요.'); });

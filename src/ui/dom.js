@@ -23,8 +23,18 @@ export function toast(msg) {
   setTimeout(() => t.classList.add('out'), 2200);
   setTimeout(() => t.remove(), 2700);
 }
+/** 아이패드 앱(ios/)이 넣어 주는 네이티브 다리. 브라우저와 맥 앱에는 없다 */
+const NATIVE = typeof window !== 'undefined' ? window.OneSimNative : null;
+export const IOS_APP = NATIVE?.platform === 'ios';
 export function download(name, text, type = 'application/json') {
-  const a = h('a', { href: URL.createObjectURL(text instanceof Blob ? text : new Blob([text], { type })), download: name });
+  const blob = text instanceof Blob ? text : new Blob([text], { type });
+  if (IOS_APP) {   // 웹뷰는 파일을 내려받지 못하므로 네이티브의 "파일에 저장" 화면으로 넘긴다
+    const r = new FileReader();
+    r.onload = () => NATIVE.saveFile(name, String(r.result).split(',')[1] || '');
+    r.readAsDataURL(blob);
+    return;
+  }
+  const a = h('a', { href: URL.createObjectURL(blob), download: name });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }

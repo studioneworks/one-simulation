@@ -3,3 +3,6 @@ dist
 dist-single
 .DS_Store
 dist-desktop
+ios/web
+ios/build
+xcuserdata

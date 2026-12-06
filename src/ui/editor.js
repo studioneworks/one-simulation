@@ -1,4 +1,4 @@
-import { h, icon, I, fmt, fmtInt, toast, download, armed, fill, EMBED } from './dom.js';
+import { h, icon, I, fmt, fmtInt, toast, download, armed, fill, EMBED, IOS_APP } from './dom.js';
 import { Engine, optics, fmtLux, fmtLen, SAMPLE_UV, QC_DEFAULT } from '../scene/engine.js';
 import { MAX_PROJECTORS } from '../scene/surfaceMaterial.js';
 import { BRANDS, MODELS, SOURCES, getModel, getLens, lensesFor, shiftRange, clamp, allModels, setCustomModels, CUSTOM_BRAND } from '../data/projectors.js';
@@ -133,7 +133,7 @@ export async function openEditor(app, project, { readOnly = false }) {
         toast(`${ui.fileHandle.name} 저장됨` + (missing ? ` (모델 ${missing}개 누락)` : ''));
       } else {
         download(name, blob);
-        toast('다운로드 폴더에 저장했습니다.' + (missing ? ` (모델 ${missing}개 누락)` : ''));
+        toast((IOS_APP ? '저장할 위치를 선택해 주세요.' : '다운로드 폴더에 저장했습니다.') + (missing ? ` (모델 ${missing}개 누락)` : ''));
       }
       drawTopStatus(`파일 저장됨 ${new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}`);
     } catch (err) {
@@ -973,18 +973,19 @@ export async function openEditor(app, project, { readOnly = false }) {
   // ── 공유 ────────────────────────────────────────────
   async function openShare() {
     const code = await encodeShare(project);
+    const codeOnly = EMBED || DESKTOP || IOS_APP;   // 주소가 없는 환경(앱·미리보기)은 링크 대신 코드로 공유
     const url = `${location.origin}${location.pathname}#v=${code}`;
     const hasModel = project.objects.some((o) => o.modelKey);
     const copy = async (text, label) => { try { await navigator.clipboard.writeText(text); toast(`${label} 복사됨`); } catch { toast('복사하지 못했습니다. 직접 선택해 복사해 주세요.'); } };
     const dlg = h('div.modal', { onclick: (e) => e.target === dlg && dlg.remove() },
       h('div.dialog',
         h('div.dlg-head', h('b', '읽기 전용 뷰 공유'), h('button.iconbtn', { onclick: () => dlg.remove() }, icon(I.close))),
-        h('p', '받는 사람은 씬을 돌려 보고, 모드를 바꾸고, 렌즈 뷰와 조도를 확인할 수 있지만 편집은 할 수 없습니다. 씬 데이터가 ' + (EMBED || DESKTOP ? '코드' : '링크') + ' 자체에 담기므로 서버 업로드가 없습니다.'),
-        h('textarea.text.mono', { readOnly: true, rows: 3, value: EMBED || DESKTOP ? code : url, onfocus: (e) => e.target.select() }),
+        h('p', '받는 사람은 씬을 돌려 보고, 모드를 바꾸고, 렌즈 뷰와 조도를 확인할 수 있지만 편집은 할 수 없습니다. 씬 데이터가 ' + (codeOnly ? '코드' : '링크') + ' 자체에 담기므로 서버 업로드가 없습니다.'),
+        h('textarea.text.mono', { readOnly: true, rows: 3, value: codeOnly ? code : url, onfocus: (e) => e.target.select() }),
         h('div.btnrow',
-          !EMBED && !DESKTOP && h('button.btn.primary', { onclick: () => copy(url, '링크') }, '링크 복사'),
-          h(`button.btn${EMBED || DESKTOP ? '.primary' : ''}`, { onclick: () => copy(code, '공유 코드') }, EMBED || DESKTOP ? '공유 코드 복사' : '코드만 복사'),
-          !EMBED && !DESKTOP && h('a.btn', { href: url, target: '_blank', rel: 'noopener' }, '새 탭에서 열기'),
+          !codeOnly && h('button.btn.primary', { onclick: () => copy(url, '링크') }, '링크 복사'),
+          h(`button.btn${codeOnly ? '.primary' : ''}`, { onclick: () => copy(code, '공유 코드') }, codeOnly ? '공유 코드 복사' : '코드만 복사'),
+          !codeOnly && h('a.btn', { href: url, target: '_blank', rel: 'noopener' }, '새 탭에서 열기'),
           !EMBED && h('button.btn.ghost', { onclick: () => saveFile(true) }, DESKTOP ? '프로젝트 파일 내보내기' : '프로젝트 파일 저장')),
         DESKTOP && h('p.muted.small', '받는 사람은 One Simulation 홈 화면의 “공유받은 씬 열기”에 이 코드를 붙여 넣으면 됩니다.'),
         EMBED && h('p.muted.small', '이 미리보기 버전에서는 코드로 공유합니다. 직접 호스팅하면 주소 하나로 열리는 읽기 전용 링크가 만들어집니다.'),
