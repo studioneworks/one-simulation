@@ -124,7 +124,7 @@ export function venueProject(key = 'arabian-2026') {
   ];
   p.report = { show: '2026 아라비안 나이트 리딩 공연', venue: v.name, notes: '보유 장비: Epson EB-L1755U, 렌즈 ELPLM15(1.57–2.56:1), ELPLU04(0.64–0.77:1).\n극장 모델은 도면(1125) DWF의 단면도·평면도 좌표에서 옮김. 배튼 높이와 머리막2–4 하단 높이는 도면에 치수가 없어 가정값.' };
   p.settings.mode = 'absolute';
-  p.settings.maxLux = 300;   // 배경막 조도(약 130 lx)가 보이게 고정. 자동이면 렌즈 바로 앞 막 아랫단이 최대값을 끌어올림
+  p.settings.maxLux = 150;   // 배경막 조도(약 130 lx)에 맞춘 눈금. 자동이면 렌즈 바로 앞 막 아랫단이 최대값을 끌어올려 배경막 영상이 어둡게 보임
   return p;
 }
 
