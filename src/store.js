@@ -109,12 +109,12 @@ export function venueProject(key = 'arabian-2026') {
   p.objects[0].pos = [0, -1.3, 0];   // 바깥 바닥은 객석 바닥보다 아래로
   p.objects.push({ id: uid(), type: 'venue', venue: key, name: '극장 (무대·막·배튼·객석)', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, visible: true });
   p.objects.push({ id: uid(), type: 'venue', venue: 'arabian-2026-band', name: VENUES['arabian-2026-band'].name, pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, visible: true });
-  // 47번 배튼 위치의 흰 배경막(W.CYC)이 투사면. 검은 배경막(46번)은 걷힌 상태로 보고 넣지 않음
-  p.objects.push({ id: uid(), type: 'plane', name: 'W.CYC 흰 배경막 (47번)', size: [19, 9], pos: [0, 0, -12.27], rot: [0, 0, 0], scale: 1, visible: true, color: '#e9e7e1' });
-  // 도면의 "프로젝트 [SETBATTEN02]": Set 2(9번 배튼)에 매달고 무대 안쪽 배경막을 향함. 렌즈 높이 약 6.75m
+  // 흰 배경막(W.CYC, 46번 배튼)이 투사면. 폭은 평면도의 파이프 길이 19m. 검은 배경막(45번)은 걷힌 상태로 보고 넣지 않음
+  p.objects.push({ id: uid(), type: 'plane', name: 'W.CYC 흰 배경막 (46번)', size: [19, 9], pos: [0, 0, -11.87], rot: [0, 0, 0], scale: 1, visible: true, color: '#e9e7e1' });
+  // 도면의 "프로젝트 [SETBATTEN02]": Set 2(9번 배튼) 아래, 단면도의 광선 출발점(렌즈) 높이 6.71m, z −1.83. 무대 안쪽 배경막을 향함
   p.projectors.push(newProjector(p, {
-    name: 'Set 2 프로젝터', modelId: 'epson-eb-l1755u', lensId: 'ELPLU04', tr: 0.77, shiftV: 30,
-    pos: [0, 6.75, -1.91], rot: [0, 0, 0], mount: { type: 'ceiling', pole: 0.7 },
+    name: 'Set 2 프로젝터', modelId: 'epson-eb-l1755u', lensId: 'ELPLU04', tr: 0.77, shiftV: 32,
+    pos: [0, 6.71, -1.83], rot: [0, 0, 0], mount: { type: 'ceiling', pole: 0.7 },
   }));
   p.views = [
     { id: uid(), name: '객석 중앙', pos: [0, 2.2, 13], target: [0, 3.6, -12] },
@@ -122,7 +122,7 @@ export function venueProject(key = 'arabian-2026') {
     { id: uid(), name: '위에서', pos: [0, 34, -2], target: [0, 0, -3] },
     { id: uid(), name: '무대 가까이', pos: [-5, 4.5, 4.5], target: [0.5, 0.6, -4.5] },
   ];
-  p.report = { show: '2026 아라비안 나이트 리딩 공연', venue: v.name, notes: '보유 장비: Epson EB-L1755U, 렌즈 ELPLM15(1.57–2.56:1), ELPLU04(0.64–0.77:1).\n극장 모델은 도면(1125) 측면도·평면도에서 옮김. 배튼 높이와 머리막2–4 하단 높이는 도면에 치수가 없어 가정값.' };
+  p.report = { show: '2026 아라비안 나이트 리딩 공연', venue: v.name, notes: '보유 장비: Epson EB-L1755U, 렌즈 ELPLM15(1.57–2.56:1), ELPLU04(0.64–0.77:1).\n극장 모델은 도면(1125) DWF의 단면도·평면도 좌표에서 옮김. 배튼 높이와 머리막2–4 하단 높이는 도면에 치수가 없어 가정값.' };
   p.settings.mode = 'absolute';
   p.settings.maxLux = 300;   // 배경막 조도(약 130 lx)가 보이게 고정. 자동이면 렌즈 바로 앞 막 아랫단이 최대값을 끌어올림
   return p;
