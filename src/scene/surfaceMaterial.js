@@ -159,7 +159,8 @@ ${unroll((i) => `
       col = mix(col, vec3(1.0), 0.10 + 0.14 * s);
     }
   } else if (uMode == 1) {
-    col = base * 0.30 + pattern * (0.55 + 0.45 * shade);
+    // 영상이 맺힌 곳은 표면 자체의 밝기를 낮춘다(흰 막에서 영상의 어두운 부분이 회색으로 뜨지 않게)
+    col = base * mix(0.30, 0.05, min(cover, 1.0)) + pattern * (0.55 + 0.45 * shade);
   } else if (uMode == 5) {
     col = px > 1e8 ? base * 0.28 : pow(turbo(px / max(uMaxPx, 1e-3)), vec3(2.2)) * (0.72 + 0.28 * shade);
   } else {
