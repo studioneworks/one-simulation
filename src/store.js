@@ -101,7 +101,7 @@ export function sampleProject() {
   return p;
 }
 
-/** 극장 템플릿: 도면에서 옮긴 무대 + 배경막 + 도면 위치의 프로젝터 */
+/** 극장 프로젝트: 도면에서 옮긴 무대 + 배경막 + 도면 위치의 프로젝터. scripts/make-venue-project.mjs가 projects/*.onesim 파일로 만든다 */
 export function venueProject(key = 'arabian-2026') {
   const v = VENUES[key] || VENUES['arabian-2026'];
   const p = blankProject(v.name);
@@ -117,12 +117,13 @@ export function venueProject(key = 'arabian-2026') {
     pos: [0, 6.71, -1.83], rot: [0, 0, 0], mount: { type: 'ceiling', pole: 0.7 },
   }));
   p.views = [
-    { id: uid(), name: '객석 중앙', pos: [0, 2.2, 13], target: [0, 3.6, -12] },
+    { id: uid(), name: '객석 중앙 (K열)', pos: [0, 2.75, 13.3], target: [0, 3.4, -12] },   // K열 가운데에 앉은 눈높이(단 윗면 1.56 + 1.2)
     { id: uid(), name: '객석 오른쪽 위', pos: [13, 11, 12], target: [0, 3, -6] },
     { id: uid(), name: '위에서', pos: [0, 34, -2], target: [0, 0, -3] },
     { id: uid(), name: '무대 가까이', pos: [-5, 4.5, 4.5], target: [0.5, 0.6, -4.5] },
+    { id: uid(), name: '무대에서 본 객석', pos: [5.5, 5.5, 1], target: [-2, 0.3, 13] },
   ];
-  p.report = { show: '2026 아라비안 나이트 리딩 공연', venue: v.name, notes: '보유 장비: Epson EB-L1755U, 렌즈 ELPLM15(1.57–2.56:1), ELPLU04(0.64–0.77:1).\n극장 모델은 도면(1125) DWF의 단면도·평면도 좌표에서 옮김. 배튼 높이와 머리막2–4 하단 높이는 도면에 치수가 없어 가정값.' };
+  p.report = { show: '2026 아라비안 나이트 리딩 공연', venue: v.name, notes: '보유 장비: Epson EB-L1755U, 렌즈 ELPLM15(1.57–2.56:1), ELPLU04(0.64–0.77:1).\n극장 모델은 도면(1125) DWF의 단면도·평면도 좌표에서 옮김. 좌석은 평면도대로 B–S열 646석. 배튼 높이와 머리막2–4 하단 높이는 도면에 치수가 없어 가정값.' };
   p.settings.mode = 'absolute';
   p.settings.maxLux = 150;   // 배경막 조도(약 130 lx)에 맞춘 눈금. 자동이면 렌즈 바로 앞 막 아랫단이 최대값을 끌어올려 배경막 영상이 어둡게 보임
   return p;
