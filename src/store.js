@@ -1,6 +1,7 @@
 // 프로젝트 저장소: 메타/본문은 localStorage, 가져온 3D 모델 파일은 IndexedDB
 import { MODELS, getModel, getLens, shiftRange, setCustomModels, getCustomSpecs } from './data/projectors.js';
 import { DESKTOP, desk } from './desktop.js';
+import { VENUES } from './scene/venues.js';
 
 const INDEX_KEY = 'beamplot.index';
 const P_KEY = (id) => `beamplot.p.${id}`;
@@ -100,6 +101,31 @@ export function sampleProject() {
   return p;
 }
 
+/** 극장 템플릿: 도면에서 옮긴 무대 + 배경막 + 도면 위치의 프로젝터 */
+export function venueProject(key = 'arabian-2026') {
+  const v = VENUES[key] || VENUES['arabian-2026'];
+  const p = blankProject(v.name);
+  p.objects[0].size = [60, 60];
+  p.objects[0].pos = [0, -1.3, 0];   // 바깥 바닥은 객석 바닥보다 아래로
+  p.objects.push({ id: uid(), type: 'venue', venue: key, name: '극장 (무대·막·배튼·객석)', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, visible: true });
+  // 47번 배튼 위치의 흰 배경막(W.CYC)이 투사면. 검은 배경막(46번)은 걷힌 상태로 보고 넣지 않음
+  p.objects.push({ id: uid(), type: 'plane', name: 'W.CYC 흰 배경막 (47번)', size: [19, 9], pos: [0, 0, -12.27], rot: [0, 0, 0], scale: 1, visible: true, color: '#e9e7e1' });
+  // 도면의 "프로젝트 [SETBATTEN02]": Set 2(9번 배튼)에 매달고 무대 안쪽 배경막을 향함. 렌즈 높이 약 6.75m
+  p.projectors.push(newProjector(p, {
+    name: 'Set 2 프로젝터', modelId: 'epson-eb-l1755u', lensId: 'ELPLU04', tr: 0.77, shiftV: 30,
+    pos: [0, 6.75, -1.91], rot: [0, 0, 0], mount: { type: 'ceiling', pole: 0.7 },
+  }));
+  p.views = [
+    { id: uid(), name: '객석 중앙', pos: [0, 2.2, 13], target: [0, 3.6, -12] },
+    { id: uid(), name: '객석 오른쪽 위', pos: [13, 11, 12], target: [0, 3, -6] },
+    { id: uid(), name: '위에서', pos: [0, 34, -2], target: [0, 0, -3] },
+  ];
+  p.report = { show: '2026 아라비안 나이트 리딩 공연', venue: v.name, notes: '보유 장비: Epson EB-L1755U, 렌즈 ELPLM15(1.57–2.56:1), ELPLU04(0.64–0.77:1).\n극장 모델은 도면(1125) 측면도·평면도에서 옮김. 배튼 높이와 머리막2–4 하단 높이는 도면에 치수가 없어 가정값.' };
+  p.settings.mode = 'absolute';
+  p.settings.maxLux = 300;   // 배경막 조도(약 130 lx)가 보이게 고정. 자동이면 렌즈 바로 앞 막 아랫단이 최대값을 끌어올림
+  return p;
+}
+
 // ── IndexedDB (가져온 모델 파일) ─────────────────────────
 function idb() {
   return new Promise((res, rej) => {
@@ -167,7 +193,7 @@ export async function decodeShare(code) {
 
 // ── 외부에서 들어온 프로젝트 데이터 검증 ─────────────────
 // 공유 링크·가져온 파일·저장소에서 읽은 값은 신뢰하지 않고, 허용된 필드만 타입·범위를 맞춰 새 객체로 만든다.
-const OBJ_TYPES = ['ground', 'sample-building', 'box', 'plane', 'model', 'image'];
+const OBJ_TYPES = ['ground', 'sample-building', 'venue', 'box', 'plane', 'model', 'image'];
 export const MAX_VARIANTS = 4;
 const FILE_TYPES = ['model', 'image'];   // 파일을 IndexedDB에 따로 두는 오브젝트
 const MODES = ['layout', 'pattern', 'absolute', 'norm', 'deviation', 'density'];
@@ -196,6 +222,7 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
     if (o.type === 'ground') c.size = vec(o.size, 2, [80, 80], 0.1, 2000);
     if (o.type === 'box') c.size = vec(o.size, 3, [4, 3, 4], 0.01, 2000);
     if (o.type === 'plane') c.size = vec(o.size, 2, [8, 4.5], 0.01, 2000);
+    if (o.type === 'venue') c.venue = VENUES[o.venue] ? o.venue : Object.keys(VENUES)[0];
     if (FILE_TYPES.includes(o.type)) c.modelKey = o.modelKey;
     if (o.type === 'image') c.size = vec(o.size, 2, [20, 15], 0.1, 2000);
     if (o.type !== 'ground' && typeof o.gain === 'number') c.gain = num(o.gain, 1, 0.1, 5);

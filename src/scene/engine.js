@@ -9,6 +9,7 @@ import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import { MAX_PROJECTORS, MODES, createSharedUniforms, createSurfaceMaterial, createPatternTexture } from './surfaceMaterial.js';
 import { buildSampleBuilding } from './sample.js';
+import { buildVenue } from './venues.js';
 import { buildSpider, buildHang, bodyDims } from './mount.js';
 import { FlyNav } from './nav.js';
 import { getModel, getLens, setCustomModels } from '../data/projectors.js';
@@ -178,7 +179,7 @@ export class Engine {
     const o = this.project.objects.find((x) => x.id === id);
     let g = this.objs.get(id);
     if (!o) { if (g) { this._disposeObj(g); this.objs.delete(id); } this.invalidate(); return; }
-    const sig = JSON.stringify([o.type, o.size, o.modelKey, o.color]);
+    const sig = JSON.stringify([o.type, o.size, o.modelKey, o.color, o.venue]);
     if (!g || g.userData.sig !== sig) {
       const reattach = this.gizmo && this.selection?.kind === 'object' && this.selection.id === id;
       if (reattach) this.gizmo.detach();   // 다시 만드는 동안 사라진 그룹을 잡고 있지 않게
@@ -208,6 +209,8 @@ export class Engine {
       g.add(m);
     } else if (o.type === 'sample-building') {
       g.add(buildSampleBuilding(this.mat));
+    } else if (o.type === 'venue') {
+      g.add(buildVenue(o.venue, this.mat));
     } else if (o.type === 'box') {
       const [w, h, d] = o.size || [4, 3, 4];
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), this.mat(color ?? 0xa4a7ad));

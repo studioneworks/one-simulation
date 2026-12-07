@@ -19,6 +19,11 @@ export const SOURCES = {
     label: 'Epson EB-PU2220 Series Specifications',
     url: 'https://files.support.epson.com/pdf/specs/specifications_ebpu2220series_en_r103.pdf',
   },
+  epsonL1755: {
+    label: 'Epson EB-L1755U Specifications (Rev.05) · Epson NZ EB-L1755U product specs',
+    url: 'https://download3.ebz.epson.net/dsc/f/03/00/14/88/75/adf399b3ab3b55af5cca15cb037cad323c72f5d7/Specifications_EBL1755U_EN_Rev05.pdf',
+    url2: 'https://www.epson.co.nz/products/projector/EB-L1755UNL_Specs.asp',
+  },
   epsonL200: {
     label: 'Epson EB-L200SW Specification (Rev.1.0)',
     url: 'https://download3.ebz.epson.net/dsc/f/03/00/13/38/19/7ea3cf85f6183b5b528a8f8a36807b3a02d34f6f/Specification_EB-L200SW_EN_Rev.1.0.pdf',
@@ -279,6 +284,8 @@ export const MODELS = [
   M({ id: 'epson-eb-pu2220b', brand: 'Epson', model: 'EB-PU2220B', dims: [0.586, 0.185, 0.492], lumens: 20000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 24.4, shiftV: [-60, 60], shiftH: [-18, 18], lensSet: 'epson-pu', defaultLens: 'ELPLM15', sources: ['epsonPU'] }),
   M({ id: 'epson-eb-pu2216b', brand: 'Epson', model: 'EB-PU2216B', dims: [0.586, 0.185, 0.492], lumens: 16000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 24.2, shiftV: [-60, 60], shiftH: [-18, 18], lensSet: 'epson-pu', defaultLens: 'ELPLM15', sources: ['epsonPU'] }),
   M({ id: 'epson-eb-pu2213b', brand: 'Epson', model: 'EB-PU2213B', dims: [0.586, 0.185, 0.492], lumens: 13000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 23.7, shiftV: [-60, 60], shiftH: [-18, 18], lensSet: 'epson-pu', defaultLens: 'ELPLM15', sources: ['epsonPU'] }),
+  // EB-L1755U: 렌즈 투사비는 사양서의 U 모델(16:10) 값이 PU 계열과 같아 같은 렌즈 목록을 쓴다. 사양서에 없는 ELPLM08·ELPLX02S는 제외.
+  M({ id: 'epson-eb-l1755u', brand: 'Epson', model: 'EB-L1755U', dims: [0.586, 0.185, 0.492], dimsNote: '돌출부 제외, 다리 포함 높이 211mm', lumens: 15000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 24.1, weightNote: 'ELPLM15 렌즈 포함', powerW: 1024, shiftV: [-60, 60], shiftH: [-18, 18], lensSet: 'epson-pu', defaultLens: 'ELPLM15', excludeLenses: ['ELPLM08', 'ELPLX02S'], sources: ['epsonL1755'] }),
   M({ id: 'epson-eb-pu2010b', brand: 'Epson', model: 'EB-PU2010B', dims: [0.545, 0.164, 0.436], lumens: 10000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 16.8, shiftV: [-60, 60], shiftH: [-18, 18], lensSet: 'epson-pu', defaultLens: 'ELPLM15', sources: ['epsonPU2010'] }),
   M({ id: 'epson-eb-pu1008b', brand: 'Epson', model: 'EB-PU1008B', dims: [0.545, 0.164, 0.436], lumens: 8500, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 16.3, shiftV: [-67, 67], shiftH: [-30, 30], lensSet: 'epson-pu1000', defaultLens: 'ELPLM08', sources: ['epsonPU2010'] }),
   M({ id: 'epson-eb-pu1007b', brand: 'Epson', model: 'EB-PU1007B', dims: [0.545, 0.164, 0.436], lumens: 7000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 16.3, shiftV: [-67, 67], shiftH: [-30, 30], lensSet: 'epson-pu1000', defaultLens: 'ELPLM08', sources: ['epsonPU2010'] }),
