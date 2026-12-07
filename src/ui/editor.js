@@ -630,6 +630,7 @@ export async function openEditor(app, project, { readOnly = false }) {
           h('dt', '해상도'), h('dd', model.resLabel),
           h('dt', '방식'), h('dd', model.tech),
           h('dt', '무게'), h('dd', model.weightKg ? `약 ${model.weightKg} kg${model.weightNote ? ` (${model.weightNote})` : ''}` : '데이터시트 확인'),
+          model.powerW && [h('dt', '소비전력'), h('dd', `${fmtInt(model.powerW)} W`)],
           h('dt', '본체 크기'), h('dd', model.dims ? `${model.dims.map((x) => Math.round(x * 1000)).join(' × ')} mm (W×H×D)${model.dimsNote ? ` — ${model.dimsNote}` : ''}` : '추정 크기 (데이터시트 확인)'),
           h('dt', '렌즈 시프트'), h('dd', model.shiftV[0] === model.shiftV[1] ? `없음 (오프셋 고정 V +${model.shiftV[0]}%)` : `V ${rng(model.shiftV)}% · H ${rng(model.shiftH)}%`)),
         model.custom
