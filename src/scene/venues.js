@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Kit, chair, musicStand, keyboard, stringOnStand, clarinet, drumKit } from './props.js';
 
 // 극장(공연장) 도면에서 옮긴 무대 모델.
 // 좌표: x = 무대 좌우(객석에서 보아 오른쪽 +), y = 무대 바닥 기준 높이, z = 방화막(Fire Curtain) 선 0, 객석 쪽 +, 무대 안쪽 −. 단위 m.
@@ -25,9 +26,44 @@ const ARABIAN = {
   houseDrop: 1.1, row0: 4.67, rowDepth: 0.905, rowRise: 0.27, rows: 14, houseHalf: 12.5,
 };
 
-export const VENUES = {
-  'arabian-2026': { name: '아라비안 나이트 리딩 공연 극장', data: ARABIAN },
+/**
+ * 같은 도면 평면도의 무대 배치: 낭독자 의자·보면대 2줄(8 + 6), 뒤쪽 밴드(Cl·Vc·Va·Vn1·Vn2·Guitar·Bass·KEY2·KEY1+지휘·드럼).
+ * 위치 [x, z]는 평면도에서 잰 값(±0.1m). 의자는 객석을 보고, 보면대는 의자 앞 약 0.78m.
+ */
+const ARABIAN_BAND = {
+  // 낭독자: [x, 의자 z]
+  readers: [[-5.43, -1.70], [-3.89, -2.04], [-2.33, -2.25], [-0.78, -2.36], [0.78, -2.36], [2.33, -2.25], [3.89, -2.04], [5.43, -1.70],
+    [-3.89, -0.23], [-2.33, -0.44], [-0.78, -0.54], [0.78, -0.54], [2.33, -0.44], [3.89, -0.23]],
+  // 연주자: [의자 x, z, 보면대 x, z, 악기 x, z, 악기 종류]
+  players: [[-5.44, -7.15, -5.28, -6.38, -5.91, -7.12, 'cl'], [-3.87, -7.29, -3.72, -6.53, -4.33, -7.24, 'vc'], [-2.37, -7.43, -2.22, -6.69, -2.85, -7.41, 'va'],
+    [-5.86, -5.20, -5.69, -4.42, -6.31, -5.14, 'vn'], [-4.44, -5.45, -4.27, -4.68, -4.89, -5.40, 'vn']],
+  guitars: [[-2.75, -5.40, 1.0], [-1.22, -5.64, 1.15]],
+  // 건반: [x, z, 회전, 의자 x, z]
+  keys: [[0.94, -5.60, -12, 1.09, -6.26], [3.12, -5.42, -14, 3.29, -6.07]],
+  conductorStand: [2.93, -4.44],
+  drums: [5.38, -4.73, -24.7],
 };
+const STRING_LEN = { vn: 0.6, va: 0.68, vc: 1.25 };
+
+function buildBand(d, mat) {
+  const k = new Kit();
+  for (const [x, z] of d.readers) { chair(k.at(x, z)); musicStand(k.at(x, z + 0.78)); }
+  for (const [cx, cz, sx, sz, ix, iz, kind] of d.players) {
+    chair(k.at(cx, cz)); musicStand(k.at(sx, sz));
+    if (kind === 'cl') clarinet(k.at(ix, iz)); else stringOnStand(k.at(ix, iz), STRING_LEN[kind]);
+  }
+  for (const [x, z, len] of d.guitars) stringOnStand(k.at(x, z), len, 0x3a3f47);
+  for (const [x, z, rot, cx, cz] of d.keys) { keyboard(k.at(x, z, rot)); chair(k.at(cx, cz, rot)); }
+  musicStand(k.at(...d.conductorStand));
+  drumKit(k.at(...d.drums));
+  return k.build(mat);
+}
+
+export const VENUES = {
+  'arabian-2026': { name: '아라비안 나이트 리딩 공연 극장', build: (mat) => buildHall(ARABIAN, mat) },
+  'arabian-2026-band': { name: '의자·보면대·악기 (도면 배치)', build: (mat) => buildBand(ARABIAN_BAND, mat) },
+};
+export const buildVenue = (key, mat) => (VENUES[key] || VENUES['arabian-2026']).build(mat);
 
 /** 막(주름진 천): 폭 w, 높이 h, 아랫단이 y=0. 정면 +Z */
 function curtain(mat, w, h, color) {
@@ -40,8 +76,7 @@ function curtain(mat, w, h, color) {
   return new THREE.Mesh(geo, mat(color));
 }
 
-export function buildVenue(key, mat) {
-  const d = (VENUES[key] || VENUES['arabian-2026']).data;
+function buildHall(d, mat) {
   const g = new THREE.Group();
   const add = (mesh, x, y, z) => { mesh.position.set(x, y, z); g.add(mesh); return mesh; };
   const box = (w, h, dd, x, y, z, color) => add(new THREE.Mesh(new THREE.BoxGeometry(w, h, dd), mat(color)), x, y + h / 2, z);

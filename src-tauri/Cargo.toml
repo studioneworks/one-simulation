@@ -1,6 +1,6 @@
 [package]
 name = "one-simulation"
-version = "0.10.0"
+version = "0.10.1"
 description = "One Simulation — projection mapping planner"
 edition = "2021"
 
