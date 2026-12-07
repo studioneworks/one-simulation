@@ -107,20 +107,67 @@ fn candidates() -> Vec<String> {
         }
     }
     for p in [
+        // NDI Runtime(libNDI_for_Mac.pkg)·Homebrew libndi가 까는 곳
         "/usr/local/lib/libndi.dylib",
         "/Library/NDI SDK for Apple/lib/macOS/libndi.dylib",
         "/Library/NDI Advanced SDK for Apple/lib/macOS/libndi_advanced.dylib",
         "/opt/homebrew/lib/libndi.dylib",
-        "libndi.dylib",
     ] {
         v.push(p.to_string());
     }
+    // 버전이 붙은 이름(libndi.6.dylib 등)만 있는 경우
+    if let Ok(rd) = std::fs::read_dir("/usr/local/lib") {
+        let mut found: Vec<String> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                let n = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                n.starts_with("libndi") && n.ends_with(".dylib") && !n.contains("advanced")
+            })
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        found.sort();
+        found.reverse();
+        v.extend(found);
+    }
+    // 런타임 없이 NDI Tools 앱만 깔린 경우: 앱 안에 든 라이브러리
+    for dir in ["/Applications", "/Applications/NDI Tools", "/Applications/NDI"] {
+        let Ok(rd) = std::fs::read_dir(dir) else { continue };
+        for e in rd.flatten() {
+            let app = e.path();
+            let name = app.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+            if !(name.starts_with("NDI") && name.ends_with(".app")) {
+                continue;
+            }
+            for sub in ["Contents/Frameworks", "Contents/MacOS", "Contents/Resources"] {
+                let Ok(fr) = std::fs::read_dir(app.join(sub)) else { continue };
+                for f in fr.flatten() {
+                    let n = f.file_name().to_string_lossy().into_owned();
+                    if n.starts_with("libndi") && n.ends_with(".dylib") {
+                        v.push(f.path().to_string_lossy().into_owned());
+                    }
+                }
+            }
+        }
+    }
+    v.push("libndi.dylib".into());
+    v.dedup();
     v
 }
 
 fn load() -> Result<Api, String> {
+    // 파일은 있는데 열리지 않았을 때 원인을 보여 주려고 마지막 오류를 남긴다
+    let mut last_err: Option<String> = None;
     for path in candidates() {
-        let Ok(lib) = (unsafe { Library::new(&path) }) else { continue };
+        let lib = match unsafe { Library::new(&path) } {
+            Ok(lib) => lib,
+            Err(e) => {
+                if std::path::Path::new(&path).exists() {
+                    last_err = Some(format!("{path}: {e}"));
+                }
+                continue;
+            }
+        };
         unsafe {
             macro_rules! sym {
                 ($name:literal) => {
@@ -143,7 +190,10 @@ fn load() -> Result<Api, String> {
             });
         }
     }
-    Err("NDI 런타임을 찾지 못했습니다. NDI Tools(또는 NDI Runtime)를 설치한 뒤 앱을 다시 열어 주세요.".into())
+    match last_err {
+        Some(e) => Err(format!("NDI 런타임을 열지 못했습니다({e}). NDI Runtime을 다시 설치한 뒤 앱을 다시 열어 주세요.")),
+        None => Err("NDI 런타임을 찾지 못했습니다. NDI Tools와 NDI Runtime(https://ndi.link/NDIRedistV6Apple)을 설치한 뒤 앱을 완전히 종료했다가 다시 열어 주세요.".into()),
+    }
 }
 
 fn api() -> Result<&'static Api, String> {

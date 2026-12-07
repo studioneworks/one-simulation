@@ -127,7 +127,7 @@ npm run build:single   # dist-single/index.html 단일 파일
 프로젝터 인스펙터의 '입력 영상'에서 프로젝터마다 다른 소스를 물립니다: 영상·이미지 파일, 화면·창 캡처, 카메라, 그리고 맥 앱에서는 NDI(실험적).
 '투사 화면' 모드에서 퀵 코너·거리별 밝기와 함께 보이고, '사용 영역'으로 넓은 영상 하나를 여러 프로젝터가 나눠 쓸 수 있습니다. 입력은 실행 중에만 유지됩니다.
 
-NDI는 앱에 포함하지 않고 Mac에 설치된 NDI 런타임(`libndi.dylib`, NDI Tools 또는 NDI Runtime에 포함)을 실행 중에 불러옵니다. NDI®는 Vizrt NDI AB의 등록 상표입니다.
+NDI는 앱에 포함하지 않고 Mac에 설치된 NDI 런타임(`/usr/local/lib/libndi.dylib`)을 실행 중에 불러옵니다. [NDI Runtime](https://ndi.link/NDIRedistV6Apple)을 설치하세요(애프터 이펙트에서 보내려면 NDI Tools도 필요). 화면 캡처는 처음 쓸 때 시스템 설정 › 개인정보 보호 및 보안 › 화면 및 시스템 오디오 녹음에서 One Simulation을 허용해야 하고, 앱을 업데이트하면 다시 허용해야 할 수 있습니다. NDI®는 Vizrt NDI AB의 등록 상표입니다.
 
 ## 라이선스
 
