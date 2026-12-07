@@ -1,6 +1,6 @@
 import { h, icon, I, toast, armed, fill, EMBED, IOS_APP } from './dom.js';
 import { accept, IOS, STANDALONE } from '../platform.js';
-import { listProjects, saveProject, deleteProject, loadProject, blankProject, sampleProject, venueProject, uid, importBundle, duplicateFromLibrary } from '../store.js';
+import { listProjects, saveProject, deleteProject, loadProject, blankProject, sampleProject, uid, importBundle, duplicateFromLibrary } from '../store.js';
 import { DESKTOP, desk } from '../desktop.js';
 import { checkForUpdate } from './update.js';
 import { MODELS, BRANDS } from '../data/projectors.js';
@@ -32,7 +32,6 @@ export function renderHome(app) {
           h('div.hero-actions',
             h('button.btn.primary', { onclick: () => create(blankProject()) }, icon(I.plus), '새 프로젝트'),
             h('button.btn', { onclick: () => create(sampleProject()) }, icon(I.box), '샘플 씬 열기'),
-            h('button.btn', { onclick: () => create(venueProject('arabian-2026')) }, icon(I.box), '극장: 아라비안 나이트'),
             !EMBED && h('button.btn.ghost', { onclick: () => fileInput.click() }, icon(I.upload), '프로젝트 파일 열기'), fileInput),
           installHint(draw)),
         h('section',

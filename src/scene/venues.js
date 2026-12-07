@@ -27,6 +27,17 @@ const ARABIAN = {
   // 객석 단: [앞쪽 끝 z, 단 윗면 높이]. 단 깊이 약 0.9m, 뒤로 갈수록 단 높이가 커진다(0.24 → 0.36m)
   rows: [[4.55, -0.864], [5.45, -0.619], [6.35, -0.378], [7.24, -0.140], [8.15, 0.115], [9.04, 0.381], [9.95, 0.647], [10.85, 0.941], [11.76, 1.241],
     [12.66, 1.563], [13.56, 1.878], [14.47, 2.192], [15.38, 2.528], [16.27, 2.867], [17.17, 3.213], [18.07, 3.566], [18.98, 3.926]],
+  // 좌석(평면도 DWF의 팔걸이 위치에서 읽음). B열부터 S열까지 18줄, 줄 간격 0.9m, 모두 646석.
+  // 구역: [첫 좌석 중심 x, 마지막 좌석 중심 x, 좌석 수]. 좌석 폭은 옆 구역 0.49m, 가운데 구역 0.498m
+  seats: {
+    firstZ: 5.027, pitch: 0.9, depth: 0.38,   // 팔걸이 앞 끝 z, 줄 간격, 팔걸이 길이
+    full: [[-10.204, -5.794, 10], [-4.231, 4.230, 18], [5.798, 10.208, 10]],   // B–Q열(16줄)
+    // R열: 가운데는 조정실이 차지해 양 끝 3석씩만. S열: 양옆 6석씩
+    extra: [
+      [19.428, [[-10.204, -5.794, 10], [-4.231, -3.231, 3], [3.230, 4.230, 3], [5.798, 10.208, 10]]],
+      [20.348, [[-8.242, -5.794, 6], [5.798, 8.249, 6]]],
+    ],
+  },
 };
 
 /**
@@ -81,11 +92,33 @@ function curtain(mat, w, h, color) {
   return new THREE.Mesh(geo, mat(color));
 }
 
+/** 좌석: 좌판·등받이·팔걸이를 색깔별 메시 하나로 합친다(646석이어도 그리기 호출은 2번) */
+function buildSeats(d, mat) {
+  const S = d.seats, k = new Kit(), cloth = 0x6b2f35, frame = 0x24252a;
+  // 그 줄이 놓인 단의 윗면 높이. 마지막 단 뒤(S열)는 같은 높이로 둔다
+  const floorAt = (z) => { let y = -d.houseDrop; for (const [z0, top] of d.rows) if (z >= z0) y = top; return y; };
+  const row = (z0, blocks) => {
+    const y = floorAt(z0), zc = z0 + S.depth / 2;
+    for (const [x0, x1, n] of blocks) {
+      const w = n > 1 ? (x1 - x0) / (n - 1) : 0.49;
+      for (let i = 0; i < n; i++) {
+        const x = x0 + w * i;
+        k.box(w - 0.08, 0.1, 0.4, cloth, [x, y + 0.42, zc - 0.02]);                    // 좌판
+        k.box(w - 0.08, 0.5, 0.08, cloth, [x, y + 0.67, z0 + S.depth + 0.02], [0.14, 0, 0]);   // 등받이(뒤로 조금 기움)
+      }
+      for (let i = 0; i <= n; i++) k.box(0.07, 0.6, S.depth, frame, [x0 + w * (i - 0.5), y + 0.3, zc]);   // 팔걸이
+    }
+  };
+  for (let i = 0; i < 16; i++) row(S.firstZ + S.pitch * i, S.full);
+  for (const [z0, blocks] of S.extra) row(z0, blocks);
+  return k.build(mat);
+}
+
 function buildHall(d, mat) {
   const g = new THREE.Group();
   const add = (mesh, x, y, z) => { mesh.position.set(x, y, z); g.add(mesh); return mesh; };
   const box = (w, h, dd, x, y, z, color) => add(new THREE.Mesh(new THREE.BoxGeometry(w, h, dd), mat(color)), x, y + h / 2, z);
-  const floor = 0x3b3631, wall = 0x2c2d31, black = 0x1d1e21, seat = 0x5a2f33, pipe = 0x8d939b;
+  const floor = 0x3b3631, wall = 0x2c2d31, black = 0x1d1e21, pipe = 0x8d939b;
   const P = d.prosc, W = d.stageW, wallH = 12;
 
   // 무대 바닥(무대 높이 0, 두께 0.3) + 에이프런
@@ -104,13 +137,12 @@ function buildHall(d, mat) {
   for (const s of [-1, 1]) box(side, wallH + d.houseDrop, pt, s * (P.w / 2 + side / 2), -d.houseDrop, pz, wall);
   box(P.w, wallH - P.h, pt, 0, P.h, pz, wall);
 
-  // 객석: 단(계단식)과 좌석 줄
+  // 객석: 단(계단식)
   for (const [z0, top] of d.rows) {
     const rest = houseEnd - z0;
     box(d.houseHalf * 2, top + d.houseDrop, rest, 0, -d.houseDrop, z0 + rest / 2, 0x3a3532);
-    // 좌석 줄(등받이까지 0.9m) — 통로 없이 한 덩어리로 단순화
-    box(d.houseHalf * 2 - 1, 0.9, 0.55, 0, top, z0 + 0.45, seat);
   }
+  g.add(buildSeats(d, mat));
 
   // 배튼(파이프): 배튼 표의 47개 위치. 높이는 도면에 없어 기본 9m로 표시
   const pipeGeo = new THREE.CylinderGeometry(0.024, 0.024, d.pipeHalf * 2, 8);
