@@ -699,7 +699,7 @@ export async function openEditor(app, project, { readOnly = false }) {
         try {
           const names = await desk.ndiSources();
           fill(list, names.length
-            ? names.map((n) => h('button.btn', { onclick: async () => { try { close(await openNdi(n)); } catch { toast('NDI 소스에 연결하지 못했습니다.'); close(null); } } }, n))
+            ? names.map((n) => h('button.btn', { onclick: async () => { try { close(await openNdi(n)); } catch (err) { toast(`NDI 소스에 연결하지 못했습니다. ${err ? String(err).slice(0, 160) : ''}`); close(null); } } }, n))
             : h('p.muted', '보이는 NDI 소스가 없습니다. 보내는 쪽이 같은 네트워크에 있는지 확인하고 새로 고쳐 주세요.'));
         } catch (err) { fill(list, h('p.muted', String(err))); }
       };
