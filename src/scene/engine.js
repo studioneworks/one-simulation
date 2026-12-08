@@ -389,6 +389,7 @@ export class Engine {
     this.shared.uMode.value = MODES[s.mode] ?? 0;
     this.shared.uFalloff.value = s.falloff === false ? 0 : 1;
     this.shared.uBlend.value = s.blend ? 1 : 0;
+    for (const rig of this.rigs.values()) rig.frustum.visible = s.showFrustum !== false;   // 투사 범위 선
     this.shared.uDevRange.value = (s.devRange || 50) / 100;
     this.shared.uAmbient.value = s.ambient || 0;
     this._applyScale();
@@ -584,6 +585,7 @@ export class Engine {
     }
     pos.push(0, 0, 0, o.cx * d, o.cy * d, -d);
     rig.frustum.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    rig.frustum.visible = this.project.settings.showFrustum !== false;
   }
 
   // ── 선택 · 기즈모 ─────────────────────────────────────

@@ -109,6 +109,7 @@ export function venueProject(key = 'arabian-2026') {
   p.objects[0].pos = [0, -1.3, 0];   // 바깥 바닥은 객석 바닥보다 아래로
   p.objects.push({ id: uid(), type: 'venue', venue: key, name: '극장 (무대·막·배튼·객석)', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, visible: true });
   p.objects.push({ id: uid(), type: 'venue', venue: 'arabian-2026-band', name: VENUES['arabian-2026-band'].name, pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, visible: true });
+  p.objects.push({ id: uid(), type: 'venue', venue: 'arabian-2026-people', name: VENUES['arabian-2026-people'].name, pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, visible: true });
   // 흰 배경막(W.CYC, 46번 배튼)이 투사면. 폭은 평면도의 파이프 길이 19m. 검은 배경막(45번)은 걷힌 상태로 보고 넣지 않음
   p.objects.push({ id: uid(), type: 'plane', name: 'W.CYC 흰 배경막 (46번)', size: [19, 9], pos: [0, 0, -11.87], rot: [0, 0, 0], scale: 1, visible: true, color: '#e9e7e1' });
   // 도면의 "프로젝트 [SETBATTEN02]": Set 2(9번 배튼) 아래, 단면도의 광선 출발점(렌즈) 높이 6.71m, z −1.83. 무대 안쪽 배경막을 향함
@@ -326,7 +327,7 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
   out.settings = {
     mode: MODES.includes(st.mode) ? st.mode : 'layout',
     maxLux: optNum(st.maxLux, 1, 1e7), maxPx: optNum(st.maxPx, 0.1, 1000), target: optNum(st.target, 1, 1e7),
-    devRange: num(st.devRange, 50, 5, 200), ambient: num(st.ambient, 0, 0, 1e6), showPoints: st.showPoints !== false, falloff: st.falloff !== false, blend: st.blend === true, showDims: st.showDims !== false,
+    devRange: num(st.devRange, 50, 5, 200), ambient: num(st.ambient, 0, 0, 1e6), showPoints: st.showPoints !== false, falloff: st.falloff !== false, blend: st.blend === true, showDims: st.showDims !== false, showFrustum: st.showFrustum !== false,
   };
   if (!out.objects.some((o) => o.type === 'ground')) out.objects.unshift({ id: uid(), type: 'ground', name: '바닥', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, size: [80, 80], visible: true });
   return out;

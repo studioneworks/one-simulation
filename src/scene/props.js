@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 // 무대 소품(의자·보면대·악기). 단순한 도형으로 만들고, 색깔별로 한 메시에 합쳐 그리기 부담을 줄인다.
 // 모든 소품은 원점이 바닥 중앙, 정면이 +Z(객석 쪽). 단위 m.
 
-const C = { frame: 0x2a2c30, seat: 0xb9b4aa, stand: 0x18191b, wood: 0x8a5a2b, key: 0x26282c, white: 0xe6e4de, drum: 0x7a1f24, metal: 0xb8a25a, riser: 0x24211f };
+const C = { frame: 0x2a2c30, seat: 0xb9b4aa, stand: 0x18191b, wood: 0x8a5a2b, key: 0x26282c, white: 0xe6e4de, drum: 0x7a1f24, metal: 0xb8a25a, riser: 0x24211f, body: 0x8c8f96, skin: 0xc8a88c };
 
 /** 색깔별로 도형을 모으는 통. add(geo, color, 위치, 회전)로 넣고 build(mat)로 메시를 만든다 */
 export class Kit {
@@ -80,4 +80,27 @@ export function drumKit(k) {
     k.cyl(0.011, y, C.stand, [x, H + y / 2, z]).cyl(r, 0.008, C.metal, [x, H + y, z], [0.12, 0, 0]);
   }
   k.cyl(0.16, 0.06, C.frame, [-0.03, H + 0.5, -0.72]).cyl(0.015, 0.48, C.stand, [-0.03, H + 0.24, -0.72]);   // 의자
+}
+
+/** 서 있는 사람(키 1.7m). 정면 +Z. y0 = 발이 놓인 높이 */
+export function personStanding(k, y0 = 0) {
+  for (const s of [-1, 1]) {
+    k.box(0.14, 0.86, 0.16, C.body, [s * 0.1, y0 + 0.43, 0]);            // 다리
+    k.box(0.09, 0.6, 0.11, C.body, [s * 0.25, y0 + 1.13, 0]);            // 팔
+  }
+  k.box(0.4, 0.58, 0.22, C.body, [0, y0 + 1.15, 0]);                     // 몸통
+  k.add(new THREE.SphereGeometry(0.115, 14, 10), C.skin, [0, y0 + 1.585, 0]);
+}
+
+/** 앉은 사람(앉은 머리 높이 약 seat + 0.86). 원점이 의자 중심, 정면 +Z. seat = 좌판 높이, y0 = 의자가 놓인 높이 */
+export function personSeated(k, seat = 0.45, y0 = 0) {
+  const h = y0 + seat;
+  for (const s of [-1, 1]) {
+    k.box(0.15, 0.14, 0.46, C.body, [s * 0.1, h + 0.09, 0.16]);          // 허벅지
+    k.box(0.13, seat + 0.02, 0.14, C.body, [s * 0.1, y0 + (seat + 0.02) / 2, 0.36]);   // 정강이
+    k.box(0.09, 0.34, 0.11, C.body, [s * 0.25, h + 0.5, 0]);             // 위팔
+    k.box(0.09, 0.1, 0.32, C.body, [s * 0.25, h + 0.3, 0.14]);           // 아래팔(앞으로)
+  }
+  k.box(0.4, 0.56, 0.22, C.body, [0, h + 0.42, -0.04]);                  // 몸통
+  k.add(new THREE.SphereGeometry(0.115, 14, 10), C.skin, [0, h + 0.845, -0.02]);
 }
