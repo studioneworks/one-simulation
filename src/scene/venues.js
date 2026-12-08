@@ -156,7 +156,9 @@ function buildHall(d, mat) {
     const rest = houseEnd - z0;
     box(d.houseHalf * 2, top + d.houseDrop, rest, 0, -d.houseDrop, z0 + rest / 2, 0x3a3532);
   }
-  g.add(buildSeats(d, mat));
+  const seats = buildSeats(d, mat);
+  seats.userData.house = true;   // 무대 뷰에서는 숨긴다(카메라가 객석 뒤쪽에 서므로 앞을 가리지 않게)
+  g.add(seats);
 
   // 배튼(파이프): 배튼 표의 47개 위치. 높이는 도면에 없어 기본 9m로 표시
   const pipeGeo = new THREE.CylinderGeometry(0.024, 0.024, d.pipeHalf * 2, 8);

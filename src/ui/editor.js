@@ -84,7 +84,28 @@ export async function openEditor(app, project, { readOnly = false }) {
   const onFsChange = () => { if (ui.present && !(document.fullscreenElement || document.webkitFullscreenElement) && !STANDALONE) setPresent(false); };
   document.addEventListener('fullscreenchange', onFsChange);
   document.addEventListener('webkitfullscreenchange', onFsChange);
-  const elChips = h('div.chips', elFull, elNav);
+  // 무대 뷰: 객석 정면에서 투사 화면과 무대(배우)만. 프로젝터·투사 범위 선·격자·라벨은 숨기고 객석 조명을 끈 상태로 그린다
+  const elStageBtn = h('button.navchip', { title: '객석 정면에서 무대와 투사 영상만 봅니다 — 프로젝터·선·격자·라벨 숨김 (V)', onclick: () => setStage(!ui.stage) });
+  const elEdges = h('button.navchip', { title: '투사 화면 가장자리의 테두리 선', onclick: () => {
+    if (ui.stage) { ui.stageEdges = !ui.stageEdges; engine.setStageEdges(ui.stageEdges); drawStageChips(); }
+    else setSettings({ showEdges: project.settings.showEdges === false }, false);
+  } });
+  function setStage(on) {
+    ui.stage = !!on;
+    if (ui.stage && ui.measure) setMeasure(false);
+    if (ui.stage) { ui.stageEdges = false; engine.setLensView(null); }
+    engine.setStageView(ui.stage);
+    root.classList.toggle('stageview', ui.stage);
+    if (!ui.stage && ui.lensId) engine.setLensView(ui.lensId, ui.lensExpanded);
+    drawStageChips(); drawLegend(); drawLensBar(); drawHint(); drawFall();
+  }
+  function drawStageChips() {
+    fill(elStageBtn, '무대 뷰 ', h('b', ui.stage ? '끄기' : '보기'));
+    elStageBtn.classList.toggle('on', !!ui.stage);
+    const on = ui.stage ? ui.stageEdges : project.settings.showEdges !== false;
+    fill(elEdges, '테두리 선 ', h('b', on ? '켬' : '끔'));
+  }
+  const elChips = h('div.chips', elStageBtn, elEdges, elFull, elNav);
   elStage.append(elChips);
   const elFall = h('button.navchip.fall', { title: '배치·테스트 패턴 화면에 거리와 입사각에 따른 밝기 감소를 반영합니다 (히트맵 수치는 항상 반영)', onclick: () => setSettings({ falloff: project.settings.falloff === false }) });
   elChips.append(elFall);
@@ -93,9 +114,10 @@ export async function openEditor(app, project, { readOnly = false }) {
   engine.setSnap(ui.snap);
   function drawSnap() { fill(elSnap, '스냅 ', h('b', ui.snap ? `${ui.snap} m` : '끔')); }
   drawSnap();
+  drawStageChips();
   function drawFall() {
     const s = project.settings;
-    elFall.hidden = !['layout', 'pattern'].includes(s.mode);
+    elFall.hidden = !!ui.stage || !['layout', 'pattern'].includes(s.mode);
     fill(elFall, '거리 밝기 ', h('b', s.falloff === false ? '끔' : '켬'));
   }
   drawFall();
@@ -245,11 +267,12 @@ export async function openEditor(app, project, { readOnly = false }) {
     if (redraw) { drawLeft(); drawRight(); }
   }
   function setSettings(patch, redraw = true) {
+    if (ui.stage && 'mode' in patch) setStage(false);   // 모드를 고르면 무대 뷰에서 나와 그 모드로
     Object.assign(project.settings, patch);
     engine.applySettings();
     engine._rebuildLabels();
     if (!readOnly) save();
-    drawFall();
+    drawFall(); drawStageChips();
     if (redraw) { drawTop(); drawLegend(); drawRight(); }
   }
 
@@ -506,7 +529,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   // ── 단축키 안내 ──────────────────────────────────────
   function openKeys() {
     const rows = [
-      ['W / E', '이동 / 회전 기즈모'], ['F', '선택한 것 가까이 보기 (선택 없으면 전체)'], ['M', '줄자 켜기 / 끄기'], ['P', '스크린샷 (마지막에 고른 배율로 PNG 저장)'],
+      ['W / E', '이동 / 회전 기즈모'], ['F', '선택한 것 가까이 보기 (선택 없으면 전체)'], ['M', '줄자 켜기 / 끄기'], ['P', '스크린샷 (마지막에 고른 배율로 PNG 저장)'], ['V', '무대 뷰 켜기 / 끄기 (객석 정면, 무대와 영상만)'],
       ['1 – 9', '저장한 시점으로 이동'], ['Ctrl/⌘ + Z', '실행 취소'], ['Ctrl/⌘ + D', '복제'], ['Ctrl/⌘ + S', '저장'],
       ['Delete', '선택한 것 삭제'], ['Esc', '선택 해제 · 렌즈 뷰 · 줄자 닫기'], ['?', '이 안내 열기'],
       ['우클릭 드래그 + WASD/QE', '언리얼식 둘러보기와 이동 (휠로 속도)'], ['Alt + 드래그', '오빗'], ['휠클릭 드래그', '팬'],
@@ -968,7 +991,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   // ── 뷰포트 오버레이 ─────────────────────────────────
   function drawLegend() {
     const s = project.settings;
-    if (!HEAT.includes(s.mode) || !scale) { elLegend.hidden = true; return; }
+    if (ui.stage || !HEAT.includes(s.mode) || !scale) { elLegend.hidden = true; return; }
     elLegend.hidden = false;
     let grad, ticks, title;
     if (s.mode === 'density') {
@@ -999,8 +1022,8 @@ export async function openEditor(app, project, { readOnly = false }) {
   }
   function drawLensBar() {
     const p = ui.lensId && P(ui.lensId);
-    elLensBar.hidden = !p;
-    if (!p) return;
+    elLensBar.hidden = !p || !!ui.stage;
+    if (!p || ui.stage) return;
     fill(elLensBar, h('i.dot', { style: { background: p.color } }), h('span', `렌즈 뷰 · ${p.name}`),
       h('button.iconbtn.sm', { title: ui.lensExpanded ? '작게' : '크게', onclick: () => setLens(p.id, !ui.lensExpanded) }, icon(I.expand, 13)),
       h('button.iconbtn.sm', { title: '닫기', onclick: () => setLens(null) }, icon(I.close, 13)),
@@ -1032,9 +1055,9 @@ export async function openEditor(app, project, { readOnly = false }) {
     Object.assign(elLensBar.style, { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.w}px`, height: `${rect.h}px` });
   }
   function drawHint(text) {
-    elHint.classList.toggle('top', !!ui.lensId && !ui.lensExpanded);   // 렌즈 미리보기가 왼쪽 아래를 쓰는 동안은 위로
+    elHint.classList.toggle('top', (!!ui.lensId && !ui.lensExpanded) || !!ui.stage);   // 렌즈 미리보기가 왼쪽 아래를 쓰는 동안은 위로
     const edit = readOnly ? '' : ' · W/E: 이동/회전 기즈모';
-    elHint.textContent = text || (ui.measure ? (engine.measure?.a ? '줄자: 두 번째 지점을 클릭하세요 · Esc: 끝내기' : '줄자: 표면이나 프로젝터를 클릭해 첫 지점을 찍으세요 · Esc: 끝내기')
+    elHint.textContent = text || (ui.stage ? '무대 뷰 · V/Esc: 끄기 · F: 정면 다시 맞추기 · P: 스크린샷' : ui.measure ? (engine.measure?.a ? '줄자: 두 번째 지점을 클릭하세요 · Esc: 끝내기' : '줄자: 표면이나 프로젝터를 클릭해 첫 지점을 찍으세요 · Esc: 끝내기')
       : ui.lensExpanded ? 'Esc: 렌즈 뷰 닫기'
       : TOUCH ? (ui.nav === 'unreal' ? `한 손가락: 둘러보기 · 두 손가락: 이동 · 핀치: 앞뒤 이동 · 탭: 선택${edit}` : `한 손가락: 회전 · 핀치: 줌 · 두 손가락 드래그: 이동 · 탭: 선택${edit}`)
       : ui.nav === 'unreal' ? `우클릭 드래그: 둘러보기 (+WASD/QE 이동, 휠 속도) · Alt+드래그: 오빗 · 휠클릭: 팬 · F: 포커스${edit}`
@@ -1088,12 +1111,14 @@ export async function openEditor(app, project, { readOnly = false }) {
     else if (e.ctrlKey || e.metaKey) return;
     else if (k === 'w' && !readOnly) setGizmo('translate');
     else if (k === 'e' && !readOnly) setGizmo('rotate');
-    else if (k === 'f') engine.frameSelection();
+    else if (k === 'f') { if (ui.stage) engine.frameStage(); else engine.frameSelection(); }
+    else if (k === 'v') setStage(!ui.stage);
     else if (k === 'm' && !readOnly) setMeasure(!ui.measure);
     else if (k === 'p') takeScreenshot();
     else if (e.key === '?') openKeys();
     else if (/^[1-9]$/.test(k) && project.views?.[+k - 1]) engine.setView(project.views[+k - 1]);
     else if (k === 'delete' || k === 'backspace') { if (ui.sel && !(ui.sel.kind === 'object' && O(ui.sel.id)?.type === 'ground')) removeSel(); }
+    else if (k === 'escape' && ui.stage) setStage(false);
     else if (k === 'escape' && ui.present) setPresent(false);
     else if (k === 'escape' && ui.measure) setMeasure(false);
     else if (k === 'escape') { if (ui.lensExpanded) setLens(ui.lensId, false); else engine.select(null); }

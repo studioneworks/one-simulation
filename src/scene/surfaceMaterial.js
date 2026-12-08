@@ -42,6 +42,8 @@ uniform float uDevRange;
 uniform float uAmbient;
 uniform float uBlend;     // 1: 겹친 구간을 화면 가장자리 거리 비율로 나눠 합이 일정하게(엣지 블렌딩)
 uniform float uFalloff;   // 1: 배치·테스트 패턴에 거리·각도 밝기 반영
+uniform float uEdges;     // 1: 투사 화면 테두리 선 표시
+uniform vec4 uStage;      // 무대 뷰 조명: xyz = 객석 위쪽에서 무대를 비추는 방향(표면 → 조명), w = 무대 바닥 높이
 uniform vec3 uBase;
 uniform sampler2D uMap;      // 모델의 디퓨즈 텍스처(없으면 흰색)
 uniform float uUseMap;
@@ -161,6 +163,10 @@ ${unroll((i) => `
   } else if (uMode == 1) {
     // 영상이 맺힌 곳은 표면 자체의 밝기를 낮춘다(흰 막에서 영상의 어두운 부분이 회색으로 뜨지 않게)
     col = base * mix(0.30, 0.05, min(cover, 1.0)) + pattern * (0.55 + 0.45 * shade);
+  } else if (uMode == 6) {
+    // 무대 뷰: 객석 조명을 끈 공연 상태. 표면 고유색은 거의 꺼지고 투사 영상과 무대 앞쪽 조명(배우 높이까지)만 남는다
+    float key = max(dot(N, uStage.xyz), 0.0) * (1.0 - smoothstep(2.2, 3.4, vWorld.y - uStage.w));
+    col = albedo * (0.02 + 0.38 * key) * mix(1.0, 0.12, min(cover, 1.0)) + pattern * (0.7 + 0.3 * shade);
   } else if (uMode == 5) {
     col = px > 1e8 ? base * 0.28 : pow(turbo(px / max(uMaxPx, 1e-3)), vec3(2.2)) * (0.72 + 0.28 * shade);
   } else {
@@ -176,8 +182,8 @@ ${unroll((i) => `
       col = pow(turbo(t), vec3(2.2)) * (0.72 + 0.28 * shade);
     }
   }
-  col = mix(col, vec3(1.0), edge * 0.35);
-  col = mix(col, vec3(1.0, 0.78, 0.25), selEdge * 0.9);
+  col = mix(col, vec3(1.0), edge * 0.35 * uEdges);
+  col = mix(col, vec3(1.0, 0.78, 0.25), selEdge * 0.9 * uEdges);
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }`;
@@ -202,6 +208,8 @@ export function createSharedUniforms() {
     uFalloff: { value: 1 },
     uBlend: { value: 0 },
     uSelected: { value: -1 },
+    uEdges: { value: 1 },
+    uStage: { value: new THREE.Vector4(0, 0.6, 0.8, 0) },
     uMaxLux: { value: 1000 },
     uTarget: { value: 500 },
     uDevRange: { value: 0.5 },

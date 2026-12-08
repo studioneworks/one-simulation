@@ -386,7 +386,9 @@ export class Engine {
 
   applySettings() {
     const s = this.project.settings;
-    this.shared.uMode.value = MODES[s.mode] ?? 0;
+    this.shared.uMode.value = this.stage ? 6 : MODES[s.mode] ?? 0;
+    this.shared.uEdges.value = (this.stage ? this.stage.edges : s.showEdges !== false) ? 1 : 0;
+    this.scene.background.set(this.stage ? 0x000000 : 0x15171b);
     this.shared.uFalloff.value = s.falloff === false ? 0 : 1;
     this.shared.uBlend.value = s.blend ? 1 : 0;
     for (const rig of this.rigs.values()) rig.frustum.visible = s.showFrustum !== false;   // 투사 범위 선
@@ -705,6 +707,7 @@ export class Engine {
 
   /** 화면 지점(e: clientX/Y, p: NDC)의 조도를 onHover로 알린다. 히트맵 모드가 아니면 숨김 */
   _hoverAt(e, p) {
+    if (this.stage) return this.cb.onHover?.(null);
     const mode = this.project?.settings.mode;
     if (this.lens.expanded || !['absolute', 'norm', 'deviation', 'density'].includes(mode)) return this.cb.onHover?.(null);
     const rc = this.raycaster;
@@ -915,6 +918,7 @@ export class Engine {
   _render() {
     const r = this.renderer;
     const w = this.container.clientWidth, h = this.container.clientHeight;
+    if (this.stage) return this._renderStage(w, h);
     const lensRig = this.lens.id && this.rigs.get(this.lens.id);
     r.setScissorTest(false);
     r.setViewport(0, 0, w, h);
@@ -940,6 +944,115 @@ export class Engine {
       this.lensRect = rect;
     }
     this.cb.onFrame?.(this.lensRect);
+  }
+
+  /** 무대 뷰: 프로젝터·투사 범위 선·격자·줄자·기즈모·라벨 없이 무대만 */
+  _renderStage(w, h) {
+    const r = this.renderer;
+    const gv = this.gizmoHelper?.visible;
+    this.helperRoot.visible = false; this.rigRoot.visible = false;
+    if (this.gizmoHelper) this.gizmoHelper.visible = false;
+    const sel = this.shared.uSelected.value;
+    this.shared.uSelected.value = -1;
+    const house = [];
+    this.surfaceRoot.traverse((o) => { if (o.userData.house && o.visible) { house.push(o); o.visible = false; } });
+    r.setScissorTest(false);
+    r.setViewport(0, 0, w, h);
+    r.clear();
+    r.render(this.scene, this.camera);
+    this.shared.uSelected.value = sel;
+    for (const o of house) o.visible = true;
+    this.helperRoot.visible = true; this.rigRoot.visible = true;
+    if (this.gizmoHelper) this.gizmoHelper.visible = gv;
+    this.lensRect = null;
+    this.cb.onFrame?.(null);
+  }
+
+  /**
+   * 무대 뷰 켜고 끄기. 켜면 지금 시점을 기억해 두고 객석 정면에서 투사 화면과 그 아래 무대 바닥이 꽉 차게 맞춘다.
+   * 끄면 원래 시점과 화각으로 돌아간다.
+   */
+  setStageView(on) {
+    if (!!on === !!this.stage) return;
+    if (on) {
+      this.stage = { prev: this.getView(), fov: this.camera.fov, edges: false };
+      this.frameStage();
+    } else {
+      const { prev, fov } = this.stage;
+      this.stage = null;
+      this.camera.fov = fov; this.camera.updateProjectionMatrix();
+      this.setView(prev);
+    }
+    this.labelLayer.hidden = !!on;
+    this._syncNav();
+    if (this.project) this.applySettings();
+  }
+  setStageEdges(on) { if (this.stage) { this.stage.edges = !!on; this.applySettings(); } }
+
+  /** 투사 화면(없으면 씬 전체)을 정면에서, 무대 바닥까지 들어오게 맞춘다 */
+  frameStage() {
+    if (!this.project) return;
+    this.scene.updateMatrixWorld(true);
+    const pts = [], normal = new THREE.Vector3();
+    for (const rig of this.activeRigs()) {
+      const c = this.castImagePoint(rig, 0.5, 0.5);
+      if (!c) continue;
+      const toP = rig.group.getWorldPosition(new THREE.Vector3()).sub(c.point);
+      normal.addScaledVector(c.normal, c.normal.dot(toP) < 0 ? -1 : 1);   // 프로젝터가 있는 쪽(앞 투사면 객석 쪽)
+      pts.push(c.point);
+      for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1], [0.5, 0], [0.5, 1], [0, 0.5], [1, 0.5]]) {
+        const hit = this.castImagePoint(rig, u, v);
+        if (hit) pts.push(hit.point);
+      }
+    }
+    normal.y = 0;
+    if (normal.lengthSq() < 1e-6) normal.set(0, 0, 1);
+    normal.normalize();
+    if (!pts.length) {   // 프로젝터가 없거나 아무 데도 안 닿음: 보이는 오브젝트 전체
+      const box = new THREE.Box3();
+      for (const g of this.objs.values()) {
+        const o = this.project.objects.find((x) => x.id === g.userData.objId);
+        if (o && o.type !== 'ground' && g.visible) box.expandByObject(g);
+      }
+      if (box.isEmpty()) box.set(new THREE.Vector3(-8, 0, -2), new THREE.Vector3(8, 6, 2));
+      for (let i = 0; i < 8; i++) pts.push(new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z));
+    }
+    // 화면 아래의 무대 바닥: 화면 앞 0.5m에서 아래로 쏜 첫 면
+    let floorY = Infinity;
+    const down = new THREE.Vector3(0, -1, 0);
+    for (const p of pts.slice()) {
+      const hit = this._hit(p.clone().addScaledVector(normal, 0.5).setY(p.y + 0.05), down);
+      if (hit && hit.point.y < floorY) floorY = hit.point.y;
+    }
+    if (floorY === Infinity) floorY = Math.min(...pts.map((p) => p.y));
+    // 정면 기준 좌우(right)·위(y)·앞(normal) 좌표로 범위를 잰다
+    const right = new THREE.Vector3(0, 1, 0).cross(normal).normalize();
+    let x0 = Infinity, x1 = -Infinity, y1 = -Infinity, back = Infinity;
+    for (const p of pts) {
+      const x = p.dot(right);
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y1 = Math.max(y1, p.y); back = Math.min(back, p.dot(normal));
+    }
+    const y0 = Math.min(floorY, y1 - 1), cx = (x0 + x1) / 2;
+    // 무대 앞 끝: 화면 아래에서 객석 쪽으로 가며 바닥이 같은 높이로 이어지는 데까지. 앞 끝 바닥까지 아래쪽에 들어오게 한다(그 위에 선 배우 발이 잘리지 않게)
+    const base = right.clone().multiplyScalar(cx).addScaledVector(normal, back);
+    let edge = back;
+    for (let d = 0.5; d < 30; d += 0.25) {
+      const o = base.clone().addScaledVector(normal, d).setY(floorY + 0.3);
+      const hit = this._hit(o, down, 1);
+      if (!hit || hit.point.y < floorY - 0.1) break;
+      edge = back + d;
+    }
+    const fit = [...pts.map((p) => [p.dot(right), p.y, p.dot(normal)]), [x0, y0, back], [x1, y0, back], [cx, y0, edge]];
+    // 정면 원근 맞춤: 화면 높이 가운데를 수평으로 바라보는 카메라가 모든 점을 담는 가장 가까운 거리
+    const fov = 30, t = Math.tan((fov * D2R) / 2), margin = 1.05, cy = (y0 + y1) / 2, a = this.camera.aspect;
+    let camN = edge + 2;
+    for (const [x, y, n] of fit) camN = Math.max(camN, n + margin * Math.max(Math.abs(x - cx) / (t * a), Math.abs(y - cy) / t));
+    const target = right.clone().multiplyScalar(cx).addScaledVector(normal, back).setY(cy);
+    const pos = right.clone().multiplyScalar(cx).addScaledVector(normal, camN).setY(cy);
+    this.camera.fov = fov;
+    this.camera.far = Math.max(this.camera.far, (camN - back) * 4); this.camera.updateProjectionMatrix();
+    this.setView({ pos: pos.toArray(), target: target.toArray() });
+    this.shared.uStage.value.set(normal.x * 0.8, 0.6, normal.z * 0.8, floorY);
   }
 
   _renderLens(rig, rect, h) {
