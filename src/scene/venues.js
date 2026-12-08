@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Kit, chair, musicStand, keyboard, stringOnStand, clarinet, drumKit } from './props.js';
+import { Kit, chair, musicStand, keyboard, stringOnStand, clarinet, drumKit, personStanding, personSeated } from './props.js';
 
 // 극장(공연장) 도면에서 옮긴 무대 모델.
 // 좌표: x = 무대 좌우(객석에서 보아 오른쪽 +), y = 무대 바닥 기준 높이, z = 방화막(Fire Curtain) 선 0, 객석 쪽 +, 무대 안쪽 −. 단위 m.
@@ -75,9 +75,23 @@ function buildBand(d, mat) {
   return k.build(mat);
 }
 
+/** 사람 모형: 낭독자는 보면대 앞에 서고, 연주자는 의자에 앉아 자기 보면대를 본다. 기타·베이스는 도면대로 서서 연주 */
+function buildPeople(d, mat) {
+  const k = new Kit(), deg = (dx, dz) => (Math.atan2(dx, dz) * 180) / Math.PI;
+  for (const [x, z] of d.readers) personStanding(k.at(x, z + d.standGap - 0.42));
+  for (const [cx, cz, sx, sz] of d.players) personSeated(k.at(cx, cz, deg(sx - cx, sz - cz)));
+  for (const [x, z] of d.guitars) personStanding(k.at(x, z - 0.45));
+  for (const [, , rot, cx, cz] of d.keys) personSeated(k.at(cx, cz, rot));
+  // 드러머: 드럼 단(높이 0.2) 위 의자(좌판 0.53)
+  const [dx, dz, rot] = d.drums, a = (rot * Math.PI) / 180, lx = -0.03, lz = -0.72;
+  personSeated(k.at(dx + lx * Math.cos(a) + lz * Math.sin(a), dz - lx * Math.sin(a) + lz * Math.cos(a), rot), 0.53, 0.2);
+  return k.build(mat);
+}
+
 export const VENUES = {
   'arabian-2026': { name: '아라비안 나이트 리딩 공연 극장', build: (mat) => buildHall(ARABIAN, mat) },
   'arabian-2026-band': { name: '의자·보면대·악기 (도면 배치)', build: (mat) => buildBand(ARABIAN_BAND, mat) },
+  'arabian-2026-people': { name: '사람 (낭독자 14 · 연주자 10)', build: (mat) => buildPeople(ARABIAN_BAND, mat) },
 };
 export const buildVenue = (key, mat) => (VENUES[key] || VENUES['arabian-2026']).build(mat);
 
