@@ -327,7 +327,7 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
   out.settings = {
     mode: MODES.includes(st.mode) ? st.mode : 'layout',
     maxLux: optNum(st.maxLux, 1, 1e7), maxPx: optNum(st.maxPx, 0.1, 1000), target: optNum(st.target, 1, 1e7),
-    devRange: num(st.devRange, 50, 5, 200), ambient: num(st.ambient, 0, 0, 1e6), showPoints: st.showPoints !== false, falloff: st.falloff !== false, blend: st.blend === true, showDims: st.showDims !== false, showFrustum: st.showFrustum !== false,
+    devRange: num(st.devRange, 50, 5, 200), ambient: num(st.ambient, 0, 0, 1e6), showPoints: st.showPoints !== false, falloff: st.falloff !== false, blend: st.blend === true, showDims: st.showDims !== false, showEdges: st.showEdges !== false, showFrustum: st.showFrustum !== false,
   };
   if (!out.objects.some((o) => o.type === 'ground')) out.objects.unshift({ id: uid(), type: 'ground', name: '바닥', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, size: [80, 80], visible: true });
   return out;
