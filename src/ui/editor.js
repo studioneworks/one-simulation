@@ -128,15 +128,37 @@ export async function openEditor(app, project, { readOnly = false }) {
   let warnedSave = false;
   /** 프로젝트(+가져온 3D 모델)를 .onesim 파일 하나로 저장. 지원 브라우저에서는 같은 파일에 덮어쓴다 */
   /** 지금 3D 화면을 PNG로 저장(맥 앱은 저장 대화상자, 브라우저는 다운로드, 아이패드는 공유·파일 저장, 미리보기는 클립보드) */
-  async function takeScreenshot() {
+  const SHOT_SCALES = [[1, '화면 크기'], [2, '2배 (고화질)'], [4, '4배 (인쇄용)']];
+  const shotScale = () => { const v = +localStorage.getItem('onesim.shotScale'); return SHOT_SCALES.some(([k]) => k === v) ? v : 2; };
+  /** 카메라 버튼: 배율을 고르는 작은 메뉴. 고른 배율은 기억해서 P 키에도 쓴다 */
+  function openShotMenu(e) {
+    e.stopPropagation();
+    document.querySelector('.shotmenu')?.remove();
+    const b = e.currentTarget.getBoundingClientRect();
+    const close = () => { menu.remove(); window.removeEventListener('pointerdown', away, true); };
+    const away = (ev) => { if (!menu.contains(ev.target)) close(); };
+    const cur = shotScale();
+    const menu = h('div.shotmenu', { style: { top: `${b.bottom + 6}px`, right: `${Math.max(8, innerWidth - b.right)}px` } },
+      h('div.shotmenu-head', '스크린샷 (PNG)'),
+      SHOT_SCALES.map(([k, label]) => h(`button${k === cur ? '.on' : ''}`, { onclick: () => { localStorage.setItem('onesim.shotScale', k); close(); takeScreenshot(k); } },
+        label, h('small', shotSize(k)))));
+    document.body.append(menu);
+    setTimeout(() => window.addEventListener('pointerdown', away, true));
+  }
+  function shotSize(k) {
+    const c = engine.renderer.domElement, lim = Math.min(8192, engine.renderer.capabilities.maxTextureSize);
+    const s = Math.max(1, Math.min(k, lim / Math.max(c.width, c.height)));
+    return `${Math.round(c.width * s)} × ${Math.round(c.height * s)}`;
+  }
+  async function takeScreenshot(scale = shotScale()) {
     if (ui.shooting) return;
     ui.shooting = true;
     try {
       if (EMBED) {   // 미리보기는 다운로드가 막혀 있다. 클릭 직후에 Promise째 넘겨야 클립보드 권한이 유지된다
-        await navigator.clipboard.write([new ClipboardItem({ 'image/png': engine.screenshot() })]);
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': engine.screenshot(scale) })]);
         return toast('스크린샷을 클립보드에 복사했습니다.');
       }
-      const blob = await engine.screenshot();
+      const blob = await engine.screenshot(scale);
       const d = new Date(), z = (n) => String(n).padStart(2, '0');
       const stamp = `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`;
       const name = `${project.name.replace(/[\\/:*?"<>|]/g, '_')} ${stamp}`;
@@ -484,7 +506,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   // ── 단축키 안내 ──────────────────────────────────────
   function openKeys() {
     const rows = [
-      ['W / E', '이동 / 회전 기즈모'], ['F', '선택한 것 가까이 보기 (선택 없으면 전체)'], ['M', '줄자 켜기 / 끄기'], ['P', '스크린샷 (PNG 저장)'],
+      ['W / E', '이동 / 회전 기즈모'], ['F', '선택한 것 가까이 보기 (선택 없으면 전체)'], ['M', '줄자 켜기 / 끄기'], ['P', '스크린샷 (마지막에 고른 배율로 PNG 저장)'],
       ['1 – 9', '저장한 시점으로 이동'], ['Ctrl/⌘ + Z', '실행 취소'], ['Ctrl/⌘ + D', '복제'], ['Ctrl/⌘ + S', '저장'],
       ['Delete', '선택한 것 삭제'], ['Esc', '선택 해제 · 렌즈 뷰 · 줄자 닫기'], ['?', '이 안내 열기'],
       ['우클릭 드래그 + WASD/QE', '언리얼식 둘러보기와 이동 (휠로 속도)'], ['Alt + 드래그', '오빗'], ['휠클릭 드래그', '팬'],
@@ -527,7 +549,7 @@ export async function openEditor(app, project, { readOnly = false }) {
         !readOnly && h('button.iconbtn', { title: '실행 취소 (Ctrl+Z)', onclick: undo }, icon(I.undo)),
         !readOnly && h(`button.iconbtn${ui.measure ? '.accent' : ''}`, { title: '줄자 (M) — 두 지점을 클릭해 거리 재기', onclick: () => setMeasure(!ui.measure) }, icon(I.ruler)),
         h('button.iconbtn', { title: '전체 보기 (F)', onclick: () => engine.frameAll() }, icon(I.frame)),
-        h('button.iconbtn', { title: '스크린샷 (P) — 지금 3D 화면을 PNG로 저장', onclick: takeScreenshot }, icon(I.camera)),
+        h('button.iconbtn', { title: '스크린샷 (P) — 지금 3D 화면을 PNG로 저장', onclick: openShotMenu }, icon(I.camera)),
         h('button.iconbtn', { title: '단축키 안내 (?)', onclick: openKeys }, icon(I.help)),
         !readOnly && !EMBED && h('button.btn', { title: DESKTOP ? '프로젝트 폴더에 지금 저장 (⌘S) · 다른 곳으로 내보내기는 ⇧⌘S' : '프로젝트와 3D 모델을 파일 하나로 저장 (Ctrl+S)', onclick: (e) => saveFile(DESKTOP && e.shiftKey) }, icon(I.save), DESKTOP ? '저장' : '파일 저장'),
         h('button.btn', { onclick: () => openReport({ project, engine, variants: variantSummaries(), stats: engine.stats || stats, scale, readOnly, onChange: save }) }, icon(I.doc), '리포트'),

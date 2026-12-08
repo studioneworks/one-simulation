@@ -991,10 +991,18 @@ export class Engine {
     return c.toDataURL('image/jpeg', 0.85);
   }
 
-  /** 지금 3D 화면을 원본 해상도 PNG로 (이동·회전 기즈모는 빼고 찍는다) */
-  screenshot() {
+  /**
+   * 지금 3D 화면을 PNG로 (이동·회전 기즈모는 빼고 찍는다).
+   * scale > 1이면 같은 구도를 화면 해상도의 scale배 픽셀로 다시 렌더링한다(GPU 한도에 맞춰 줄임).
+   */
+  screenshot(scale = 1) {
     const prev = this.gizmoHelper?.visible;
     if (this.gizmoHelper) this.gizmoHelper.visible = false;
+    const r = this.renderer, pr = r.getPixelRatio();
+    const w = this.container.clientWidth || 1, h = this.container.clientHeight || 1;
+    const limit = Math.min(8192, r.capabilities.maxTextureSize);
+    const s = Math.max(1, Math.min(scale, limit / (Math.max(w, h) * pr)));
+    if (s > 1) { r.setPixelRatio(pr * s); r.setSize(w, h); }
     this._render();
     if (this.gizmoHelper) this.gizmoHelper.visible = prev;
     // preserveDrawingBuffer라 다음 프레임 전까지 버퍼가 남아 있다. 2D 캔버스로 옮겨 두고 PNG로 굽는다
@@ -1002,6 +1010,7 @@ export class Engine {
     const c = document.createElement('canvas');
     c.width = src.width; c.height = src.height;
     c.getContext('2d').drawImage(src, 0, 0);
+    if (s > 1) { r.setPixelRatio(pr); r.setSize(w, h); this._render(); }
     return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('PNG 변환 실패'))), 'image/png'));
   }
 
