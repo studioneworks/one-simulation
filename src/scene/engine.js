@@ -991,6 +991,20 @@ export class Engine {
     return c.toDataURL('image/jpeg', 0.85);
   }
 
+  /** 지금 3D 화면을 원본 해상도 PNG로 (이동·회전 기즈모는 빼고 찍는다) */
+  screenshot() {
+    const prev = this.gizmoHelper?.visible;
+    if (this.gizmoHelper) this.gizmoHelper.visible = false;
+    this._render();
+    if (this.gizmoHelper) this.gizmoHelper.visible = prev;
+    // preserveDrawingBuffer라 다음 프레임 전까지 버퍼가 남아 있다. 2D 캔버스로 옮겨 두고 PNG로 굽는다
+    const src = this.renderer.domElement;
+    const c = document.createElement('canvas');
+    c.width = src.width; c.height = src.height;
+    c.getContext('2d').drawImage(src, 0, 0);
+    return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('PNG 변환 실패'))), 'image/png'));
+  }
+
   /** 본체(렌즈·행잉 리그 제외)의 월드 기준 최저·최고 높이 — 설치 간격 확인용 */
   bodyExtent(id) {
     const rig = this.rigs.get(id);

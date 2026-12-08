@@ -12,6 +12,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Manager, State};
@@ -343,9 +344,10 @@ fn take_pending(state: State<AppState>) -> R<Vec<String>> {
 /// 저장 대화상자로 라이브러리 밖에 사본 내보내기
 #[tauri::command]
 async fn export_file(app: AppHandle, name: String, contents: String, ext: Option<String>) -> R<Option<String>> {
-    // 내보낼 수 있는 형식은 프로젝트 파일과 장비 목록(CSV)뿐
+    // 내보낼 수 있는 형식은 프로젝트 파일, 장비 목록(CSV), 스크린샷(PNG, base64로 받음)뿐
     let (ext, title, label) = match ext.as_deref() {
         Some("csv") => ("csv", "장비 목록 내보내기", "CSV"),
+        Some("png") => ("png", "스크린샷 저장", "PNG 이미지"),
         _ => ("onesim", "프로젝트 내보내기", "One Simulation 프로젝트"),
     };
     let Some(picked) = app
@@ -358,8 +360,13 @@ async fn export_file(app: AppHandle, name: String, contents: String, ext: Option
     else {
         return Ok(None);
     };
+    let bytes = if ext == "png" {
+        base64::engine::general_purpose::STANDARD.decode(contents.as_bytes()).map_err(err)?
+    } else {
+        contents.into_bytes()
+    };
     let path = picked.into_path().map_err(err)?;
-    fs::write(&path, contents).map_err(err)?;
+    fs::write(&path, bytes).map_err(err)?;
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
