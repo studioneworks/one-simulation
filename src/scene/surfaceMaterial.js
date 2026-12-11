@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { MAX_LIGHTS, LIGHT_NEAR, LIGHT_FAR } from './lights.js';
+import { MAX_LIGHTS, LIGHT_ROWS, LIGHT_NEAR, LIGHT_FAR } from './lights.js';
+
+const CELL = `vec2(0.25, ${(1 / LIGHT_ROWS).toFixed(4)})`;
 
 export const MAX_PROJECTORS = 8;
 export const MODES = { layout: 0, pattern: 1, absolute: 2, norm: 3, deviation: 4, density: 5 };
@@ -84,8 +86,10 @@ uniform float uWork;      // 작업등(전체 밝기) 0..1
 uniform mat4 uLPV[${MAX_LIGHTS}];
 uniform vec3 uLPos[${MAX_LIGHTS}];
 uniform vec3 uLDir[${MAX_LIGHTS}];
-uniform vec3 uLColor[${MAX_LIGHTS}];    // 색 × 밝기
-uniform vec4 uLCone[${MAX_LIGHTS}];     // x: 바깥 원뿔 cos, y: 안쪽 원뿔 cos, z: 그림자 사용
+uniform vec3 uLColor[${MAX_LIGHTS}];    // 색 × 광도(cd) ÷ 노출 조도(lx): 거리 1m에서의 화면 밝기
+uniform vec4 uLCone[${MAX_LIGHTS}];     // x: 바깥 원뿔 cos, y: 안쪽 원뿔 cos, z: 그림자 사용, w: 그림자 화면 좌표 → 빔 반경 좌표 배율
+uniform vec4 uLCut[${MAX_LIGHTS}];      // 컷(셔터): 빔 반경 좌표(−1..1)에서 남기는 범위 (왼, 오른, 아래, 위)
+uniform vec4 uLGobo[${MAX_LIGHTS}];     // x: 고보 번호, y: 회전(rad), z: 가장자리 부드러움
 uniform sampler2D uLShadow;             // 조명 그림자 지도(4×2칸)
 
 float lightShadow(int i, vec3 world) {
@@ -103,7 +107,7 @@ float lightShadow(int i, vec3 world) {
     for (int k = 0; k < 24; k++) {
       if (k >= uTaps) break;
       float rr = sqrt((float(k) + 0.5) / n) * uSoftR, th = float(k) * 2.39996 + phi;
-      vec2 st = (cell + clamp(uv + vec2(cos(th), sin(th)) * rr * texel * vec2(4.0, 2.0), 0.002, 0.998)) * vec2(0.25, 0.5);
+      vec2 st = (cell + clamp(uv + vec2(cos(th), sin(th)) * rr * texel * vec2(4.0, ${LIGHT_ROWS}.0), 0.002, 0.998)) * ${CELL};
       float z = texture(uLShadow, st).r * 2.0 - 1.0;
       float lin = 2.0 * ${LIGHT_NEAR.toFixed(2)} * ${LIGHT_FAR.toFixed(1)} / (${(LIGHT_FAR + LIGHT_NEAR).toFixed(2)} - z * ${(LIGHT_FAR - LIGHT_NEAR).toFixed(2)});
       vis += clip.w <= lin + bias * 1.5 ? 1.0 : 0.0;
@@ -111,12 +115,51 @@ float lightShadow(int i, vec3 world) {
     return vis / n;
   }
   for (int x = 0; x < 2; x++) for (int y = 0; y < 2; y++) {
-    vec2 st = (cell + clamp(uv, 0.002, 0.998)) * vec2(0.25, 0.5) + (vec2(float(x), float(y)) - 0.5) * texel;
+    vec2 st = (cell + clamp(uv, 0.002, 0.998)) * ${CELL} + (vec2(float(x), float(y)) - 0.5) * texel;
     float z = texture(uLShadow, st).r * 2.0 - 1.0;
     float lin = 2.0 * ${LIGHT_NEAR.toFixed(2)} * ${LIGHT_FAR.toFixed(1)} / (${(LIGHT_FAR + LIGHT_NEAR).toFixed(2)} - z * ${(LIGHT_FAR - LIGHT_NEAR).toFixed(2)});
     vis += clip.w <= lin + bias ? 1.0 : 0.0;
   }
   return vis * 0.25;
+}
+
+// 컷(셔터)과 고보: 빔 단면에서 빛이 지나가는 비율
+float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float beamMask(int i, vec3 world) {
+  vec4 cut = uLCut[i]; vec4 gb = uLGobo[i];
+  if (gb.x < 0.5 && cut.x < -1.5 && cut.y > 1.5 && cut.z < -1.5 && cut.w > 1.5) return 1.0;
+  vec4 clip = uLPV[i] * vec4(world, 1.0);
+  if (clip.w <= 0.0) return 0.0;
+  vec2 p = clip.xy / clip.w * uLCone[i].w;
+  float s = 0.012 + gb.z * 0.25;
+  float m = smoothstep(cut.x - s, cut.x + s, p.x) * (1.0 - smoothstep(cut.y - s, cut.y + s, p.x))
+          * smoothstep(cut.z - s, cut.z + s, p.y) * (1.0 - smoothstep(cut.w - s, cut.w + s, p.y));
+  if (gb.x > 0.5) {
+    float c = cos(gb.y), sn = sin(gb.y);
+    vec2 q = mat2(c, -sn, sn, c) * p;
+    float g = 1.0;
+    if (gb.x < 1.5) {                                            // 창문: 살이 있는 창틀
+      vec2 f = abs(fract(q * vec2(1.6, 1.25) + 0.5) - 0.5);
+      g = smoothstep(0.035 - s * 0.3, 0.035 + s * 0.3, min(f.x, f.y)) * step(max(abs(q.x) * 1.15, abs(q.y) * 0.85), 0.72);
+    } else if (gb.x < 2.5) {                                     // 나뭇잎: 불규칙한 얼룩
+      vec2 gq = q * 4.2; vec2 id = floor(gq); float dmin = 9.0;
+      for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) {
+        vec2 o = vec2(float(a), float(b));
+        vec2 r = o + vec2(h21(id + o), h21(id + o + 17.3)) - fract(gq);
+        dmin = min(dmin, length(r) / (0.35 + 0.4 * h21(id + o + 5.1)));
+      }
+      g = 1.0 - smoothstep(0.75 - s * 2.0, 0.75 + s * 2.0, dmin);
+    } else if (gb.x < 3.5) {                                     // 블라인드: 가로 줄
+      g = smoothstep(0.5 - s * 2.0, 0.5 + s * 2.0, abs(fract(q.y * 3.5) - 0.5) * 2.0);
+    } else if (gb.x < 4.5) {                                     // 방사: 가운데서 퍼지는 살
+      float a = atan(q.y, q.x) / 6.2832 * 9.0;
+      g = smoothstep(0.45 - s * 3.0, 0.45 + s * 3.0, abs(fract(a) - 0.5) * 2.0) * smoothstep(0.08, 0.14, length(q));
+    } else {                                                     // 점
+      g = 1.0 - smoothstep(0.26 - s, 0.26 + s, length(fract(q * 3.2) - 0.5));
+    }
+    m *= g;
+  }
+  return m;
 }
 
 vec3 turbo(float t) {
@@ -309,8 +352,10 @@ ${unroll((i) => `
       vec3 l = toL / d;
       float spot = smoothstep(uLCone[i].x, uLCone[i].y, dot(-l, uLDir[i]));
       if (spot <= 0.0) continue;
+      spot *= beamMask(i, vWorld);
+      if (spot <= 0.0) continue;
       float sh = uLCone[i].z > 0.5 ? lightShadow(i, vWorld) : 1.0;
-      vec3 rad = uLColor[i] * spot * sh / (1.0 + d * d / 196.0);
+      vec3 rad = uLColor[i] * spot * sh / max(d * d, 0.09);          // 역제곱 감쇠: E = I / d²
       if (pbr) { lit += rad * (0.08 + 0.92 * max(dot(Np, l), 0.0)); litS += rad * ggx(Np, V, l, rough, F0); }
       else lit += rad * (0.25 + 0.75 * abs(dot(N, l)));
     }
@@ -389,7 +434,9 @@ export function createSharedUniforms() {
     uLPos: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector3()) },
     uLDir: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector3(0, -1, 0)) },
     uLColor: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Color(0, 0, 0)) },
-    uLCone: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4(0.9, 0.95, 0, 0)) },
+    uLCone: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4(0.9, 0.95, 0, 1)) },
+    uLCut: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4(-9, 9, -9, 9)) },
+    uLGobo: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4(0, 0, 0, 0)) },
     uLShadow: { value: blankDepth },
     uSunPV: { value: new THREE.Matrix4() }, uSun: { value: blankDepth }, uSunOn: { value: 0 },
     uPbr: { value: 0 }, uTaps: { value: 8 }, uSoftR: { value: 2 },

@@ -20,7 +20,7 @@ import { idbGet } from '../store.js';
 import { inputQuality } from './sources.js';
 import { MATERIALS, materialTexture } from './materials.js';
 import { buildActor } from './actor.js';
-import { MAX_LIGHTS, LIGHT_SHADOW, LIGHT_NEAR, LIGHT_FAR, buildFixture, buildBeam } from './lights.js';
+import { MAX_LIGHTS, LIGHT_ROWS, LIGHT_SHADOW, LIGHT_NEAR, LIGHT_FAR, EXPOSURE, GOBO_INDEX, candela, buildFixture, buildBeam } from './lights.js';
 
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
@@ -484,6 +484,13 @@ export class Engine {
     lamp.beam.geometry.dispose(); lamp.beam.material.dispose();
     this.lamps.delete(id);
   }
+  /** 조명에서 빔 축이 처음 닿는 표면까지의 거리(m). 안 닿으면 null */
+  lightThrow(id) {
+    const lamp = this.lamps.get(id);
+    if (!lamp) return null;
+    const from = lamp.group.getWorldPosition(new THREE.Vector3()), dir = new THREE.Vector3(0, 0, -1).transformDirection(lamp.group.matrixWorld);
+    return this._hit(from, dir, 120)?.distance ?? null;
+  }
   activeLamps() {
     if (this.project.settings.lighting === false) return [];
     return (this.project.lights || []).filter((l) => l.visible !== false && l.intensity > 0).slice(0, MAX_LIGHTS).map((l) => ({ l, lamp: this.lamps.get(l.id) })).filter((x) => x.lamp);
@@ -494,15 +501,23 @@ export class Engine {
     const heat = !this.stage && !['layout', 'pattern'].includes(this.project.settings.mode);
     for (const lamp of this.lamps.values()) lamp.beam.visible = false;
     if (list.some((x) => x.l.shadow) && !this.lightTarget) {
-      this.lightTarget = new THREE.WebGLRenderTarget(LIGHT_SHADOW * 4, LIGHT_SHADOW * 2, { depthBuffer: true });
-      this.lightTarget.depthTexture = new THREE.DepthTexture(LIGHT_SHADOW * 4, LIGHT_SHADOW * 2, THREE.UnsignedIntType);
+      this.lightTarget = new THREE.WebGLRenderTarget(LIGHT_SHADOW * 4, LIGHT_SHADOW * LIGHT_ROWS, { depthBuffer: true });
+      this.lightTarget.depthTexture = new THREE.DepthTexture(LIGHT_SHADOW * 4, LIGHT_SHADOW * LIGHT_ROWS, THREE.UnsignedIntType);
       this.lightTarget.depthTexture.minFilter = this.lightTarget.depthTexture.magFilter = THREE.NearestFilter;
     }
     // 렌더 타깃의 칸은 타깃 자체의 viewport로 잡는다(renderer.setViewport는 화면 배율을 곱하므로 레티나에서 칸이 어긋난다)
     const lt = this.lightTarget;
-    if (lt) { lt.viewport.set(0, 0, LIGHT_SHADOW * 4, LIGHT_SHADOW * 2); lt.scissorTest = false; r.setRenderTarget(lt); r.clear(); }
+    if (lt) { lt.viewport.set(0, 0, LIGHT_SHADOW * 4, LIGHT_SHADOW * LIGHT_ROWS); lt.scissorTest = false; r.setRenderTarget(lt); r.clear(); }
+    const expo = this.project.settings.exposure || EXPOSURE;
     list.forEach(({ l, lamp }, i) => {
       const cam = lamp.cam;
+      // 팔로우: 고른 배우(또는 오브젝트)의 가슴 높이를 계속 조준한다. 저장된 방향 값은 건드리지 않는다
+      const tg = l.follow && this.objs.get(l.follow);
+      if (tg && tg.visible) {
+        const t = tg.getWorldPosition(new THREE.Vector3()); t.y += 1.25 * (tg.scale.y || 1);
+        if (t.distanceToSquared(lamp.group.position) > 1e-4) { lamp.group.lookAt(t); lamp.group.rotateY(Math.PI); }
+      } else lamp.group.rotation.set(l.rot[0] * D2R, l.rot[1] * D2R, l.rot[2] * D2R, 'YXZ');
+      lamp.group.updateMatrixWorld(true);
       cam.updateMatrixWorld(true);
       cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
       if (l.shadow) {
@@ -515,8 +530,11 @@ export class Engine {
       lamp.group.getWorldPosition(sh.uLPos.value[i]);
       const dir = sh.uLDir.value[i].set(0, 0, -1).transformDirection(lamp.group.matrixWorld);
       const half = (l.angle / 2) * D2R, outer = Math.cos(half);
-      sh.uLCone.value[i].set(outer, Math.max(outer + 0.0015, Math.cos(half * (1 - 0.92 * l.soft))), l.shadow ? 1 : 0, 0);
-      sh.uLColor.value[i].set(l.color).multiplyScalar((l.intensity / 100) * 2.6);
+      sh.uLCone.value[i].set(outer, Math.max(outer + 0.0015, Math.cos(half * (1 - 0.92 * l.soft))), l.shadow ? 1 : 0, Math.tan((cam.fov / 2) * D2R) / Math.tan(half));
+      sh.uLColor.value[i].set(l.color).multiplyScalar(candela(l) / expo);
+      const c = l.cut || [0, 0, 0, 0], open = (v) => (v > 0 ? 1 - 2 * v : 9);     // 0이면 그 변은 자르지 않는다
+      sh.uLCut.value[i].set(-open(c[0]), open(c[1]), -open(c[2]), open(c[3]));
+      sh.uLGobo.value[i].set(GOBO_INDEX[l.gobo] || 0, (l.goboRot || 0) * D2R, l.soft, 0);
       // 빛기둥: 축이 처음 닿는 곳까지(안 닿으면 25m)
       if (l.beam && !heat) {
         const hit = this._hit(sh.uLPos.value[i], dir.clone(), 60);
@@ -529,7 +547,7 @@ export class Engine {
         lamp.beam.visible = true;
       }
     });
-    if (lt) { lt.scissorTest = false; lt.viewport.set(0, 0, LIGHT_SHADOW * 4, LIGHT_SHADOW * 2); }
+    if (lt) { lt.scissorTest = false; lt.viewport.set(0, 0, LIGHT_SHADOW * 4, LIGHT_SHADOW * LIGHT_ROWS); }
     sh.uLCount.value = list.length;
     sh.uLShadow.value = this.lightTarget ? this.lightTarget.depthTexture : sh._blankDepth;
   }

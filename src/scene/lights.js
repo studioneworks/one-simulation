@@ -1,16 +1,40 @@
 import * as THREE from 'three';
 
-// 무대 조명(스팟·워시·무빙). 측광 계산이 아니라 연출 확인용 근사다: 밝기는 0–100% 상대값이고
-// 표면 셰이더(surfaceMaterial.js)가 원뿔 범위·그림자·색을 그린다.
-export const MAX_LIGHTS = 8;
-export const LIGHT_SHADOW = 1024;   // 조명 한 대의 그림자 지도 한 변(픽셀). 8대가 4×2 한 장에 들어간다
+// 무대 조명. 밝기는 광속(lm)에서 계산한다: 빔 안에 광속이 고르게 퍼진다고 보고 광도 I = Φ / Ω (cd),
+// 거리 d에서의 조도 E = I / d² (lx). 화면에는 E를 "노출" 조도로 나눈 값으로 그린다.
+// 표면 셰이더(surfaceMaterial.js)가 원뿔 범위·컷(셔터)·고보·그림자·색을 그린다.
+export const MAX_LIGHTS = 16;
+export const LIGHT_ROWS = MAX_LIGHTS / 4;
+export const LIGHT_SHADOW = 1024;   // 조명 한 대의 그림자 지도 한 변(픽셀). 16대가 4×4 한 장에 들어간다
+export const EXPOSURE = 800;        // 기본 노출: 흰 무광면이 화면에서 꽉 찬 흰색이 되는 조도(lx)
+
+/** 빔 전체 각도(°)의 입체각(sr) */
+export const beamSolidAngle = (angle) => 2 * Math.PI * (1 - Math.cos((Math.max(1, angle) / 2) * Math.PI / 180));
+/** 빔 중심 광도(cd): 디머(%)를 반영한 광속을 빔 입체각으로 나눈다 */
+export const candela = (l) => ((l.lm ?? LIGHT_TYPES[l.type]?.lm ?? 6000) * (l.intensity ?? 100) / 100) / beamSolidAngle(l.angle);
+
+// 고보(무늬판). 셰이더가 번호로 그린다
+export const GOBOS = { none: '없음', window: '창문', breakup: '나뭇잎 (브레이크업)', blinds: '블라인드', rays: '방사', dots: '점' };
+export const GOBO_INDEX = Object.fromEntries(Object.keys(GOBOS).map((k, i) => [k, i]));
+
+/** 색온도(K) → 색 (Tanner Helland 근사, 1000–15000K) */
+export function kelvinToHex(k) {
+  const t = Math.min(15000, Math.max(1000, k)) / 100;
+  const r = t <= 66 ? 255 : 329.698727446 * Math.pow(t - 60, -0.1332047592);
+  const g = t <= 66 ? 99.4708025861 * Math.log(t) - 161.1195681661 : 288.1221695283 * Math.pow(t - 60, -0.0755148492);
+  const b = t >= 66 ? 255 : t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307;
+  const c = (x) => Math.round(Math.min(255, Math.max(0, x))).toString(16).padStart(2, '0');
+  return `#${c(r)}${c(g)}${c(b)}`;
+}
 export const LIGHT_NEAR = 0.1, LIGHT_FAR = 150;
 
 /** angle: 빔 전체 각도(°), soft: 가장자리가 풀리는 정도(0 = 칼같이, 1 = 중심부터 서서히) */
 export const LIGHT_TYPES = {
-  spot: { name: '스팟', angle: 18, soft: 0.15, beam: true, desc: '좁고 또렷한 원. 배우·소품을 집어 비춥니다.' },
-  wash: { name: '워시', angle: 50, soft: 0.7, beam: false, desc: '넓고 부드러운 면 조명. 무대를 고르게 덮습니다.' },
-  moving: { name: '무빙', angle: 12, soft: 0.25, beam: true, desc: '무빙 헤드. 씬마다 방향·색·밝기를 키로 잡으면 큐 사이에 움직입니다.' },
+  spot: { name: '스팟', lm: 6000, angle: 18, soft: 0.15, beam: true, desc: '좁고 또렷한 원. 배우·소품을 집어 비춥니다.' },
+  wash: { name: '워시', lm: 12000, angle: 50, soft: 0.7, beam: false, desc: '넓고 부드러운 면 조명. 무대를 고르게 덮습니다.' },
+  moving: { name: '무빙', lm: 8000, angle: 12, soft: 0.25, beam: true, desc: '무빙 헤드. 씬마다 방향·색·밝기를 키로 잡으면 큐 사이에 움직입니다.' },
+  profile: { name: '프로파일', lm: 9000, angle: 26, soft: 0.04, beam: true, desc: '가장자리가 또렷한 엘립소이드. 날개(컷)로 빛을 잘라 내고 고보 무늬를 넣습니다.' },
+  follow: { name: '팔로우 스팟', lm: 14000, angle: 7, soft: 0.06, beam: true, desc: '객석 뒤에서 배우를 따라가는 스팟. 따라갈 배우를 고르면 씬마다 자동으로 조준합니다.' },
 };
 
 /** 조명 기구 모양. 원점이 광원, 빛은 −Z로 나간다. 무빙은 요크(팔)를 따로 돌려 주려고 head/yoke로 나눈다 */
