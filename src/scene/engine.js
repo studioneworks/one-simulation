@@ -15,6 +15,9 @@ import { FlyNav } from './nav.js';
 import { getModel, getLens, setCustomModels } from '../data/projectors.js';
 import { idbGet } from '../store.js';
 import { inputQuality } from './sources.js';
+import { MATERIALS, materialTexture } from './materials.js';
+import { buildActor } from './actor.js';
+import { MAX_LIGHTS, LIGHT_SHADOW, LIGHT_NEAR, LIGHT_FAR, buildFixture, buildBeam } from './lights.js';
 
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
@@ -89,7 +92,10 @@ export class Engine {
     this.surfaceRoot = new THREE.Group();
     this.rigRoot = new THREE.Group();
     this.helperRoot = new THREE.Group();
-    this.scene.add(this.surfaceRoot, this.rigRoot, this.helperRoot);
+    this.lightRoot = new THREE.Group();   // 조명 기구
+    this.beamRoot = new THREE.Group();    // 빛기둥
+    this.lamps = new Map();               // lightId → { group, cam, beam, fixture }
+    this.scene.add(this.surfaceRoot, this.rigRoot, this.helperRoot, this.lightRoot, this.beamRoot);
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
     sun.position.set(6, 12, 8);
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x5a5f68, 1.5), sun);  // 프로젝터 본체·행잉 리그용 조명
@@ -165,21 +171,23 @@ export class Engine {
     setCustomModels(project.customModels);
     for (const g of this.objs.values()) this._disposeObj(g);
     for (const r of this.rigs.values()) { this.rigRoot.remove(r.group); if (r.hang) this.rigRoot.remove(r.hang); }
+    for (const id of [...this.lamps.keys()]) this._dropLamp(id);
     this.objs.clear(); this.rigs.clear();
     await Promise.all(project.objects.map((o) => this.syncObject(o.id)));
     for (const p of project.projectors) this.syncProjector(p.id);
+    for (const l of project.lights || []) this.syncLight(l.id);
     this.applySettings();
     this._drawMeasures();
     this.invalidate();
   }
 
-  mat = (color, map) => createSurfaceMaterial(this.shared, color, map);
+  mat = (color, map, opt) => createSurfaceMaterial(this.shared, color, map, opt);
 
   async syncObject(id) {
     const o = this.project.objects.find((x) => x.id === id);
     let g = this.objs.get(id);
     if (!o) { if (g) { this._disposeObj(g); this.objs.delete(id); } this.invalidate(); return; }
-    const sig = JSON.stringify([o.type, o.size, o.modelKey, o.color, o.venue]);
+    const sig = JSON.stringify([o.type, o.size, o.modelKey, o.color, o.venue, o.material, o.pose, o.look]);
     if (!g || g.userData.sig !== sig) {
       const reattach = this.gizmo && this.selection?.kind === 'object' && this.selection.id === id;
       if (reattach) this.gizmo.detach();   // 다시 만드는 동안 사라진 그룹을 잡고 있지 않게
@@ -197,14 +205,23 @@ export class Engine {
     g.rotation.set(o.rot[0] * D2R, o.rot[1] * D2R, o.rot[2] * D2R, 'YXZ');
     g.scale.setScalar(o.scale || 1);
     g.visible = o.visible !== false;
+    if (g.userData.tri) g.traverse((m) => { if (m.isMesh) for (const mt of [].concat(m.material)) mt.uniforms.uTri.value = g.userData.tri; });
     this.invalidate();
   }
 
   async _buildObject(o, g) {
     const color = o.color ? new THREE.Color(o.color).getHex() : undefined;
-    if (o.type === 'ground') {
+    // 재질 프리셋: 색·반사율·무늬를 한 번에. 색을 따로 고르면 그 색이 프리셋 색을 덮는다
+    const M = o.material ? MATERIALS[o.material] : null;
+    if (M?.tex) g.userData.tri = 1 / M.tile;   // 무늬는 오브젝트 좌표(m) 기준으로 반복
+    const surf = (fallback, map) => (M
+      ? this.mat(color ?? new THREE.Color(M.color).getHex(), materialTexture(M.tex), { reflect: M.reflect, tri: M.tex ? 1 / M.tile : 0 })
+      : this.mat(color ?? fallback, map));
+    if (o.type === 'actor') {
+      g.add(buildActor(this.mat, { pose: o.pose, look: o.look }));
+    } else if (o.type === 'ground') {
       const [w, d] = o.size || [80, 80];
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.2, d), this.mat(color ?? 0x5d6068));
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.2, d), surf(0x5d6068));
       m.position.y = -0.1;
       g.add(m);
     } else if (o.type === 'sample-building') {
@@ -213,12 +230,12 @@ export class Engine {
       g.add(buildVenue(o.venue, this.mat));
     } else if (o.type === 'box') {
       const [w, h, d] = o.size || [4, 3, 4];
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), this.mat(color ?? 0xa4a7ad));
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), surf(0xa4a7ad));
       m.position.y = h / 2;
       g.add(m);
     } else if (o.type === 'plane') {
       const [w, h] = o.size || [8, 4.5];
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), this.mat(color ?? 0xd8d8d4));
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), surf(0xd8d8d4));
       m.position.y = h / 2;
       g.add(m);
     } else if (o.type === 'image') {
@@ -274,6 +291,7 @@ export class Engine {
         const convert = (src) => {
           const c = src?.color ? src.color.getHex() : 0x9a9da3;
           const map = src?.map || null;
+          if (M) return surf(c);
           // 텍스처가 있는데 기본색이 검정이면 텍스처가 보이도록 흰색으로
           return this.mat(color ?? (map && c === 0 ? 0xffffff : c), map);
         };
@@ -303,7 +321,7 @@ export class Engine {
     g.traverse((m) => {
       if (!m.isMesh) return;
       m.geometry.disposeBoundsTree?.(); m.geometry.dispose();
-      for (const mt of [].concat(m.material)) { if (mt.uniforms?.uUseMap?.value) mt.uniforms.uMap.value.dispose?.(); mt.dispose(); }
+      for (const mt of [].concat(m.material)) { if (mt.uniforms?.uUseMap?.value && !mt.uniforms.uMap.value.userData?.shared) mt.uniforms.uMap.value.dispose?.(); mt.dispose(); }
     });
     for (const u of g.userData.urls || []) URL.revokeObjectURL(u);
     this.surfaceRoot.remove(g);
@@ -384,8 +402,96 @@ export class Engine {
     rig.ceilingY = rig.hang.position.y + rig.hang.userData.topY;
   }
 
+  // ── 조명 ──────────────────────────────────────────────
+  syncLight(id) {
+    const l = (this.project.lights || []).find((x) => x.id === id);
+    let lamp = this.lamps.get(id);
+    if (!l) { if (lamp) this._dropLamp(id); this.invalidate(); return; }
+    if (!lamp || lamp.type !== l.type) {
+      const reattach = this.gizmo && this.selection?.kind === 'light' && this.selection.id === id;
+      if (lamp) { if (reattach) this.gizmo.detach(); this._dropLamp(id); }
+      const group = new THREE.Group();
+      group.rotation.order = 'YXZ';
+      const fixture = buildFixture(l.type);
+      // 멀리서도 눌리도록 보이지 않는 넉넉한 클릭 영역
+      const pick = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+      pick.position.z = 0.15;
+      const cam = new THREE.PerspectiveCamera(40, 1, LIGHT_NEAR, LIGHT_FAR);
+      group.add(fixture, pick, cam);
+      group.traverse((m) => { m.userData.lightId = id; });
+      const beam = buildBeam();
+      this.lightRoot.add(group); this.beamRoot.add(beam);
+      lamp = { id, type: l.type, group, cam, beam, fixture };
+      this.lamps.set(id, lamp);
+      if (reattach) this.gizmo.attach(group);
+    }
+    lamp.group.position.fromArray(l.pos);
+    lamp.group.rotation.set(l.rot[0] * D2R, l.rot[1] * D2R, l.rot[2] * D2R, 'YXZ');
+    lamp.group.visible = l.visible !== false;
+    lamp.fixture.userData.lensM.color.set(l.color).multiplyScalar(0.25 + 0.75 * (l.intensity / 100));
+    lamp.cam.fov = Math.min(170, l.angle + 6);
+    lamp.cam.updateProjectionMatrix();
+    this.invalidate();
+  }
+  _dropLamp(id) {
+    const lamp = this.lamps.get(id);
+    if (!lamp) return;
+    this.lightRoot.remove(lamp.group); this.beamRoot.remove(lamp.beam);
+    lamp.group.traverse((m) => { m.geometry?.dispose(); m.material?.dispose?.(); });
+    lamp.beam.geometry.dispose(); lamp.beam.material.dispose();
+    this.lamps.delete(id);
+  }
+  activeLamps() {
+    if (this.project.settings.lighting === false) return [];
+    return (this.project.lights || []).filter((l) => l.visible !== false && l.intensity > 0).slice(0, MAX_LIGHTS).map((l) => ({ l, lamp: this.lamps.get(l.id) })).filter((x) => x.lamp);
+  }
+  /** 조명 유니폼과 그림자 지도를 다시 만든다(_updateDepth 안에서, 표면만 보이는 상태로 부른다) */
+  _updateLights() {
+    const sh = this.shared, r = this.renderer, list = this.activeLamps();
+    const heat = !this.stage && !['layout', 'pattern'].includes(this.project.settings.mode);
+    for (const lamp of this.lamps.values()) lamp.beam.visible = false;
+    if (list.some((x) => x.l.shadow) && !this.lightTarget) {
+      this.lightTarget = new THREE.WebGLRenderTarget(LIGHT_SHADOW * 4, LIGHT_SHADOW * 2, { depthBuffer: true });
+      this.lightTarget.depthTexture = new THREE.DepthTexture(LIGHT_SHADOW * 4, LIGHT_SHADOW * 2, THREE.UnsignedIntType);
+      this.lightTarget.depthTexture.minFilter = this.lightTarget.depthTexture.magFilter = THREE.NearestFilter;
+    }
+    if (this.lightTarget) { r.setRenderTarget(this.lightTarget); r.setViewport(0, 0, LIGHT_SHADOW * 4, LIGHT_SHADOW * 2); r.setScissorTest(false); r.clear(); }
+    list.forEach(({ l, lamp }, i) => {
+      const cam = lamp.cam;
+      cam.updateMatrixWorld(true);
+      cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+      if (l.shadow) {
+        const x = (i % 4) * LIGHT_SHADOW, y = Math.floor(i / 4) * LIGHT_SHADOW;
+        r.setViewport(x, y, LIGHT_SHADOW, LIGHT_SHADOW); r.setScissor(x, y, LIGHT_SHADOW, LIGHT_SHADOW); r.setScissorTest(true);
+        r.render(this.scene, cam);
+      }
+      sh.uLPV.value[i].multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      lamp.group.getWorldPosition(sh.uLPos.value[i]);
+      const dir = sh.uLDir.value[i].set(0, 0, -1).transformDirection(lamp.group.matrixWorld);
+      const half = (l.angle / 2) * D2R, outer = Math.cos(half);
+      sh.uLCone.value[i].set(outer, Math.max(outer + 0.0015, Math.cos(half * (1 - 0.92 * l.soft))), l.shadow ? 1 : 0, 0);
+      sh.uLColor.value[i].set(l.color).multiplyScalar((l.intensity / 100) * 2.6);
+      // 빛기둥: 축이 처음 닿는 곳까지(안 닿으면 25m)
+      if (l.beam && !heat) {
+        const hit = this._hit(sh.uLPos.value[i], dir.clone(), 60);
+        const len = Math.min(60, (hit ? hit.distance : 25) * 1.04), rad = Math.tan(half) * len;
+        lamp.beam.position.copy(sh.uLPos.value[i]);
+        lamp.beam.quaternion.copy(lamp.group.quaternion);
+        lamp.beam.scale.set(rad, rad, len);
+        lamp.beam.material.uniforms.uColor.value.set(l.color);
+        lamp.beam.material.uniforms.uPower.value = (l.intensity / 100) * (this.stage ? 0.75 : 0.55);
+        lamp.beam.visible = true;
+      }
+    });
+    r.setScissorTest(false);
+    sh.uLCount.value = list.length;
+    sh.uLShadow.value = this.lightTarget ? this.lightTarget.depthTexture : sh._blankDepth;
+  }
+
   applySettings() {
     const s = this.project.settings;
+    this.shared.uLit.value = s.lighting === false ? 0 : 1;
+    this.shared.uWork.value = (s.work ?? 100) / 100;
     this.shared.uMode.value = this.stage ? 6 : MODES[s.mode] ?? 0;
     this.shared.uEdges.value = (this.stage ? this.stage.edges : s.showEdges !== false) ? 1 : 0;
     this.scene.background.set(this.stage ? 0x000000 : 0x15171b);
@@ -594,7 +700,7 @@ export class Engine {
   select(sel, silent) {
     this.selection = sel;
     if (this.gizmo) {
-      const target = sel ? (sel.kind === 'projector' ? this.rigs.get(sel.id)?.group : this.objs.get(sel.id)) : null;
+      const target = sel ? (sel.kind === 'projector' ? this.rigs.get(sel.id)?.group : sel.kind === 'light' ? this.lamps.get(sel.id)?.group : this.objs.get(sel.id)) : null;
       if (target) this.gizmo.attach(target); else this.gizmo.detach();
     }
     this._rebuildLabels();
@@ -612,6 +718,11 @@ export class Engine {
       p.pos = g.position.toArray().map(r);
       p.rot = [g.rotation.x / D2R, g.rotation.y / D2R, g.rotation.z / D2R].map((x) => +x.toFixed(2));
       this._placeHang(this.rigs.get(sel.id), p);
+    } else if (sel.kind === 'light') {
+      const l = this.project.lights.find((x) => x.id === sel.id), g = this.lamps.get(sel.id).group;
+      l.pos = g.position.toArray().map(r);
+      g.rotation.reorder('YXZ');
+      l.rot = [g.rotation.x / D2R, g.rotation.y / D2R, g.rotation.z / D2R].map((x) => +x.toFixed(2));
     } else {
       const o = this.project.objects.find((x) => x.id === sel.id), g = this.objs.get(sel.id);
       o.pos = g.position.toArray().map(r);
@@ -623,7 +734,15 @@ export class Engine {
   }
 
   /** 프로젝터 광축(시프트 포함한 화면 중심)을 월드 좌표 target으로 향하게 회전 */
-  aimAt(id, target) {
+  aimAt(id, target, kind = 'projector') {
+    if (kind === 'light') {
+      const l = this.project.lights.find((x) => x.id === id), d = new THREE.Object3D();
+      d.position.fromArray(l.pos);
+      d.lookAt(target); d.rotateY(Math.PI);
+      d.rotation.reorder('YXZ');
+      l.rot = [d.rotation.x / D2R, d.rotation.y / D2R, 0].map((x) => +x.toFixed(2));
+      return this.syncLight(id);
+    }
     const p = this.project.projectors.find((x) => x.id === id), rig = this.rigs.get(id);
     const o = rig.o;
     const g = rig.group;
@@ -675,12 +794,14 @@ export class Engine {
         const h = rc.intersectObject(this.surfaceRoot, true).find((x) => isShown(x.object));
         this.aimPick = false;
         this.container.classList.remove('picking');
-        if (h && this.selection?.kind === 'projector') { this.aimAt(this.selection.id, h.point); this.cb.onGizmo?.(this.selection); this.cb.onCommit?.(); }
+        if (h && ['projector', 'light'].includes(this.selection?.kind)) { this.aimAt(this.selection.id, h.point, this.selection.kind); this.cb.onGizmo?.(this.selection); this.cb.onCommit?.(); }
         this.cb.onAimDone?.();
         return;
       }
       if (e.pointerType !== 'mouse') this._hoverAt(e, ndc(e));   // 터치·펜슬: 마우스 호버 대신 탭한 지점의 조도 표시
       const ph = rc.intersectObject(this.rigRoot, true).find((x) => x.object.userData.projId && isShown(x.object));
+      const lh = rc.intersectObject(this.lightRoot, true).find((x) => x.object.userData.lightId && isShown(x.object));
+      if (lh && (!ph || lh.distance < ph.distance)) return this.select({ kind: 'light', id: lh.object.userData.lightId });
       if (ph) return this.select({ kind: 'projector', id: ph.object.userData.projId });
       if (this.readOnly) return this.select(null);
       const oh = rc.intersectObject(this.surfaceRoot, true).find((x) => isShown(x.object));
@@ -737,6 +858,13 @@ export class Engine {
   setSnap(step) {
     this.gizmo?.setTranslationSnap(step || null);
     this.gizmo?.setRotationSnap(step ? 5 * D2R : null);
+  }
+
+  /** (x, z) 위치에서 사람이 설 수 있는 가장 높은 바닥의 높이(머리 위 3m 아래에서 찾는다). 없으면 null */
+  floorAt(x, z) {
+    this.scene.updateMatrixWorld(true);
+    const hit = this._hit(new THREE.Vector3(x, 3, z), new THREE.Vector3(0, -1, 0), 60);
+    return hit ? hit.point.y : null;
   }
 
   startAimPick() { this.aimPick = true; this.container.classList.add('picking'); }
@@ -864,7 +992,7 @@ export class Engine {
     const rigs = this.activeRigs();
     const r = this.renderer;
     this.scene.updateMatrixWorld(true);
-    this.helperRoot.visible = false; this.rigRoot.visible = false;
+    this.helperRoot.visible = false; this.rigRoot.visible = false; this.lightRoot.visible = false; this.beamRoot.visible = false;
     const gv = this.gizmoHelper?.visible;
     if (this.gizmoHelper) this.gizmoHelper.visible = false;
     const bg = this.scene.background;
@@ -894,10 +1022,11 @@ export class Engine {
     });
     for (let i = rigs.length; i < MAX_PROJECTORS; i++) sh.uDepth.value[i] = sh._blankDepth;
     sh.uCount.value = rigs.length;
+    this._updateLights();
     r.setRenderTarget(null);
     this.scene.overrideMaterial = null;
     this.scene.background = bg;
-    this.helperRoot.visible = true; this.rigRoot.visible = true;
+    this.helperRoot.visible = true; this.rigRoot.visible = true; this.lightRoot.visible = true; this.beamRoot.visible = true;
     if (this.gizmoHelper) this.gizmoHelper.visible = gv;
     this.activeIds = rigs.map((x) => x.id);
   }
@@ -950,7 +1079,7 @@ export class Engine {
   _renderStage(w, h) {
     const r = this.renderer;
     const gv = this.gizmoHelper?.visible;
-    this.helperRoot.visible = false; this.rigRoot.visible = false;
+    this.helperRoot.visible = false; this.rigRoot.visible = false; this.lightRoot.visible = false;
     if (this.gizmoHelper) this.gizmoHelper.visible = false;
     const sel = this.shared.uSelected.value;
     this.shared.uSelected.value = -1;
@@ -962,7 +1091,7 @@ export class Engine {
     r.render(this.scene, this.camera);
     this.shared.uSelected.value = sel;
     for (const o of house) o.visible = true;
-    this.helperRoot.visible = true; this.rigRoot.visible = true;
+    this.helperRoot.visible = true; this.rigRoot.visible = true; this.lightRoot.visible = true;
     if (this.gizmoHelper) this.gizmoHelper.visible = gv;
     this.lensRect = null;
     this.cb.onFrame?.(null);
@@ -1057,7 +1186,7 @@ export class Engine {
 
   _renderLens(rig, rect, h) {
     const r = this.renderer;
-    this.helperRoot.visible = false; rig.group.visible = false;
+    this.helperRoot.visible = false; rig.group.visible = false; this.lightRoot.visible = false; this.beamRoot.visible = false;
     if (rig.hang) rig.hang.visible = false;
     const gv = this.gizmoHelper?.visible;
     if (this.gizmoHelper) this.gizmoHelper.visible = false;
@@ -1070,7 +1199,7 @@ export class Engine {
     r.render(this.scene, rig.cam);
     r.setScissorTest(false);
     const p = this.project.projectors.find((x) => x.id === rig.id);
-    this.helperRoot.visible = true; rig.group.visible = p.visible !== false;
+    this.helperRoot.visible = true; rig.group.visible = p.visible !== false; this.lightRoot.visible = true; this.beamRoot.visible = true;
     if (rig.hang) rig.hang.visible = p.visible !== false;
     if (this.gizmoHelper) this.gizmoHelper.visible = gv;
     for (const [f, v] of others) f.visible = v;
@@ -1145,7 +1274,8 @@ export class Engine {
       const rig = this.rigs.get(sel.id);
       box.expandByObject(rig.body);
       if (rig.hang) box.expandByObject(rig.hang);
-    } else box.expandByObject(this.objs.get(sel.id));
+    } else if (sel.kind === 'light') box.expandByObject(this.lamps.get(sel.id).group);
+    else box.expandByObject(this.objs.get(sel.id));
     if (box.isEmpty()) return this.frameAll();
     const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3()).length();
     const dir = this.camera.position.clone().sub(this.orbit.target).normalize();
@@ -1162,6 +1292,7 @@ export class Engine {
       if (o && o.type !== 'ground' && g.visible) box.expandByObject(g);
     }
     for (const r of this.rigs.values()) box.expandByPoint(r.group.position);
+    for (const l of this.lamps.values()) box.expandByPoint(l.group.position);
     if (box.isEmpty()) box.set(new THREE.Vector3(-10, 0, -10), new THREE.Vector3(10, 8, 10));
     const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3()).length();
     this.orbit.target.copy(c);
@@ -1179,6 +1310,8 @@ export class Engine {
     this.fly.dispose();
     for (const g of this.objs.values()) this._disposeObj(g);
     for (const t of this.depthTargets) t.dispose();
+    for (const id of [...this.lamps.keys()]) this._dropLamp(id);
+    this.lightTarget?.dispose();
     this.atlas.dispose(); this.patternTex.dispose();
     this.measureGeo?.dispose(); this.measureMat?.dispose(); this.measureDot?.dispose();
     this.renderer.dispose();

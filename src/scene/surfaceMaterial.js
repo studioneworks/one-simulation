@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MAX_LIGHTS, LIGHT_NEAR, LIGHT_FAR } from './lights.js';
 
 export const MAX_PROJECTORS = 8;
 export const MODES = { layout: 0, pattern: 1, absolute: 2, norm: 3, deviation: 4, density: 5 };
@@ -9,8 +10,12 @@ const vertexShader = /* glsl */ `
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec2 vUv;
+varying vec3 vLocal;
+varying vec3 vLocalN;
 void main() {
   vUv = uv;
+  vLocal = position;
+  vLocalN = normal;
   vec4 w = modelMatrix * vec4(position, 1.0);
   vWorld = w.xyz;
   vNormal = normalize(mat3(modelMatrix) * normal);
@@ -47,7 +52,40 @@ uniform vec4 uStage;      // 무대 뷰 조명: xyz = 객석 위쪽에서 무대
 uniform vec3 uBase;
 uniform sampler2D uMap;      // 모델의 디퓨즈 텍스처(없으면 흰색)
 uniform float uUseMap;
+uniform float uTri;       // > 0: 재질 무늬를 오브젝트 좌표에 입힌다(값 = 1m당 반복 수)
+uniform float uReflect;   // 투사 영상·조명을 되비치는 정도(흰 무광면 1, 검은 벨벳 0.03)
 varying vec2 vUv;
+varying vec3 vLocal;
+varying vec3 vLocalN;
+
+// 무대 조명
+uniform int uLCount;
+uniform float uLit;       // 1: 조명 반영
+uniform float uWork;      // 작업등(전체 밝기) 0..1
+uniform mat4 uLPV[${MAX_LIGHTS}];
+uniform vec3 uLPos[${MAX_LIGHTS}];
+uniform vec3 uLDir[${MAX_LIGHTS}];
+uniform vec3 uLColor[${MAX_LIGHTS}];    // 색 × 밝기
+uniform vec4 uLCone[${MAX_LIGHTS}];     // x: 바깥 원뿔 cos, y: 안쪽 원뿔 cos, z: 그림자 사용
+uniform sampler2D uLShadow;             // 조명 그림자 지도(4×2칸)
+
+float lightShadow(int i, vec3 world) {
+  vec4 clip = uLPV[i] * vec4(world, 1.0);
+  if (clip.w <= ${LIGHT_NEAR.toFixed(2)}) return 0.0;
+  vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 1.0;
+  vec2 cell = vec2(float(i - (i / 4) * 4), float(i / 4));
+  vec2 texel = 1.0 / vec2(textureSize(uLShadow, 0));
+  float bias = max(0.04, clip.w * 0.008);
+  float vis = 0.0;
+  for (int x = 0; x < 2; x++) for (int y = 0; y < 2; y++) {
+    vec2 st = (cell + clamp(uv, 0.002, 0.998)) * vec2(0.25, 0.5) + (vec2(float(x), float(y)) - 0.5) * texel;
+    float z = texture(uLShadow, st).r * 2.0 - 1.0;
+    float lin = 2.0 * ${LIGHT_NEAR.toFixed(2)} * ${LIGHT_FAR.toFixed(1)} / (${(LIGHT_FAR + LIGHT_NEAR).toFixed(2)} - z * ${(LIGHT_FAR - LIGHT_NEAR).toFixed(2)});
+    vis += clip.w <= lin + bias ? 1.0 : 0.0;
+  }
+  return vis * 0.25;
+}
 
 vec3 turbo(float t) {
   t = clamp(t, 0.0, 1.0);
@@ -150,23 +188,47 @@ ${unroll((i) => `
 
   vec3 L = normalize(vec3(0.35, 0.9, 0.45));
   float shade = 0.42 + 0.38 * abs(dot(N, L)) + 0.20 * (N.y * 0.5 + 0.5);
-  vec3 albedo = uBase * mix(vec3(1.0), texture(uMap, vUv).rgb, uUseMap);
+  vec2 muv = vUv;
+  if (uTri > 0.0) {                                                              // 가장 많이 향한 축으로 무늬를 편다
+    vec3 an = abs(vLocalN);
+    muv = (an.y >= an.x && an.y >= an.z ? vLocal.xz : (an.x > an.z ? vLocal.zy : vLocal.xy)) * uTri;
+  }
+  vec3 albedo = uBase * mix(vec3(1.0), texture(uMap, muv).rgb, uUseMap);
+  pattern *= uReflect;
+  // 무대 조명: 원뿔 범위 × 입사각 × 거리 감쇠 × 그림자
+  vec3 lit = vec3(0.0);
+  if (uLit > 0.5) {
+    for (int i = 0; i < ${MAX_LIGHTS}; i++) {
+      if (i >= uLCount) break;
+      vec3 toL = uLPos[i] - vWorld;
+      float d = length(toL);
+      vec3 l = toL / d;
+      float spot = smoothstep(uLCone[i].x, uLCone[i].y, dot(-l, uLDir[i]));
+      if (spot <= 0.0) continue;
+      float sh = uLCone[i].z > 0.5 ? lightShadow(i, vWorld) : 1.0;
+      lit += uLColor[i] * spot * sh * (0.25 + 0.75 * abs(dot(N, l))) / (1.0 + d * d / 196.0);
+    }
+  }
+  float amb = mix(1.0, uWork, uLit);
+  vec3 lightCol = albedo * lit * mix(0.25, 1.0, uReflect) + lit * 0.012;
   vec3 base = albedo * shade;
   vec3 col;
 
   if (uMode == 0) {
-    col = base * 0.85 + tint * 0.32;
+    col = base * 0.85 * amb + lightCol + tint * 0.32;
     if (cover > 1.5) {                                                           // 두 대 이상 겹치는 구간: 빗금
       float s = step(0.5, fract((vWorld.x + vWorld.y * 1.3 + vWorld.z) * 2.5));
       col = mix(col, vec3(1.0), 0.10 + 0.14 * s);
     }
   } else if (uMode == 1) {
     // 영상이 맺힌 곳은 표면 자체의 밝기를 낮춘다(흰 막에서 영상의 어두운 부분이 회색으로 뜨지 않게)
-    col = base * mix(0.30, 0.05, min(cover, 1.0)) + pattern * (0.55 + 0.45 * shade);
+    col = base * mix(0.30, 0.05, min(cover, 1.0)) * amb + lightCol + pattern * (0.55 + 0.45 * shade);
   } else if (uMode == 6) {
     // 무대 뷰: 객석 조명을 끈 공연 상태. 표면 고유색은 거의 꺼지고 투사 영상과 무대 앞쪽 조명(배우 높이까지)만 남는다
+    // 조명을 하나라도 넣었으면 기본 정면 조명 대신 그 조명만 쓴다
     float key = max(dot(N, uStage.xyz), 0.0) * (1.0 - smoothstep(2.2, 3.4, vWorld.y - uStage.w));
-    col = albedo * (0.02 + 0.38 * key) * mix(1.0, 0.12, min(cover, 1.0)) + pattern * (0.7 + 0.3 * shade);
+    if (uLit > 0.5 && uLCount > 0) col = albedo * 0.015 + lightCol + pattern * (0.7 + 0.3 * shade);
+    else col = albedo * (0.02 + 0.38 * key) * mix(1.0, 0.12, min(cover, 1.0)) + pattern * (0.7 + 0.3 * shade);
   } else if (uMode == 5) {
     col = px > 1e8 ? base * 0.28 : pow(turbo(px / max(uMaxPx, 1e-3)), vec3(2.2)) * (0.72 + 0.28 * shade);
   } else {
@@ -214,6 +276,13 @@ export function createSharedUniforms() {
     uTarget: { value: 500 },
     uDevRange: { value: 0.5 },
     uAmbient: { value: 0 },
+    uLCount: { value: 0 }, uLit: { value: 1 }, uWork: { value: 1 },
+    uLPV: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Matrix4()) },
+    uLPos: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector3()) },
+    uLDir: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector3(0, -1, 0)) },
+    uLColor: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Color(0, 0, 0)) },
+    uLCone: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4(0.9, 0.95, 0, 0)) },
+    uLShadow: { value: blankDepth },
     _blankDepth: blankDepth,
   };
 }
@@ -221,8 +290,9 @@ export function createSharedUniforms() {
 const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
 WHITE.needsUpdate = true;
 
-export function createSurfaceMaterial(shared, color = 0x8f949c, map = null) {
-  const uniforms = { uBase: { value: new THREE.Color(color) }, uMap: { value: map || WHITE }, uUseMap: { value: map ? 1 : 0 } };
+/** opt.reflect: 투사·조명 반사율, opt.tri: 재질 무늬를 오브젝트 좌표에 입힐 때 1m당 반복 수 */
+export function createSurfaceMaterial(shared, color = 0x8f949c, map = null, opt = {}) {
+  const uniforms = { uBase: { value: new THREE.Color(color) }, uMap: { value: map || WHITE }, uUseMap: { value: map ? 1 : 0 }, uReflect: { value: opt.reflect ?? 1 }, uTri: { value: opt.tri || 0 } };
   for (const k of Object.keys(shared)) if (k[0] !== '_') uniforms[k] = shared[k];
   return new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, side: THREE.DoubleSide });
 }

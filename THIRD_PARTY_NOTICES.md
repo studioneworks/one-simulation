@@ -26,3 +26,4 @@ Vite (MIT), vite-plugin-singlefile (MIT), @tauri-apps/cli (Apache-2.0 OR MIT)
 - Epson, Panasonic 및 각 제품명은 해당 회사의 상표입니다. 이 프로젝트는 두 회사와 무관하며, 로고나 제품 이미지를 포함하지 않습니다. 프로젝터 사양은 제조사가 공개한 자료의 수치를 옮긴 것으로, 출처 링크는 `src/data/projectors.js`에 있습니다.
 - NDI®는 Vizrt NDI AB의 등록 상표입니다. 이 프로젝트는 NDI SDK나 런타임을 포함·재배포하지 않으며, 사용자가 설치한 런타임을 실행 중에 불러옵니다.
 - 앱 아이콘과 로고(`design/logo.svg`)는 이 프로젝트를 위해 새로 만든 것입니다.
+- 배우(사람) 모델, 조명 기구, 임시 재질 무늬는 외부 파일 없이 코드(`src/scene/actor.js`, `lights.js`, `materials.js`)로 만든 것입니다. 외부 3D 모델이나 텍스처를 포함하지 않습니다(MetaHuman·Mixamo 등 미사용).

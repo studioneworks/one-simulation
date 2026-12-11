@@ -5,6 +5,11 @@ import { MAX_PROJECTORS } from '../scene/surfaceMaterial.js';
 import { BRANDS, MODELS, SOURCES, getModel, getLens, lensesFor, shiftRange, clamp, allModels, setCustomModels, CUSTOM_BRAND } from '../data/projectors.js';
 import { openLensFinder, openCustomModel, openCompare, equipment } from './tools.js';
 import { unzipSync } from 'three/examples/jsm/libs/fflate.module.js';
+import { createLighting } from './lighting.js';
+import { createShow } from './show.js';
+import { applyAt, dropKeys } from '../scene/show.js';
+import { MATERIALS } from '../scene/materials.js';
+import { POSES, LOOKS } from '../scene/actor.js';
 import { saveProject, newProjector, uid, idbPut, idbDel, encodeShare, exportBundle, requestPersistence, EXTRA_EXT, MAX_EXTRAS, MAX_VARIANTS } from '../store.js';
 import { go } from '../main.js';
 import { DESKTOP, desk } from '../desktop.js';
@@ -16,11 +21,21 @@ const MODE_LIST = [
   ['layout', '배치'], ['pattern', '투사 화면'], ['absolute', 'Absolute'], ['norm', 'Norm'], ['deviation', 'Deviation'], ['density', '픽셀 밀도'],
 ];
 const HEAT = ['absolute', 'norm', 'deviation', 'density'];
+// 작업 공간: 하는 일에 따라 왼쪽 목록·오른쪽 인스펙터·아래 패널이 바뀐다
+const WORKSPACES = [
+  ['stage', '무대', I.stage, '스크린·세트·배우를 놓고 재질을 정합니다'],
+  ['proj', '프로젝터', I.proj, '장비·렌즈를 고르고 밝기와 커버리지를 확인합니다'],
+  ['light', '조명', I.bulb, '스팟·워시·무빙 조명을 걸고 분위기를 봅니다'],
+  ['show', '씬', I.film, '씬마다 요소의 위치를 키로 잡아 공연을 재생합니다'],
+];
 
 export async function openEditor(app, project, { readOnly = false }) {
   const ui = { sel: null, lensId: null, lensExpanded: false, gizmo: 'translate' };
+  try { ui.ws = localStorage.getItem('onesim.ws'); } catch { /* noop */ }
+  if (!WORKSPACES.some(([k]) => k === ui.ws)) ui.ws = 'proj';
+  if (project.scenes?.length) applyAt(project, Math.max(0, project.scenes.findIndex((s) => s.id === project.scene)));   // 저장된 값이 재생 도중 상태일 수 있으니 지금 씬으로 맞춘다
   const history = [JSON.stringify(project)];
-  let saveTimer = null, stats = null, scale = null, disposed = false;
+  let saveTimer = null, stats = null, scale = null, disposed = false, show = null;
   let elStats = h('div');   // 씬을 불러오는 동안에도 통계 콜백이 올 수 있어 먼저 만들어 둔다
 
   // ── 골격 ────────────────────────────────────────────
@@ -32,13 +47,18 @@ export async function openEditor(app, project, { readOnly = false }) {
   const elTip = h('div.tip', { hidden: true });
   const elLensBar = h('div.lensbar', { hidden: true });
   const elHint = h('div.hint');
-  const elStage = h('div.stage', elView, elLegend, elTip, elLensBar, elHint);
-  const root = h(`div.editor${readOnly ? '.readonly' : ''}`, elTop, h('div.body', elLeft, elStage, elRight));
+  const elViewbar = h('div.viewbar');
+  const elStage = h('div.stage', elView, elViewbar, elLegend, elTip, elLensBar, elHint);
+  const elDock = h('div.dock', { hidden: true });
+  const root = h(`div.editor${readOnly ? '.readonly' : ''}`, elTop, h('div.body', elLeft, h('div.center', elStage, elDock), elRight));
   app.append(root);
 
   const engine = new Engine(elView, {
     readOnly,
-    onSelect: (sel) => { ui.sel = sel; drawLeft(); drawRight(); },
+    onSelect: (sel) => {
+      if (sel && show?.locked()) return engine.select(null, true);   // 재생·미리보기 중에는 고르지 않는다
+      ui.sel = sel; drawLeft(); drawRight(); if (ui.ws === 'show') show.drawDock();
+    },
     onGizmo: () => { if (!root.querySelector('.side.right :focus')) drawRight(); },
     onCommit: () => save(),
     onAimDone: () => drawHint(),
@@ -97,7 +117,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     engine.setStageView(ui.stage);
     root.classList.toggle('stageview', ui.stage);
     if (!ui.stage && ui.lensId) engine.setLensView(ui.lensId, ui.lensExpanded);
-    drawStageChips(); drawLegend(); drawLensBar(); drawHint(); drawFall();
+    drawStageChips(); drawLegend(); drawLensBar(); drawHint(); drawFall(); drawModes();
   }
   function drawStageChips() {
     fill(elStageBtn, '무대 뷰 ', h('b', ui.stage ? '끄기' : '보기'));
@@ -131,9 +151,31 @@ export async function openEditor(app, project, { readOnly = false }) {
   // ── 상태 변경 ───────────────────────────────────────
   const P = (id) => project.projectors.find((p) => p.id === id);
   const O = (id) => project.objects.find((o) => o.id === id);
+  const Lt = (id) => (project.lights || []).find((l) => l.id === id);
+
+  // 조명·씬 작업 공간은 따로 둔 모듈이 그린다. 에디터의 공용 도구를 넘겨준다
+  const ctx = {
+    project, engine, ui, readOnly, root, elRight, elDock,
+    save: () => save(), drawLeft: () => drawLeft(), drawRight: () => drawRight(), drawAll: () => drawAll(), drawHint: (t) => drawHint(t),
+    setSettings: (p, r) => setSettings(p, r), applySources: () => applySources(),
+    row: (...a) => row(...a), field: (...a) => field(...a), numInput: (...a) => numInput(...a), slider: (...a) => slider(...a), vec3: (...a) => vec3(...a),
+    keySection: (e) => show.keySection(e),
+  };
+  const lighting = createLighting(ctx);
+  show = createShow(ctx);
+
+  function setWs(ws) {
+    if (ws === ui.ws) return;
+    show.halt();
+    ui.ws = ws;
+    try { localStorage.setItem('onesim.ws', ws); } catch { /* noop */ }
+    if (ws !== 'proj' && HEAT.includes(project.settings.mode)) setSettings({ mode: ws === 'stage' ? 'layout' : 'pattern' }, false);   // 히트맵은 프로젝터 작업용
+    drawAll();
+  }
 
   function save() {
     if (readOnly) return;
+    show.record();   // 씬이 있으면 바뀐 값을 지금 씬의 키에 적는다
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       if (disposed) return;
@@ -236,8 +278,10 @@ export async function openEditor(app, project, { readOnly = false }) {
     const prev = JSON.parse(history[history.length - 1]);
     for (const k of Object.keys(project)) delete project[k];
     Object.assign(project, prev);
+    show.halt();
     await engine.setProject(project);
     engine.select(null);
+    show.reset();
     sweepSources();
     engine.setLensView(null); ui.lensId = null; ui.lensExpanded = false;
     if (ui.measure) setMeasure(false);
@@ -288,6 +332,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   function duplicateSel() {
     const s = ui.sel;
     if (!s || readOnly) return;
+    if (s.kind === 'light') return lighting.duplicate(s.id);
     if (s.kind === 'projector') {
       if (project.projectors.length >= MAX_PROJECTORS) return toast(`프로젝터는 최대 ${MAX_PROJECTORS}대까지 지원합니다.`);
       const src = P(s.id);
@@ -308,6 +353,8 @@ export async function openEditor(app, project, { readOnly = false }) {
   }
   function removeSel(sel = ui.sel) {
     if (!sel || readOnly) return;
+    if (sel.kind === 'light') return lighting.remove(sel.id);
+    dropKeys(project, sel.id);
     if (sel.kind === 'projector') {
       project.projectors = project.projectors.filter((p) => p.id !== sel.id);
       if (ui.lensId === sel.id) setLens(null);
@@ -325,7 +372,15 @@ export async function openEditor(app, project, { readOnly = false }) {
   async function addObject(type, file) {
     const n = project.objects.filter((o) => o.type === type).length + 1;
     const o = { id: uid(), type, pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, visible: true };
-    if (type === 'person') { type = o.type = 'box'; Object.assign(o, { name: `관객 ${project.objects.filter((x) => x.name?.startsWith('관객')).length + 1}`, size: [0.5, 1.7, 0.3], pos: [0, 0, 12], color: '#5a6472' }); }
+    if (type === 'actor') {
+      const look = LOOKS[(n - 1) % LOOKS.length];
+      Object.assign(o, { name: `배우 ${n}`, pose: 'stand', look: look.id, pos: [+(((n - 1) % 6) * 0.9 - 2.2).toFixed(2), 0, 4] });
+      // 투사 화면이 있으면 그 앞 무대 바닥에 세운다
+      const c = [...(stats?.points.values() || [])].find((i) => i.center)?.center;
+      if (c) o.pos = [+(c.point.x + o.pos[0]).toFixed(2), 0, +(c.point.z + 3).toFixed(2)];
+      const floor = engine.floorAt(o.pos[0], o.pos[2]);   // 무대 단 위라면 그 높이에
+      if (floor != null) o.pos[1] = +floor.toFixed(3);
+    }
     else if (type === 'box') Object.assign(o, { name: `박스 ${n}`, size: [4, 3, 4], pos: [0, 0, 8] });
     if (type === 'plane') Object.assign(o, { name: `스크린 ${n}`, size: [8, 4.5], pos: [0, 1, 8] });
     if (type === 'sample-building') Object.assign(o, { name: `샘플 건물 ${n}` });
@@ -531,6 +586,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     const rows = [
       ['W / E', '이동 / 회전 기즈모'], ['F', '선택한 것 가까이 보기 (선택 없으면 전체)'], ['M', '줄자 켜기 / 끄기'], ['P', '스크린샷 (마지막에 고른 배율로 PNG 저장)'], ['V', '무대 뷰 켜기 / 끄기 (객석 정면, 무대와 영상만)'],
       ['1 – 9', '저장한 시점으로 이동'], ['Ctrl/⌘ + Z', '실행 취소'], ['Ctrl/⌘ + D', '복제'], ['Ctrl/⌘ + S', '저장'],
+      ['스페이스', '씬 재생 / 일시정지'], ['PageUp / PageDown', '앞 씬 / 다음 씬'],
       ['Delete', '선택한 것 삭제'], ['Esc', '선택 해제 · 렌즈 뷰 · 줄자 닫기'], ['?', '이 안내 열기'],
       ['우클릭 드래그 + WASD/QE', '언리얼식 둘러보기와 이동 (휠로 속도)'], ['Alt + 드래그', '오빗'], ['휠클릭 드래그', '팬'],
     ];
@@ -553,7 +609,8 @@ export async function openEditor(app, project, { readOnly = false }) {
   function drawTopStatus(t) { elStatus.textContent = t; }
   function drawTop() {
     const mode = project.settings.mode;
-    elStatus = h('span.status', readOnly ? '' : '브라우저에 저장됨');
+    elStatus = h('span.status', readOnly ? '' : elStatus.textContent || '브라우저에 저장됨');
+    drawModes();
     fill(elTop, 
       h('div.tb-left',
         readOnly
@@ -563,8 +620,8 @@ export async function openEditor(app, project, { readOnly = false }) {
           ? h('span.pname', project.name)
           : h('input.pname', { value: project.name, spellcheck: false, onchange: (e) => { project.name = e.target.value.trim() || '이름 없는 프로젝트'; save(); } }),
         readOnly ? h('span.badge', '읽기 전용') : elStatus),
-      h('div.seg.modes', MODE_LIST.map(([k, label], i) =>
-        h(`button${mode === k ? '.on' : ''}${i === 2 ? '.sep' : ''}`, { onclick: () => setSettings({ mode: k }), title: MODE_TITLES[k] }, label))),
+      h('div.seg.ws', WORKSPACES.map(([k, label, ic, tip]) =>
+        h(`button${ui.ws === k ? '.on' : ''}`, { onclick: () => setWs(k), title: `${label} 작업 공간 — ${tip}` }, icon(ic, 15), label))),
       h('div.tb-right',
         !readOnly && h('div.seg',
           h(`button${ui.gizmo === 'translate' ? '.on' : ''}`, { title: '이동 (W)', onclick: () => setGizmo('translate') }, icon(I.move)),
@@ -580,21 +637,32 @@ export async function openEditor(app, project, { readOnly = false }) {
         readOnly && h('button.btn', { onclick: () => go('#/') }, '내 프로젝트')));
   }
   function setGizmo(m) { ui.gizmo = m; engine.setGizmoMode(m); drawTop(); }
+  /** 3D 뷰 위의 보기 모드: 프로젝터 작업 공간에서는 히트맵까지, 그 밖에서는 배치·투사 화면만 */
+  function drawModes() {
+    const mode = project.settings.mode, list = ui.ws === 'proj' ? MODE_LIST : MODE_LIST.slice(0, 2);
+    fill(elViewbar, h('div.seg.modes', list.map(([k, label], i) =>
+      h(`button${mode === k && !ui.stage ? '.on' : ''}${i === 2 ? '.sep' : ''}`, { onclick: () => setSettings({ mode: k }), title: MODE_TITLES[k] }, label))));
+  }
 
   // ── 왼쪽: 씬 레이어 ─────────────────────────────────
+  function row(kind, item, extra) {
+    const on = ui.sel?.kind === kind && ui.sel.id === item.id;
+    const set = kind === 'projector' ? setProj : kind === 'light' ? lighting.setLight : setObj;
+    return h(`div.layer${on ? '.on' : ''}${item.visible === false ? '.off' : ''}`, { onclick: () => engine.select({ kind, id: item.id }), ondblclick: () => engine.frameSelection(), title: '더블클릭: 가까이 보기' },
+      kind === 'object' ? h('i.sq') : h('i.dot', { style: { background: item.color } }),
+      h('span.lname', item.name),
+      extra,
+      !readOnly && h('button.iconbtn.sm', { title: item.visible === false ? '표시' : '숨기기', onclick: (e) => { e.stopPropagation(); set(item.id, { visible: item.visible === false }, true); } }, icon(item.visible === false ? I.eyeOff : I.eye, 14)));
+  }
   function drawLeft() {
     const modelInput = h('input', { type: 'file', multiple: true, accept: accept('.glb,.gltf,.obj,.fbx,.zip,.mtl,.bin,.png,.jpg,.jpeg,.webp'), hidden: true, onchange: (e) => { if (e.target.files.length) addObject('model', e.target.files); e.target.value = ''; } });
     const planInput = h('input', { type: 'file', accept: '.png,.jpg,.jpeg,.webp', hidden: true, onchange: (e) => { if (e.target.files[0]) addObject('image', e.target.files[0]); e.target.value = ''; } });
-    const row = (kind, item, extra) => {
-      const on = ui.sel?.kind === kind && ui.sel.id === item.id;
-      return h(`div.layer${on ? '.on' : ''}${item.visible === false ? '.off' : ''}`, { onclick: () => engine.select({ kind, id: item.id }), ondblclick: () => engine.frameSelection(), title: '더블클릭: 가까이 보기' },
-        kind === 'projector' ? h('i.dot', { style: { background: item.color } }) : h('i.sq'),
-        h('span.lname', item.name),
-        extra,
-        h('button.iconbtn.sm', { title: item.visible === false ? '표시' : '숨기기', onclick: (e) => { e.stopPropagation(); (kind === 'projector' ? setProj : setObj)(item.id, { visible: item.visible === false }, true); } }, icon(item.visible === false ? I.eyeOff : I.eye, 14)));
-    };
-    fill(elLeft, 
-      (project.variants || !readOnly) && h('div.sec',
+    const ws = ui.ws, info = WORKSPACES.find(([k]) => k === ws);
+    fill(elLeft,
+      h('div.ws-head', h('b', icon(info[2], 15), info[1]), h('small', info[3])),
+      ws === 'light' && lighting.secLights(),
+      ws === 'show' && [show.secScenes(), show.secElements()],
+      ws === 'proj' && (project.variants || !readOnly) && h('div.sec',
         h('div.sec-head', h('span', '배치안', h('small', `${project.variants?.length || 1}/${MAX_VARIANTS}`)),
           project.variants && h('button.chip.sm', { title: '안마다 밝기·장비를 나란히 비교', onclick: () => openCompare({ rows: variantSummaries(), onPick: switchVariant }) }, '비교'),
           !readOnly && h('button.iconbtn.sm.accent', { title: '지금 배치를 복제해 새 안 만들기', onclick: addVariant }, icon(I.plus, 15))),
@@ -604,22 +672,22 @@ export async function openEditor(app, project, { readOnly = false }) {
           h('small', `${(v.projectors || project.projectors).length}대`),
           !readOnly && h('button.iconbtn.sm', { title: '이 안 삭제', onclick: armed(() => removeVariant(v.id)) }, icon(I.close, 13)))),
         !project.variants && h('p.muted.small', '프로젝터 구성을 A안·B안으로 나눠 밝기와 장비를 비교합니다. 오브젝트와 시점은 모든 안이 함께 씁니다.')),
-      h('div.sec',
+      ws === 'proj' && h('div.sec',
         h('div.sec-head', h('span', '프로젝터', h('small', `${project.projectors.length}/${MAX_PROJECTORS}`)),
           !readOnly && h('button.iconbtn.sm.accent', { title: '프로젝터 추가', onclick: addProjector }, icon(I.plus, 15))),
         project.projectors.length
           ? project.projectors.map((p) => row('projector', p,
               h(`button.iconbtn.sm${ui.lensId === p.id ? '.accent' : ''}`, { title: '렌즈 뷰', onclick: (e) => { e.stopPropagation(); setLens(ui.lensId === p.id ? null : p.id); } }, icon(I.lens, 14))))
           : h('p.muted', readOnly ? '프로젝터가 없습니다.' : '＋ 버튼으로 프로젝터를 추가하세요.')),
-      h('div.sec',
+      ws === 'stage' && h('div.sec',
         h('div.sec-head', h('span', '오브젝트'), modelInput, planInput),
         project.objects.map((o) => row('object', o)),
         !readOnly && h('div.addgrid',
           h('button.chip', { onclick: () => modelInput.click() }, icon(I.upload, 13), '3D 모델 가져오기'),
           h('button.chip', { title: '공연장 도면 이미지를 바닥에 깔기', onclick: () => planInput.click() }, '평면도'),
           h('button.chip', { onclick: () => addObject('plane') }, '스크린'),
-          h('button.chip', { onclick: () => addObject('box') }, '박스'),
-          h('button.chip', { title: '사람 크기 장애물 — 빔을 가리는 그림자 확인용', onclick: () => addObject('person') }, '관객'),
+          h('button.chip', { title: 'LED 벽·세트·단 등으로 쓰는 상자', onclick: () => addObject('box') }, '박스'),
+          h('button.chip', { title: '사람 모델 — 옷차림과 자세(서기·앉기·팔 들기)를 고를 수 있고 빔과 조명을 가립니다', onclick: () => addObject('actor') }, '배우'),
           h('button.chip', { onclick: () => addObject('sample-building') }, '샘플 건물')),
         !readOnly && h('p.muted.small', 'GLB · GLTF · OBJ · FBX 지원. OBJ는 .mtl과 텍스처를, GLTF는 .bin과 텍스처를 함께 선택하거나 zip으로 묶어 뷰포트에 끌어다 놓으세요. 단위는 미터 기준입니다.')),
       (project.views?.length || !readOnly) && h('div.sec',
@@ -631,7 +699,7 @@ export async function openEditor(app, project, { readOnly = false }) {
           !readOnly && h('button.iconbtn.sm', { title: '지금 시점으로 덮어쓰기', onclick: () => { Object.assign(v, engine.getView()); save(); toast(`${v.name} 갱신`); } }, icon(I.frame, 13)),
           !readOnly && h('button.iconbtn.sm', { title: '삭제', onclick: () => removeView(v.id) }, icon(I.close, 13)))),
         !project.views?.length && h('p.muted.small', '객석, 콘솔, 무대 등 자주 보는 위치를 저장해 두고 숫자 키로 오갑니다.')),
-      (project.measures?.length || !readOnly) && h('div.sec',
+      ws !== 'show' && ws !== 'light' && (project.measures?.length || !readOnly) && h('div.sec',
         h('div.sec-head', h('span', '치수', h('small', `${project.measures?.length || 0}`)),
           !readOnly && h(`button.iconbtn.sm${ui.measure ? '.accent' : ''}`, { title: '줄자 (M)', onclick: () => setMeasure(!ui.measure) }, icon(I.ruler, 14))),
         (project.measures || []).map((m, i) => {
@@ -670,7 +738,21 @@ export async function openEditor(app, project, { readOnly = false }) {
     const s = ui.sel;
     if (s?.kind === 'projector' && P(s.id)) return drawProjector(P(s.id));
     if (s?.kind === 'object' && O(s.id)) return drawObject(O(s.id));
+    if (s?.kind === 'light' && Lt(s.id)) return lighting.draw(Lt(s.id));
+    if (ui.ws === 'light') return lighting.drawSettings();
+    if (ui.ws === 'show') return show.drawInspector();
+    if (ui.ws === 'stage') return drawStageHelp();
     drawScene();
+  }
+  function drawStageHelp() {
+    const n = (t) => project.objects.filter((o) => o.type === t).length;
+    fill(elRight,
+      h('div.insp-head', h('b.title', '무대')),
+      h('div.sec', h('div.sec-head', h('span', '지금 무대')),
+        h('dl.spec', h('dt', '스크린'), h('dd', `${n('plane')}개`), h('dt', '박스 · 세트'), h('dd', `${n('box')}개`), h('dt', '3D 모델'), h('dd', `${n('model')}개`), h('dt', '배우'), h('dd', `${n('actor')}명`)),
+        h('p.muted.small', '왼쪽 목록이나 3D 뷰에서 오브젝트를 고르면 위치·크기·재질을 바꿀 수 있습니다.')),
+      h('div.sec', h('div.sec-head', h('span', '임시 재질')),
+        h('p.muted.small', '무대디자이너에게 재질을 받기 전이면 스크린·박스·바닥·가져온 모델에 임시 재질을 넣어 두세요. 블랙 무대 바닥, 나무 마루, 흰 무광 스크린, 검은 벨벳 등이 있고, 재질마다 투사 영상과 조명이 비치는 정도가 다릅니다(검은 벨벳은 영상이 거의 안 보입니다).')));
   }
 
   function drawProjector(p) {
@@ -683,6 +765,7 @@ export async function openEditor(app, project, { readOnly = false }) {
         readOnly ? h('b.title', p.name) : h('input.title', { value: p.name, onchange: (e) => setProj(p.id, { name: e.target.value || p.name }, true) }),
         !readOnly && h('button.iconbtn.sm', { title: '복제 (Ctrl+D)', onclick: duplicateSel }, icon(I.copy, 15)),
         !readOnly && h('button.iconbtn.sm.danger', { title: '삭제', onclick: armed(() => removeSel()) }, icon(I.trash, 15))),
+      show.keySection({ id: p.id, kind: 'projector', el: p }),
       h('div.sec', h('div.sec-head', h('span', '장비')),
         field('브랜드', h('select', { disabled: readOnly, onchange: (e) => {
           const m = allModels().find((x) => x.brand === e.target.value);
@@ -889,7 +972,7 @@ export async function openEditor(app, project, { readOnly = false }) {
 
   function drawStats() {
     const s = ui.sel;
-    if (!stats || s?.kind !== 'projector' || !P(s.id)) { if (!s) drawSceneSummary(); return; }
+    if (!stats || s?.kind !== 'projector' || !P(s.id)) { if (!s && ui.ws === 'proj') drawSceneSummary(); return; }
     const p = P(s.id), info = stats.points.get(p.id);
     if (!info) { fill(elStats, h('p.muted', '숨겨진 프로젝터입니다.')); return; }
     const c = info.center;
@@ -930,15 +1013,23 @@ export async function openEditor(app, project, { readOnly = false }) {
     fill(elRight, 
       h('div.insp-head', h('i.sq.lg'),
         readOnly ? h('b.title', o.name) : h('input.title', { value: o.name, onchange: (e) => setObj(o.id, { name: e.target.value || o.name }, true) }),
+        !readOnly && o.type === 'actor' && h('button.iconbtn.sm', { title: '복제 (Ctrl+D)', onclick: duplicateSel }, icon(I.copy, 15)),
         !readOnly && o.type !== 'ground' && h('button.iconbtn.sm.danger', { title: '삭제', onclick: armed(() => removeSel()) }, icon(I.trash, 15))),
+      o.type !== 'ground' && show.keySection({ id: o.id, kind: o.type === 'actor' ? 'actor' : 'object', el: o }),
+      o.type === 'actor' && h('div.sec', h('div.sec-head', h('span', '배우')),
+        h('div.vec', h('span.vec-label', '자세'), h('div.seg.wrap', POSES.map(([k, label]) => h(`button${o.pose === k ? '.on' : ''}`, { disabled: readOnly, onclick: () => setObj(o.id, { pose: k }, true) }, label)))),
+        field('옷차림', h('select', { disabled: readOnly, onchange: (e) => setObj(o.id, { look: e.target.value }, true) }, LOOKS.map((l) => h('option', { value: l.id, selected: l.id === o.look }, l.name)))),
+        field('키', numInput(Math.round((o.scale || 1) * (LOOKS.find((l) => l.id === o.look)?.body === 'f' ? 164 : 172)), { min: 100, max: 220, step: 1, onInput: (v) => v > 0 && setObj(o.id, { scale: +(clamp(v, 100, 220) / (LOOKS.find((l) => l.id === o.look)?.body === 'f' ? 164 : 172)).toFixed(3) }) }), 'cm'),
+        h('p.muted.small', '사람 비례로 만든 마네킹 수준의 모델입니다(얼굴 이목구비 없음). 자세는 프리셋만 있고 관절을 따로 움직일 수는 없습니다. 앉기 자세는 좌판 높이 약 45cm에 맞춰져 있습니다. 씬마다 자세를 다르게 잡을 수 있습니다.')),
+      materialSection(o),
       h('div.sec', h('div.sec-head', h('span', '변환')),
         vec3('위치 (m)', o.pos, ['X', 'Y', 'Z'], 0.1, (a) => setObj(o.id, { pos: a })),
         vec3('회전 (°)', o.rot, ['X', 'Y', 'Z'], 1, (a) => setObj(o.id, { rot: a })),
         o.type === 'image' && field('실제 폭', numInput(o.size[0], { min: 0.1, step: 0.5, onInput: (v) => { if (v > 0) { const cur = O(o.id).size; setObj(o.id, { size: [v, +(v * cur[1] / cur[0]).toFixed(3)] }); } }, onCommit: () => drawRight() }), 'm'),
         o.type === 'image' && h('p.muted.small', `도면에서 길이를 아는 구간을 기준으로 전체 폭을 넣으세요. 지금 ${fmt(o.size[0], 1)} × ${fmt(o.size[1], 1)} m입니다. 줄자로 확인하면 정확합니다.`),
-        o.type !== 'ground' && o.type !== 'image' && field('배율', numInput(o.scale || 1, { min: 0.001, step: 0.1, onInput: (v) => v > 0 && setObj(o.id, { scale: v }) }), '×'),
+        !['ground', 'image', 'actor'].includes(o.type) && field('배율', numInput(o.scale || 1, { min: 0.001, step: 0.1, onInput: (v) => v > 0 && setObj(o.id, { scale: v }) }), '×'),
         raw && h('p.muted.small', `원본 크기 ${raw.map((x) => fmt(x)).join(' × ')} m → 현재 ${raw.map((x) => fmt(x * (o.scale || 1))).join(' × ')} m. mm 단위 모델이면 배율 0.001을 입력하세요.`)),
-      o.type !== 'ground' && o.type !== 'image' && h('div.sec', h('div.sec-head', h('span', '표면')),
+      !['ground', 'image', 'actor'].includes(o.type) && h('div.sec', h('div.sec-head', h('span', '표면')),
         field('스크린 게인', numInput(o.gain ?? 1, { min: 0.1, max: 5, step: 0.1, onInput: (v) => { if (v > 0) { setObj(o.id, { gain: +clamp(v, 0.1, 5).toFixed(2) }); engine.invalidate(); } } }), '×'),
         h('p.muted.small', '막이나 벽의 반사 특성입니다. 무광 흰 면은 1.0, 회색 스크린은 0.6–0.9, 고게인 스크린은 1.3 이상. 조도(lx)는 그대로이고 눈에 보이는 휘도(nit)가 게인만큼 달라집니다.')),
       o.size && o.type !== 'image' && h('div.sec', h('div.sec-head', h('span', '크기 (m)')),
@@ -946,6 +1037,29 @@ export async function openEditor(app, project, { readOnly = false }) {
           h('label', h('b', (o.type === 'ground' ? ['폭', '깊이'] : ['폭', '높이', '깊이'])[i]),
             numInput(v, { min: 0.1, step: 0.1, onInput: (x) => { if (x > 0) { const sz = [...O(o.id).size]; sz[i] = x; setObj(o.id, { size: sz }); } } })))))),
       g?.userData.missing && h('p.warn', '이 파일은 이 브라우저에 저장되어 있지 않습니다. 다시 가져와 주세요.'));
+  }
+
+  /** 임시 재질: 프리셋(색·반사율·무늬·게인)과 직접 고르는 색 */
+  function materialSection(o) {
+    if (!['ground', 'box', 'plane', 'model'].includes(o.type)) return null;
+    const M = o.material ? MATERIALS[o.material] : null, groups = [...new Set(Object.values(MATERIALS).map((m) => m.group))];
+    const pick = (key) => {
+      const m = MATERIALS[key], patch = { material: key || undefined, color: undefined };
+      if (m && o.type !== 'ground') patch.gain = m.gain;
+      if (!key) delete O(o.id).material;
+      delete O(o.id).color;
+      setObj(o.id, patch, true); engine.invalidate();
+    };
+    const fallback = { ground: '#5d6068', box: '#a4a7ad', plane: '#d8d8d4', model: '#9a9da3' }[o.type];
+    return h('div.sec', h('div.sec-head', h('span', '재질')),
+      field('임시 재질', h('select', { disabled: readOnly, onchange: (e) => pick(e.target.value) },
+        h('option', { value: '', selected: !M }, o.type === 'model' ? '모델 원래 재질' : '기본 (단색)'),
+        groups.map((g) => h('optgroup', { label: g }, Object.entries(MATERIALS).filter(([, m]) => m.group === g).map(([k, m]) => h('option', { value: k, selected: k === o.material }, m.name)))))),
+      h('div.field', h('span', '색'), h('input.colorin', { type: 'color', disabled: readOnly, value: o.color || M?.color || fallback, oninput: (e) => setObj(o.id, { color: e.target.value }), onchange: () => drawRight() }),
+        !readOnly && o.color ? h('button.btn.sm', { title: '재질의 원래 색으로', onclick: () => { delete O(o.id).color; setObj(o.id, {}, true); } }, '원래 색') : h('em', '')),
+      h('p.muted.small', M
+        ? `투사 영상·조명 반사 약 ${Math.round(M.reflect * 100)}%${o.type !== 'ground' ? `, 스크린 게인 ${fmt(M.gain, 2)}로 맞췄습니다` : ''}. 실제 재질을 받기 전에 쓰는 눈대중 값입니다.`
+        : '무대디자이너에게 재질을 받기 전이면 임시 재질을 골라 두세요. 재질마다 영상과 조명이 비치는 정도가 다릅니다.'));
   }
 
   function drawScene() {
@@ -972,7 +1086,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     drawSceneSummary();
   }
   function drawSceneSummary() {
-    if (!stats || ui.sel) return;
+    if (!stats || ui.sel || ui.ws !== 'proj') return;
     fill(elStats, 
       project.projectors.length ? h('table.sum',
         h('tr', h('th', ''), h('th', '거리'), h('th', '화면 폭'), h('th', '평균 lx')),
@@ -1105,6 +1219,9 @@ export async function openEditor(app, project, { readOnly = false }) {
     if (document.querySelector('.report, .modal')) { if (e.key === 'Escape') { const m = document.querySelector('.modal'); if (m?._close) m._close(); else m?.remove(); } return; }
     if (engine.fly.flying) return;   // 비행 중 WASD/QE는 이동 키
     const k = e.key.toLowerCase();
+    if (k === ' ' && project.scenes?.length > 1) { e.preventDefault(); if (ui.ws !== 'show') setWs('show'); return show.toggle(); }
+    if ((k === 'pageup' || k === 'pagedown') && project.scenes?.length) { e.preventDefault(); return show.step(k === 'pageup' ? -1 : 1); }
+    if (show.locked()) { if (k === 'escape') show.halt(true); else if (k === 'p') takeScreenshot(); else if (k === 'v') setStage(!ui.stage); return; }
     if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); undo(); }
     else if ((e.ctrlKey || e.metaKey) && k === 's') { e.preventDefault(); if (!readOnly && !EMBED) saveFile(e.shiftKey); }
     else if ((e.ctrlKey || e.metaKey) && k === 'd') { e.preventDefault(); duplicateSel(); }
@@ -1125,7 +1242,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   }
   window.addEventListener('keydown', onKey);
 
-  function drawAll() { drawTop(); drawLeft(); drawRight(); drawLegend(); drawLensBar(); drawHint(); }
+  function drawAll() { drawTop(); drawLeft(); drawRight(); drawLegend(); drawLensBar(); drawHint(); show.drawDock(); }
   drawAll();
 
   applySources();
@@ -1136,6 +1253,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   }) : null;
   if (DESKTOP && !readOnly) drawTopStatus('프로젝트 폴더에 자동 저장');
   return () => {
+    show.halt();
     offDesk?.(); offSources();
     for (const s of [...INPUTS]) closeSource(s.id);   // 에디터를 나가면 카메라·캡처·NDI를 모두 끈다
     disposed = true;
