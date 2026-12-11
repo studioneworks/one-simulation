@@ -4,7 +4,7 @@ import { DESKTOP, desk } from './desktop.js';
 import { VENUES } from './scene/venues.js';
 import { MATERIALS } from './scene/materials.js';
 import { POSES, LOOKS } from './scene/actor.js';
-import { LIGHT_TYPES, MAX_LIGHTS } from './scene/lights.js';
+import { LIGHT_TYPES, MAX_LIGHTS, GOBOS } from './scene/lights.js';
 
 const INDEX_KEY = 'beamplot.index';
 const P_KEY = (id) => `beamplot.p.${id}`;
@@ -89,7 +89,7 @@ export function newLight(project, type = 'spot', patch = {}) {
   return {
     id: uid(), type: LIGHT_TYPES[type] ? type : 'spot', name: `${t.name} ${(project.lights || []).filter((l) => l.type === type).length + 1}`,
     pos: [-4 + (n % 5) * 2, 7, 4], rot: [-55, 0, 0],   // rot: [틸트, 팬, 롤] 도 단위. 틸트 −90이 바로 아래
-    color: '#ffffff', intensity: 80, angle: t.angle, soft: t.soft, shadow: true, beam: t.beam, visible: true,
+    color: '#ffffff', intensity: 100, lm: t.lm, angle: t.angle, soft: t.soft, shadow: true, beam: t.beam, visible: true,
     ...patch,
   };
 }
@@ -327,8 +327,13 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
       type, name: str(l.name, `${t.name} ${lights.length + 1}`, 80),
       pos: vec(l.pos, 3, [0, 7, 4], -1e4, 1e4), rot: vec(l.rot, 3, [-55, 0, 0], -3600, 3600),
       color: color(l.color, '#ffffff'), intensity: num(l.intensity, 80, 0, 100), angle: num(l.angle, t.angle, 3, 80), soft: num(l.soft, t.soft, 0, 1),
+      lm: num(l.lm, t.lm, 100, 200000),   // 광속이 없는 예전 프로젝트는 종류별 기본값
       shadow: l.shadow !== false, beam: l.beam === true, visible: l.visible !== false,
     });
+    const L = lights[lights.length - 1];
+    if (Array.isArray(l.cut) && l.cut.some((v) => v > 0)) L.cut = vec(l.cut, 4, [0, 0, 0, 0], 0, 0.95);
+    if (typeof l.gobo === 'string' && l.gobo !== 'none' && Object.prototype.hasOwnProperty.call(GOBOS, l.gobo)) { L.gobo = l.gobo; L.goboRot = num(l.goboRot, 0, -360, 360); }
+    if (idOk(l.follow) && out.objects.some((o) => o.id === l.follow)) L.follow = l.follow;
   }
   if (lights.length) out.lights = lights;
   // 씬(큐): 씬마다 요소별 키. 키가 없는 씬은 앞 씬의 값을 그대로 따른다
@@ -384,7 +389,7 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
     mode: MODES.includes(st.mode) ? st.mode : 'layout',
     maxLux: optNum(st.maxLux, 1, 1e7), maxPx: optNum(st.maxPx, 0.1, 1000), target: optNum(st.target, 1, 1e7),
     devRange: num(st.devRange, 50, 5, 200), ambient: num(st.ambient, 0, 0, 1e6), showPoints: st.showPoints !== false, falloff: st.falloff !== false, blend: st.blend === true, showDims: st.showDims !== false, showEdges: st.showEdges !== false, showFrustum: st.showFrustum !== false,
-    lighting: st.lighting !== false, work: num(st.work, 100, 0, 100),
+    lighting: st.lighting !== false, work: num(st.work, 100, 0, 100), exposure: num(st.exposure, 800, 50, 20000),
   };
   if (!out.objects.some((o) => o.type === 'ground')) out.objects.unshift({ id: uid(), type: 'ground', name: '바닥', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, size: [80, 80], visible: true });
   return out;

@@ -1,4 +1,5 @@
 import { h, icon, I, fmt, fmtInt, toast, download, armed, fill, EMBED, IOS_APP } from './dom.js';
+import { GFX, GFX_ORDER } from '../scene/post.js';
 import { accept, TOUCH, STANDALONE } from '../platform.js';
 import { Engine, optics, fmtLux, fmtLen, SAMPLE_UV, QC_DEFAULT } from '../scene/engine.js';
 import { MAX_PROJECTORS } from '../scene/surfaceMaterial.js';
@@ -81,6 +82,17 @@ export async function openEditor(app, project, { readOnly = false }) {
     try { localStorage.setItem('onesim.nav', ui.nav); } catch { /* noop */ }
     engine.setNavMode(ui.nav); drawNav(); drawHint();
   } });
+  // 화질: 끔(예전의 가벼운 화면) → 낮음 → 중간 → 높음. 기기 성능에 따라 고르는 값이라 프로젝트가 아니라 이 기기에 저장한다
+  try { ui.gfx = localStorage.getItem('onesim.gfx'); } catch { ui.gfx = null; }
+  if (!GFX[ui.gfx]) ui.gfx = TOUCH ? 'low' : 'mid';
+  engine.setGfx(ui.gfx);
+  const elGfx = h('button.navchip', { title: '사실적 화면(광택·요철·환경광·부드러운 그림자, 중간부터 구석 음영·빛 번짐). 느리면 낮추거나 끄세요. 히트맵 같은 측정 화면에는 적용되지 않습니다', onclick: () => {
+    ui.gfx = GFX_ORDER[(GFX_ORDER.indexOf(ui.gfx) + 1) % GFX_ORDER.length];
+    try { localStorage.setItem('onesim.gfx', ui.gfx); } catch { /* noop */ }
+    engine.setGfx(ui.gfx); drawGfx();
+  } });
+  function drawGfx() { fill(elGfx, '화질 ', h('b', GFX[ui.gfx].name)); elGfx.classList.toggle('on', ui.gfx !== 'off'); }
+  drawGfx();
   const elSnap = h('button.navchip', { title: '기즈모로 옮길 때 일정 간격으로 맞춥니다 (이동 간격 · 회전 5°)', onclick: () => {
     const steps = [0, 0.1, 0.5, 1];
     ui.snap = steps[(steps.indexOf(ui.snap) + 1) % steps.length];
@@ -125,7 +137,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     const on = ui.stage ? ui.stageEdges : project.settings.showEdges !== false;
     fill(elEdges, '테두리 선 ', h('b', on ? '켬' : '끔'));
   }
-  const elChips = h('div.chips', elStageBtn, elEdges, elFull, elNav);
+  const elChips = h('div.chips', elStageBtn, elEdges, elFull, elNav, elGfx);
   elStage.append(elChips);
   const elFall = h('button.navchip.fall', { title: '배치·테스트 패턴 화면에 거리와 입사각에 따른 밝기 감소를 반영합니다 (히트맵 수치는 항상 반영)', onclick: () => setSettings({ falloff: project.settings.falloff === false }) });
   elChips.append(elFall);
@@ -687,7 +699,7 @@ export async function openEditor(app, project, { readOnly = false }) {
           h('button.chip', { title: '공연장 도면 이미지를 바닥에 깔기', onclick: () => planInput.click() }, '평면도'),
           h('button.chip', { onclick: () => addObject('plane') }, '스크린'),
           h('button.chip', { title: 'LED 벽·세트·단 등으로 쓰는 상자', onclick: () => addObject('box') }, '박스'),
-          h('button.chip', { title: '사람 모델 — 옷차림과 자세(서기·앉기·팔 들기)를 고를 수 있고 빔과 조명을 가립니다', onclick: () => addObject('actor') }, '배우'),
+          h('button.chip', { title: '사람 모델 — 옷차림·옷 색과 자세(서기·앉기·팔 들기·걷기)를 고를 수 있고 빔과 조명을 가립니다', onclick: () => addObject('actor') }, '배우'),
           h('button.chip', { onclick: () => addObject('sample-building') }, '샘플 건물')),
         !readOnly && h('p.muted.small', 'GLB · GLTF · OBJ · FBX 지원. OBJ는 .mtl과 텍스처를, GLTF는 .bin과 텍스처를 함께 선택하거나 zip으로 묶어 뷰포트에 끌어다 놓으세요. 단위는 미터 기준입니다.')),
       (project.views?.length || !readOnly) && h('div.sec',
@@ -1020,7 +1032,9 @@ export async function openEditor(app, project, { readOnly = false }) {
         h('div.vec', h('span.vec-label', '자세'), h('div.seg.wrap', POSES.map(([k, label]) => h(`button${o.pose === k ? '.on' : ''}`, { disabled: readOnly, onclick: () => setObj(o.id, { pose: k }, true) }, label)))),
         field('옷차림', h('select', { disabled: readOnly, onchange: (e) => setObj(o.id, { look: e.target.value }, true) }, LOOKS.map((l) => h('option', { value: l.id, selected: l.id === o.look }, l.name)))),
         field('키', numInput(Math.round((o.scale || 1) * (LOOKS.find((l) => l.id === o.look)?.body === 'f' ? 164 : 172)), { min: 100, max: 220, step: 1, onInput: (v) => v > 0 && setObj(o.id, { scale: +(clamp(v, 100, 220) / (LOOKS.find((l) => l.id === o.look)?.body === 'f' ? 164 : 172)).toFixed(3) }) }), 'cm'),
-        h('p.muted.small', '사람 비례로 만든 마네킹 수준의 모델입니다(얼굴 이목구비 없음). 자세는 프리셋만 있고 관절을 따로 움직일 수는 없습니다. 앉기 자세는 좌판 높이 약 45cm에 맞춰져 있습니다. 씬마다 자세를 다르게 잡을 수 있습니다.')),
+        h('div.field', h('span', '옷 색'), h('input.colorin', { type: 'color', disabled: readOnly, value: o.color || LOOKS.find((l) => l.id === o.look)?.tint || LOOKS.find((l) => l.id === o.look)?.top || '#808080', oninput: (e) => setObj(o.id, { color: e.target.value }), onchange: () => drawRight() }),
+          !readOnly && o.color ? h('button.btn.sm', { title: '고른 옷차림의 원래 옷으로', onclick: () => { delete O(o.id).color; setObj(o.id, {}, true); } }, '원래 옷') : h('em', '')),
+        h('p.muted.small', '실제 사람 비례의 모델(MakeHuman)입니다. 자세는 프리셋만 있고 관절을 따로 움직일 수는 없습니다. 옷 색을 바꾸면 무늬와 주름의 밝고 어두움만 남기고 옷 전체를 그 색으로 칠합니다(윗옷·아래옷을 따로 칠할 수는 없습니다). 앉기 자세에는 받침 상자가 같이 나옵니다. 씬마다 자세를 다르게 잡을 수 있습니다.')),
       materialSection(o),
       h('div.sec', h('div.sec-head', h('span', '변환')),
         vec3('위치 (m)', o.pos, ['X', 'Y', 'Z'], 0.1, (a) => setObj(o.id, { pos: a })),

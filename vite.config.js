@@ -34,7 +34,7 @@ const swPlugin = () => ({
   apply: 'build',
   generateBundle(_, bundle) {
     const pub = listFiles('public').map((f) => relative('public', f).split('\\').join('/'));
-    const files = ['./', ...[...Object.keys(bundle), ...pub].filter((f) => !/\.map$|(^|\/)\.|^sw\.js$/.test(f)).sort().map((f) => `./${f}`)];
+    const files = ['./', ...[...Object.keys(bundle), ...pub].filter((f) => !/\.map$|(^|\/)\.|^sw\.js$|^actors\//.test(f)).sort().map((f) => `./${f}`)];
     const version = createHash('sha256').update(files.join('\n')).digest('hex').slice(0, 12);
     this.emitFile({ type: 'asset', fileName: 'sw.js', source: swSource(version, files) });
   },
@@ -67,6 +67,14 @@ self.addEventListener('fetch', (e) => {
         return (await cached()) || (await net);
       } catch { return (await cached()) || Response.error(); }
     })());
+    return;
+  }
+  // 배우 모델(actors/)은 용량이 커서 미리 받지 않고, 처음 쓸 때 받아서 넣어 둔다
+  if (/\\/actors\\//.test(new URL(req.url).pathname)) {
+    e.respondWith(caches.match(req, { ignoreSearch: true }).then((hit) => hit || fetch(req).then((res) => {
+      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+      return res;
+    })));
     return;
   }
   e.respondWith(caches.match(req, { ignoreSearch: true }).then((hit) => hit || fetch(req)));

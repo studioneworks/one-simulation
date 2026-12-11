@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { MAX_LIGHTS, LIGHT_NEAR, LIGHT_FAR } from './lights.js';
+import { MAX_LIGHTS, LIGHT_ROWS, LIGHT_NEAR, LIGHT_FAR } from './lights.js';
+
+const CELL = `vec2(0.25, ${(1 / LIGHT_ROWS).toFixed(4)})`;
 
 export const MAX_PROJECTORS = 8;
 export const MODES = { layout: 0, pattern: 1, absolute: 2, norm: 3, deviation: 4, density: 5 };
@@ -52,6 +54,25 @@ uniform vec4 uStage;      // 무대 뷰 조명: xyz = 객석 위쪽에서 무대
 uniform vec3 uBase;
 uniform sampler2D uMap;      // 모델의 디퓨즈 텍스처(없으면 흰색)
 uniform float uUseMap;
+uniform float uCut;       // 알파 컷아웃(머리카락·잎 등). 0이면 끔
+uniform float uOpacity;   // 1보다 작으면 반투명(유리 등)
+uniform mat3 uUvT;        // 텍스처 좌표 변환(반복·이동)
+// 사실적 화면(물리 기반 재질). uPbr가 0이면 예전의 가벼운 음영만 쓴다
+uniform float uPbr;
+uniform float uRough;
+uniform float uMetal;
+uniform vec3 uEmis;
+uniform sampler2D uNormalMap;
+uniform float uUseNormal;   // 노멀맵 세기(0이면 없음)
+uniform sampler2D uOrmMap;  // G: 거칠기, B: 금속
+uniform float uUseOrm;
+uniform sampler2D uEmisMap;
+uniform float uUseEmis;
+uniform mat4 uSunPV;          // 작업등(위에서 비스듬히 비추는 기본 빛)의 그림자 지도
+uniform sampler2D uSun;
+uniform float uSunOn;
+uniform int uTaps;          // 부드러운 그림자 표본 수
+uniform float uSoftR;       // 그림자 가장자리 반경(텍셀)
 uniform float uTri;       // > 0: 재질 무늬를 오브젝트 좌표에 입힌다(값 = 1m당 반복 수)
 uniform float uReflect;   // 투사 영상·조명을 되비치는 정도(흰 무광면 1, 검은 벨벳 0.03)
 varying vec2 vUv;
@@ -65,8 +86,10 @@ uniform float uWork;      // 작업등(전체 밝기) 0..1
 uniform mat4 uLPV[${MAX_LIGHTS}];
 uniform vec3 uLPos[${MAX_LIGHTS}];
 uniform vec3 uLDir[${MAX_LIGHTS}];
-uniform vec3 uLColor[${MAX_LIGHTS}];    // 색 × 밝기
-uniform vec4 uLCone[${MAX_LIGHTS}];     // x: 바깥 원뿔 cos, y: 안쪽 원뿔 cos, z: 그림자 사용
+uniform vec3 uLColor[${MAX_LIGHTS}];    // 색 × 광도(cd) ÷ 노출 조도(lx): 거리 1m에서의 화면 밝기
+uniform vec4 uLCone[${MAX_LIGHTS}];     // x: 바깥 원뿔 cos, y: 안쪽 원뿔 cos, z: 그림자 사용, w: 그림자 화면 좌표 → 빔 반경 좌표 배율
+uniform vec4 uLCut[${MAX_LIGHTS}];      // 컷(셔터): 빔 반경 좌표(−1..1)에서 남기는 범위 (왼, 오른, 아래, 위)
+uniform vec4 uLGobo[${MAX_LIGHTS}];     // x: 고보 번호, y: 회전(rad), z: 가장자리 부드러움
 uniform sampler2D uLShadow;             // 조명 그림자 지도(4×2칸)
 
 float lightShadow(int i, vec3 world) {
@@ -78,13 +101,65 @@ float lightShadow(int i, vec3 world) {
   vec2 texel = 1.0 / vec2(textureSize(uLShadow, 0));
   float bias = max(0.04, clip.w * 0.008);
   float vis = 0.0;
+  if (uPbr > 0.5) {                                   // 부드러운 그림자: 회전시킨 원판 표본
+    float phi = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2832;
+    float n = float(uTaps);
+    for (int k = 0; k < 24; k++) {
+      if (k >= uTaps) break;
+      float rr = sqrt((float(k) + 0.5) / n) * uSoftR, th = float(k) * 2.39996 + phi;
+      vec2 st = (cell + clamp(uv + vec2(cos(th), sin(th)) * rr * texel * vec2(4.0, ${LIGHT_ROWS}.0), 0.002, 0.998)) * ${CELL};
+      float z = texture(uLShadow, st).r * 2.0 - 1.0;
+      float lin = 2.0 * ${LIGHT_NEAR.toFixed(2)} * ${LIGHT_FAR.toFixed(1)} / (${(LIGHT_FAR + LIGHT_NEAR).toFixed(2)} - z * ${(LIGHT_FAR - LIGHT_NEAR).toFixed(2)});
+      vis += clip.w <= lin + bias * 1.5 ? 1.0 : 0.0;
+    }
+    return vis / n;
+  }
   for (int x = 0; x < 2; x++) for (int y = 0; y < 2; y++) {
-    vec2 st = (cell + clamp(uv, 0.002, 0.998)) * vec2(0.25, 0.5) + (vec2(float(x), float(y)) - 0.5) * texel;
+    vec2 st = (cell + clamp(uv, 0.002, 0.998)) * ${CELL} + (vec2(float(x), float(y)) - 0.5) * texel;
     float z = texture(uLShadow, st).r * 2.0 - 1.0;
     float lin = 2.0 * ${LIGHT_NEAR.toFixed(2)} * ${LIGHT_FAR.toFixed(1)} / (${(LIGHT_FAR + LIGHT_NEAR).toFixed(2)} - z * ${(LIGHT_FAR - LIGHT_NEAR).toFixed(2)});
     vis += clip.w <= lin + bias ? 1.0 : 0.0;
   }
   return vis * 0.25;
+}
+
+// 컷(셔터)과 고보: 빔 단면에서 빛이 지나가는 비율
+float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float beamMask(int i, vec3 world) {
+  vec4 cut = uLCut[i]; vec4 gb = uLGobo[i];
+  if (gb.x < 0.5 && cut.x < -1.5 && cut.y > 1.5 && cut.z < -1.5 && cut.w > 1.5) return 1.0;
+  vec4 clip = uLPV[i] * vec4(world, 1.0);
+  if (clip.w <= 0.0) return 0.0;
+  vec2 p = clip.xy / clip.w * uLCone[i].w;
+  float s = 0.012 + gb.z * 0.25;
+  float m = smoothstep(cut.x - s, cut.x + s, p.x) * (1.0 - smoothstep(cut.y - s, cut.y + s, p.x))
+          * smoothstep(cut.z - s, cut.z + s, p.y) * (1.0 - smoothstep(cut.w - s, cut.w + s, p.y));
+  if (gb.x > 0.5) {
+    float c = cos(gb.y), sn = sin(gb.y);
+    vec2 q = mat2(c, -sn, sn, c) * p;
+    float g = 1.0;
+    if (gb.x < 1.5) {                                            // 창문: 살이 있는 창틀
+      vec2 f = abs(fract(q * vec2(1.6, 1.25) + 0.5) - 0.5);
+      g = smoothstep(0.035 - s * 0.3, 0.035 + s * 0.3, min(f.x, f.y)) * step(max(abs(q.x) * 1.15, abs(q.y) * 0.85), 0.72);
+    } else if (gb.x < 2.5) {                                     // 나뭇잎: 불규칙한 얼룩
+      vec2 gq = q * 4.2; vec2 id = floor(gq); float dmin = 9.0;
+      for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) {
+        vec2 o = vec2(float(a), float(b));
+        vec2 r = o + vec2(h21(id + o), h21(id + o + 17.3)) - fract(gq);
+        dmin = min(dmin, length(r) / (0.35 + 0.4 * h21(id + o + 5.1)));
+      }
+      g = 1.0 - smoothstep(0.75 - s * 2.0, 0.75 + s * 2.0, dmin);
+    } else if (gb.x < 3.5) {                                     // 블라인드: 가로 줄
+      g = smoothstep(0.5 - s * 2.0, 0.5 + s * 2.0, abs(fract(q.y * 3.5) - 0.5) * 2.0);
+    } else if (gb.x < 4.5) {                                     // 방사: 가운데서 퍼지는 살
+      float a = atan(q.y, q.x) / 6.2832 * 9.0;
+      g = smoothstep(0.45 - s * 3.0, 0.45 + s * 3.0, abs(fract(a) - 0.5) * 2.0) * smoothstep(0.08, 0.14, length(q));
+    } else {                                                     // 점
+      g = 1.0 - smoothstep(0.26 - s, 0.26 + s, length(fract(q * 3.2) - 0.5));
+    }
+    m *= g;
+  }
+  return m;
 }
 
 vec3 turbo(float t) {
@@ -122,6 +197,54 @@ float visibility(sampler2D depthMap, vec2 uv, float fragDepth, float near, float
     vis += fragDepth <= lin + bias ? 1.0 : 0.0;
   }
   return vis * 0.25;
+}
+
+float sunShadow(vec3 world, vec3 N) {
+  if (uSunOn < 0.5) return 1.0;
+  vec4 c = uSunPV * vec4(world + N * 0.04, 1.0);
+  vec3 p = c.xyz / c.w * 0.5 + 0.5;
+  if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0 || p.z > 1.0) return 1.0;
+  vec2 texel = 1.0 / vec2(textureSize(uSun, 0));
+  float phi = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2832;
+  float n = float(uTaps), vis = 0.0;
+  for (int k = 0; k < 24; k++) {
+    if (k >= uTaps) break;
+    float rr = sqrt((float(k) + 0.5) / n) * uSoftR, th = float(k) * 2.39996 + phi;
+    vis += p.z <= texture(uSun, p.xy + vec2(cos(th), sin(th)) * rr * texel).r + 0.0012 ? 1.0 : 0.0;
+  }
+  return vis / n;
+}
+
+// GGX 반사(빛 하나). 확산광에 1/π를 넣지 않는 이 셰이더의 밝기 기준에 맞춰 π를 곱해 둔다
+vec3 ggx(vec3 N, vec3 V, vec3 L, float rough, vec3 F0) {
+  vec3 H = normalize(V + L);
+  float a = rough * rough, a2 = a * a;
+  float NoH = max(dot(N, H), 0.0), NoL = max(dot(N, L), 0.0), NoV = max(dot(N, V), 1e-3), VoH = max(dot(V, H), 0.0);
+  float d = NoH * NoH * (a2 - 1.0) + 1.0;
+  float k = (rough + 1.0) * (rough + 1.0) / 8.0;
+  float G = (NoL / (NoL * (1.0 - k) + k)) * (NoV / (NoV * (1.0 - k) + k));
+  vec3 F = F0 + (1.0 - F0) * pow(1.0 - VoH, 5.0);
+  return min(a2 / (d * d) * G * F / max(4.0 * NoL * NoV, 1e-3) * NoL, vec3(6.0));
+}
+
+// 가상의 스튜디오 환경(위는 밝은 천장 조명, 옆은 어두운 벽, 아래는 바닥)
+vec3 envColor(vec3 R, float rough) {
+  float w = 0.15 + rough * 0.85;
+  vec3 c = mix(vec3(0.16, 0.16, 0.17), vec3(0.34, 0.35, 0.38), smoothstep(-w, w, R.y));
+  c += vec3(1.0, 0.98, 0.94) * smoothstep(0.55 - w * 0.5, 0.95, R.y) * 0.75;
+  return c;
+}
+
+vec3 bumpNormal(vec3 N, vec3 p, vec2 uv, vec3 tn, float s) {
+  vec3 dp1 = dFdx(p), dp2 = dFdy(p);
+  vec2 du1 = dFdx(uv), du2 = dFdy(uv);
+  vec3 dp2perp = cross(dp2, N), dp1perp = cross(N, dp1);
+  vec3 T = dp2perp * du1.x + dp1perp * du2.x, B = dp2perp * du1.y + dp1perp * du2.y;
+  float m = max(dot(T, T), dot(B, B));
+  if (m < 1e-12) return N;
+  float inv = inversesqrt(m);
+  tn.xy *= s;
+  return normalize(mat3(T * inv, B * inv, N) * tn);
 }
 
 void main() {
@@ -188,15 +311,39 @@ ${unroll((i) => `
 
   vec3 L = normalize(vec3(0.35, 0.9, 0.45));
   float shade = 0.42 + 0.38 * abs(dot(N, L)) + 0.20 * (N.y * 0.5 + 0.5);
-  vec2 muv = vUv;
+  vec2 muv = (uUvT * vec3(vUv, 1.0)).xy;
   if (uTri > 0.0) {                                                              // 가장 많이 향한 축으로 무늬를 편다
     vec3 an = abs(vLocalN);
     muv = (an.y >= an.x && an.y >= an.z ? vLocal.xz : (an.x > an.z ? vLocal.zy : vLocal.xy)) * uTri;
   }
-  vec3 albedo = uBase * mix(vec3(1.0), texture(uMap, muv).rgb, uUseMap);
+  vec4 mtex = texture(uMap, muv);
+  if (uCut > 0.0 && mtex.a < uCut) discard;
+  vec3 albedo = uBase * mix(vec3(1.0), mtex.rgb, uUseMap);
+  float alpha = uOpacity * mix(1.0, mtex.a, uUseMap * step(uCut, 0.0));
   pattern *= uReflect;
+  bool pbr = uPbr > 0.5 && (uMode < 2 || uMode == 6);
+  vec3 base = albedo * shade;
+  vec3 diff = albedo, F0 = vec3(0.04), V = vec3(0.0), Np = N;
+  float rough = 1.0;
+  if (pbr) {
+    V = normalize(cameraPosition - vWorld);
+    if (uUseNormal > 0.0) Np = bumpNormal(N, vWorld, muv, texture(uNormalMap, muv).xyz * 2.0 - 1.0, uUseNormal);
+    if (dot(Np, V) < 0.0) Np = -Np;
+    rough = uRough;
+    float metal = uMetal;
+    if (uUseOrm > 0.5) { vec3 orm = texture(uOrmMap, muv).rgb; rough *= orm.g; metal *= orm.b; }
+    rough = clamp(rough, 0.07, 1.0);
+    F0 = mix(vec3(0.04), albedo, metal);
+    diff = albedo * (1.0 - metal);
+    float NoV = max(dot(Np, V), 1e-3);
+    vec3 irr = mix(vec3(0.20, 0.20, 0.22), vec3(0.44, 0.44, 0.45), Np.y * 0.5 + 0.5);    // 하늘·바닥 반구 환경광
+    float sun = mix(0.4, 1.0, sunShadow(vWorld, Np));   // 실내(극장)에서도 작업등이 완전히 가려지지 않게 그림자는 옅게
+    vec3 Fr = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - NoV, 5.0);
+    vec3 spec = envColor(reflect(-V, Np), rough) * Fr * (0.6 + 0.4 * sun) + ggx(Np, V, L, rough, F0) * 0.7 * sun;
+    base = diff * (irr + 0.72 * max(dot(Np, L), 0.0) * sun) + spec;
+  }
   // 무대 조명: 원뿔 범위 × 입사각 × 거리 감쇠 × 그림자
-  vec3 lit = vec3(0.0);
+  vec3 lit = vec3(0.0), litS = vec3(0.0);
   if (uLit > 0.5) {
     for (int i = 0; i < ${MAX_LIGHTS}; i++) {
       if (i >= uLCount) break;
@@ -205,13 +352,17 @@ ${unroll((i) => `
       vec3 l = toL / d;
       float spot = smoothstep(uLCone[i].x, uLCone[i].y, dot(-l, uLDir[i]));
       if (spot <= 0.0) continue;
+      spot *= beamMask(i, vWorld);
+      if (spot <= 0.0) continue;
       float sh = uLCone[i].z > 0.5 ? lightShadow(i, vWorld) : 1.0;
-      lit += uLColor[i] * spot * sh * (0.25 + 0.75 * abs(dot(N, l))) / (1.0 + d * d / 196.0);
+      vec3 rad = uLColor[i] * spot * sh / max(d * d, 0.09);          // 역제곱 감쇠: E = I / d²
+      if (pbr) { lit += rad * (0.08 + 0.92 * max(dot(Np, l), 0.0)); litS += rad * ggx(Np, V, l, rough, F0); }
+      else lit += rad * (0.25 + 0.75 * abs(dot(N, l)));
     }
   }
   float amb = mix(1.0, uWork, uLit);
-  vec3 lightCol = albedo * lit * mix(0.25, 1.0, uReflect) + lit * 0.012;
-  vec3 base = albedo * shade;
+  vec3 lightCol = diff * lit * mix(0.25, 1.0, uReflect) + lit * 0.012 + litS;
+  vec3 base0 = albedo * shade;     // 측정 화면(히트맵 등)은 항상 예전 음영
   vec3 col;
 
   if (uMode == 0) {
@@ -230,10 +381,10 @@ ${unroll((i) => `
     if (uLit > 0.5 && uLCount > 0) col = albedo * 0.015 + lightCol + pattern * (0.7 + 0.3 * shade);
     else col = albedo * (0.02 + 0.38 * key) * mix(1.0, 0.12, min(cover, 1.0)) + pattern * (0.7 + 0.3 * shade);
   } else if (uMode == 5) {
-    col = px > 1e8 ? base * 0.28 : pow(turbo(px / max(uMaxPx, 1e-3)), vec3(2.2)) * (0.72 + 0.28 * shade);
+    col = px > 1e8 ? base0 * 0.28 : pow(turbo(px / max(uMaxPx, 1e-3)), vec3(2.2)) * (0.72 + 0.28 * shade);
   } else {
     float total = lux + uAmbient;
-    vec3 dark = base * 0.28;
+    vec3 dark = base0 * 0.28;
     if (lux <= 0.0) {
       col = dark;
     } else if (uMode == 4) {
@@ -245,8 +396,10 @@ ${unroll((i) => `
     }
   }
   col = mix(col, vec3(1.0), edge * 0.35 * uEdges);
+  if (pbr) col += uEmis * mix(vec3(1.0), texture(uEmisMap, muv).rgb, uUseEmis);
   col = mix(col, vec3(1.0, 0.78, 0.25), selEdge * 0.9 * uEdges);
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(col, alpha);
+  #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
 
@@ -281,8 +434,12 @@ export function createSharedUniforms() {
     uLPos: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector3()) },
     uLDir: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector3(0, -1, 0)) },
     uLColor: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Color(0, 0, 0)) },
-    uLCone: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4(0.9, 0.95, 0, 0)) },
+    uLCone: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4(0.9, 0.95, 0, 1)) },
+    uLCut: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4(-9, 9, -9, 9)) },
+    uLGobo: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4(0, 0, 0, 0)) },
     uLShadow: { value: blankDepth },
+    uSunPV: { value: new THREE.Matrix4() }, uSun: { value: blankDepth }, uSunOn: { value: 0 },
+    uPbr: { value: 0 }, uTaps: { value: 8 }, uSoftR: { value: 2 },
     _blankDepth: blankDepth,
   };
 }
@@ -290,11 +447,31 @@ export function createSharedUniforms() {
 const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
 WHITE.needsUpdate = true;
 
-/** opt.reflect: 투사·조명 반사율, opt.tri: 재질 무늬를 오브젝트 좌표에 입힐 때 1m당 반복 수 */
+const FLAT = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1);
+FLAT.needsUpdate = true;
+
+/**
+ * opt.reflect: 투사·조명 반사율, opt.tri: 재질 무늬를 오브젝트 좌표에 입힐 때 1m당 반복 수,
+ * opt.rough/metal: 거칠기·금속(0..1), opt.normalMap/normalScale, opt.orm(거칠기 G·금속 B 텍스처), opt.emissive/emissiveMap,
+ * opt.cut: 알파 컷아웃 기준, opt.opacity: 1보다 작으면 반투명
+ */
 export function createSurfaceMaterial(shared, color = 0x8f949c, map = null, opt = {}) {
-  const uniforms = { uBase: { value: new THREE.Color(color) }, uMap: { value: map || WHITE }, uUseMap: { value: map ? 1 : 0 }, uReflect: { value: opt.reflect ?? 1 }, uTri: { value: opt.tri || 0 } };
+  const uvT = new THREE.Matrix3();
+  if (map && !opt.tri) { map.updateMatrix(); uvT.copy(map.matrix); }
+  const opacity = opt.opacity ?? 1;
+  const uniforms = {
+    uBase: { value: new THREE.Color(color) }, uMap: { value: map || WHITE }, uUseMap: { value: map ? 1 : 0 },
+    uReflect: { value: opt.reflect ?? 1 }, uTri: { value: opt.tri || 0 }, uCut: { value: opt.cut || 0 },
+    uOpacity: { value: opacity }, uUvT: { value: uvT },
+    uRough: { value: opt.rough ?? 0.8 }, uMetal: { value: opt.metal ?? 0 },
+    uEmis: { value: new THREE.Color(opt.emissive ?? 0x000000) },
+    uNormalMap: { value: opt.normalMap || FLAT }, uUseNormal: { value: opt.normalMap ? (opt.normalScale ?? 1) : 0 },
+    uOrmMap: { value: opt.orm || WHITE }, uUseOrm: { value: opt.orm ? 1 : 0 },
+    uEmisMap: { value: opt.emissiveMap || WHITE }, uUseEmis: { value: opt.emissiveMap ? 1 : 0 },
+  };
   for (const k of Object.keys(shared)) if (k[0] !== '_') uniforms[k] = shared[k];
-  return new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, side: THREE.DoubleSide });
+  const blend = opt.blend || opacity < 1;
+  return new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, side: THREE.DoubleSide, transparent: blend, depthWrite: !blend });
 }
 
 /** 테스트 패턴(격자 + 컬러 바 + 원) 텍스처 */

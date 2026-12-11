@@ -7,15 +7,21 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const POSES = [['stand', '서기'], ['sit', '앉기'], ['arms', '양팔 들기'], ['arm', '한 팔 들기'], ['walk', '걷기']];
 
+// model: public/actors/<model>.glb의 사람 모델(MakeHuman, CC0). tint: 옷을 이 색으로 다시 칠한다(블랙·흰 의상).
+// 나머지 색 값은 모델 파일을 받을 수 없을 때(단일 HTML 등) 쓰는 코드 마네킹용이다.
 export const LOOKS = [
-  { id: 'm-casual', name: '남 · 캐주얼', body: 'm', skin: '#c79a78', hair: '#1c1816', top: '#3f5f86', bottom: '#2a2e37', shoes: '#18181a', sleeve: 'short' },
-  { id: 'f-casual', name: '여 · 캐주얼', body: 'f', skin: '#d6ab8c', hair: '#2a1c14', top: '#b5594c', bottom: '#33425e', shoes: '#e4e1da', sleeve: 'short', longHair: true },
-  { id: 'm-suit', name: '남 · 정장', body: 'm', skin: '#c79a78', hair: '#15130f', top: '#22252c', bottom: '#22252c', shoes: '#0e0e10', sleeve: 'long' },
-  { id: 'f-dress', name: '여 · 드레스', body: 'f', skin: '#d6ab8c', hair: '#1a1411', top: '#7f2738', bottom: '#7f2738', shoes: '#1a1114', sleeve: 'none', longHair: true, skirt: true },
-  { id: 'm-black', name: '남 · 블랙 (연주자 · 스태프)', body: 'm', skin: '#c79a78', hair: '#1c1816', top: '#141416', bottom: '#141416', shoes: '#0c0c0d', sleeve: 'long' },
-  { id: 'f-black', name: '여 · 블랙 (연주자 · 스태프)', body: 'f', skin: '#d6ab8c', hair: '#221812', top: '#141416', bottom: '#141416', shoes: '#0c0c0d', sleeve: 'long', longHair: true },
-  { id: 'm-white', name: '남 · 흰 의상', body: 'm', skin: '#b98a66', hair: '#15130f', top: '#e9e6df', bottom: '#dedad0', shoes: '#cfcabe', sleeve: 'long' },
-  { id: 'f-white', name: '여 · 흰 의상', body: 'f', skin: '#d6ab8c', hair: '#2a1c14', top: '#ece9e2', bottom: '#ece9e2', shoes: '#d8d3c8', sleeve: 'short', longHair: true, skirt: true },
+  { id: 'm-casual', name: '남 · 캐주얼', model: 'm-casual', body: 'm', skin: '#c79a78', hair: '#1c1816', top: '#2f3442', bottom: '#2a2e37', shoes: '#18181a', sleeve: 'short' },
+  { id: 'f-casual', name: '여 · 캐주얼', model: 'f-casual', body: 'f', skin: '#d6ab8c', hair: '#2a1c14', top: '#3f5f96', bottom: '#4a628a', shoes: '#e4e1da', sleeve: 'short', longHair: true },
+  { id: 'm-suit', name: '남 · 정장', model: 'm-suit', body: 'm', skin: '#c79a78', hair: '#15130f', top: '#22252c', bottom: '#22252c', shoes: '#0e0e10', sleeve: 'long' },
+  { id: 'f-dress', name: '여 · 정장', model: 'f-suit', body: 'f', skin: '#d6ab8c', hair: '#1a1411', top: '#3a2a30', bottom: '#3a2a30', shoes: '#1a1114', sleeve: 'long', longHair: true },
+  { id: 'm-black', name: '남 · 블랙 (연주자 · 스태프)', model: 'm-suit', tint: '#18181b', body: 'm', skin: '#c79a78', hair: '#1c1816', top: '#141416', bottom: '#141416', shoes: '#0c0c0d', sleeve: 'long' },
+  { id: 'f-black', name: '여 · 블랙 (연주자 · 스태프)', model: 'f-suit', tint: '#18181b', body: 'f', skin: '#d6ab8c', hair: '#221812', top: '#141416', bottom: '#141416', shoes: '#0c0c0d', sleeve: 'long', longHair: true },
+  { id: 'm-white', name: '남 · 흰 의상', model: 'm-suit', tint: '#dedad2', body: 'm', skin: '#b98a66', hair: '#15130f', top: '#e9e6df', bottom: '#dedad0', shoes: '#cfcabe', sleeve: 'long' },
+  { id: 'f-white', name: '여 · 흰 의상', model: 'f-suit', tint: '#dedad2', body: 'f', skin: '#d6ab8c', hair: '#2a1c14', top: '#ece9e2', bottom: '#ece9e2', shoes: '#d8d3c8', sleeve: 'short', longHair: true, skirt: true },
+  { id: 'f-sport', name: '여 · 운동복', model: 'f-sport', body: 'f', skin: '#d6ab8c', hair: '#2a1c14', top: '#3f5f96', bottom: '#222226', shoes: '#e4e1da', sleeve: 'short', longHair: true },
+  { id: 'm-work', name: '남 · 작업복 (스태프)', model: 'm-work', body: 'm', skin: '#c79a78', hair: '#1c1816', top: '#5f7fb8', bottom: '#5f7fb8', shoes: '#3a2c22', sleeve: 'long' },
+  { id: 'm-senior', name: '남 · 조끼 (장년)', model: 'm-senior', body: 'm', skin: '#d9b39a', hair: '#8a8782', top: '#565a4c', bottom: '#4a628a', shoes: '#0e0e10', sleeve: 'long' },
+  { id: 'f-curly', name: '여 · 정장 (곱슬머리)', model: 'f-curly', body: 'f', skin: '#7a5238', hair: '#15110e', top: '#3a2a30', bottom: '#3a2a30', shoes: '#1a1114', sleeve: 'long' },
 ];
 
 // 관절 각도(°). hip/shoulder: [앞으로 들기, 옆으로 벌리기], knee/elbow: 굽히기. [왼쪽(+X), 오른쪽(−X)] 순서
@@ -62,8 +68,8 @@ function limb(len, r0, r1, flat = 1) {
 }
 
 /** 색별로 합친 사람 메시 그룹. mat(color) → 표면 재질 */
-export function buildActor(mat, { pose = 'stand', look = LOOKS[0].id } = {}) {
-  const L = LOOKS.find((x) => x.id === look) || LOOKS[0], P = POSE[pose] || POSE.stand, f = L.body === 'f';
+export function buildActor(mat, { pose = 'stand', look = LOOKS[0].id, cloth = null } = {}) {
+  const L0 = LOOKS.find((x) => x.id === look) || LOOKS[0], L = cloth ? { ...L0, top: cloth, bottom: cloth } : L0, P = POSE[pose] || POSE.stand, f = L.body === 'f';
   const buckets = new Map();
   const put = (geo, color, node) => {
     node.updateWorldMatrix(true, false);
