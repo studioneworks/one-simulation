@@ -61,8 +61,8 @@ export class Post {
     const ao = (this.ao = new AOPass(this.scene, this.camera, W, H));
     ao.hide = this.hide;
     ao.blendIntensity = 1;
-    ao.updateGtaoMaterial({ radius: 0.9, distanceExponent: 1, thickness: 1.5, scale: 1.8, samples: q.aoSamples, screenSpaceRadius: false });
-    ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 8 });
+    ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 2, thickness: 1.2, scale: 1.5, samples: q.aoSamples, screenSpaceRadius: false });
+    ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 8, rings: 2, samples: 12 });
     c.addPass(ao);
     c.addPass(new UnrealBloomPass(new THREE.Vector2(W / 2, H / 2), 0.16, 0.5, 1.05));
     c.addPass(new OutputPass());

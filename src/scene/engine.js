@@ -19,7 +19,8 @@ import { getModel, getLens, setCustomModels } from '../data/projectors.js';
 import { idbGet } from '../store.js';
 import { inputQuality } from './sources.js';
 import { MATERIALS, materialTexture } from './materials.js';
-import { buildActor } from './actor.js';
+import { buildActor, LOOKS } from './actor.js';
+import { loadPerson, buildPerson } from './people.js';
 import { MAX_LIGHTS, LIGHT_ROWS, LIGHT_SHADOW, LIGHT_NEAR, LIGHT_FAR, EXPOSURE, GOBO_INDEX, candela, buildFixture, buildBeam } from './lights.js';
 
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
@@ -245,7 +246,11 @@ export class Engine {
       ? this.mat(color ?? new THREE.Color(M.color).getHex(), materialTexture(M.tex), { reflect: M.reflect, tri: M.tex ? 1 / M.tile : 0, rough: M.rough ?? 0.8, metal: M.metal ?? 0 })
       : this.mat(color ?? fallback, map));
     if (o.type === 'actor') {
-      g.add(buildActor(this.mat, { pose: o.pose, look: o.look }));
+      // 사람 모델 파일이 있으면 그것으로, 받을 수 없으면(단일 HTML · 오프라인 첫 실행) 코드 마네킹으로
+      const L = LOOKS.find((x) => x.id === o.look) || LOOKS[0], cloth = o.color || L.tint || null;
+      const person = await loadPerson(L.model);
+      g.add(person ? buildPerson(person, this.mat, { pose: o.pose, nominal: L.body === 'f' ? 1.64 : 1.72, cloth })
+        : buildActor(this.mat, { pose: o.pose, look: o.look, cloth: o.color || null }));
     } else if (o.type === 'ground') {
       const [w, d] = o.size || [80, 80];
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.2, d), surf(0x5d6068));
