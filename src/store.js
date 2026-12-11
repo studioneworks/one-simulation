@@ -2,6 +2,9 @@
 import { MODELS, getModel, getLens, shiftRange, setCustomModels, getCustomSpecs } from './data/projectors.js';
 import { DESKTOP, desk } from './desktop.js';
 import { VENUES } from './scene/venues.js';
+import { MATERIALS } from './scene/materials.js';
+import { POSES, LOOKS } from './scene/actor.js';
+import { LIGHT_TYPES, MAX_LIGHTS } from './scene/lights.js';
 
 const INDEX_KEY = 'beamplot.index';
 const P_KEY = (id) => `beamplot.p.${id}`;
@@ -76,6 +79,17 @@ export function newProjector(project, patch = {}) {
     brightness: 100,
     color: PROJECTOR_COLORS[n % PROJECTOR_COLORS.length],
     visible: true,
+    ...patch,
+  };
+}
+
+/** 새 조명. type: spot(스팟) | wash(워시) | moving(무빙) */
+export function newLight(project, type = 'spot', patch = {}) {
+  const t = LIGHT_TYPES[type] || LIGHT_TYPES.spot, n = (project.lights || []).length;
+  return {
+    id: uid(), type: LIGHT_TYPES[type] ? type : 'spot', name: `${t.name} ${(project.lights || []).filter((l) => l.type === type).length + 1}`,
+    pos: [-4 + (n % 5) * 2, 7, 4], rot: [-55, 0, 0],   // rot: [틸트, 팬, 롤] 도 단위. 틸트 −90이 바로 아래
+    color: '#ffffff', intensity: 80, angle: t.angle, soft: t.soft, shadow: true, beam: t.beam, visible: true,
     ...patch,
   };
 }
@@ -197,7 +211,8 @@ export async function decodeShare(code) {
 
 // ── 외부에서 들어온 프로젝트 데이터 검증 ─────────────────
 // 공유 링크·가져온 파일·저장소에서 읽은 값은 신뢰하지 않고, 허용된 필드만 타입·범위를 맞춰 새 객체로 만든다.
-const OBJ_TYPES = ['ground', 'sample-building', 'venue', 'box', 'plane', 'model', 'image'];
+const OBJ_TYPES = ['ground', 'sample-building', 'venue', 'box', 'plane', 'model', 'image', 'actor'];
+export const MAX_SCENES = 40;
 export const MAX_VARIANTS = 4;
 const FILE_TYPES = ['model', 'image'];   // 파일을 IndexedDB에 따로 두는 오브젝트
 const MODES = ['layout', 'pattern', 'absolute', 'norm', 'deviation', 'density'];
@@ -231,6 +246,8 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
     if (o.type === 'image') c.size = vec(o.size, 2, [20, 15], 0.1, 2000);
     if (o.type !== 'ground' && typeof o.gain === 'number') c.gain = num(o.gain, 1, 0.1, 5);
     const col = color(o.color, null); if (col) c.color = col;
+    if (typeof o.material === 'string' && Object.prototype.hasOwnProperty.call(MATERIALS, o.material) && !['venue', 'image', 'actor', 'sample-building'].includes(o.type)) c.material = o.material;
+    if (o.type === 'actor') { c.pose = POSES.some((x) => x[0] === o.pose) ? o.pose : 'stand'; c.look = LOOKS.some((x) => x.id === o.look) ? o.look : LOOKS[0].id; }
     out.objects.push(c);
   }
   // 직접 입력 모델: 사양을 검증해 두고, 아래 프로젝터 검증 동안만 등록한다
@@ -300,6 +317,45 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
     if (vs.length > 1) { out.variants = vs; out.variant = active.id; }
   }
   } finally { setCustomModels(prevCustoms); }
+  // 조명
+  const lights = [];
+  for (const l of Array.isArray(raw.lights) ? raw.lights.slice(0, MAX_LIGHTS) : []) {
+    if (!l || typeof l !== 'object') continue;
+    const type = Object.prototype.hasOwnProperty.call(LIGHT_TYPES, l.type) ? l.type : 'spot', t = LIGHT_TYPES[type];
+    lights.push({
+      id: idOk(l.id) && !seen.has(l.id) && !out.objects.some((o) => o.id === l.id) && !lights.some((x) => x.id === l.id) ? l.id : uid(),
+      type, name: str(l.name, `${t.name} ${lights.length + 1}`, 80),
+      pos: vec(l.pos, 3, [0, 7, 4], -1e4, 1e4), rot: vec(l.rot, 3, [-55, 0, 0], -3600, 3600),
+      color: color(l.color, '#ffffff'), intensity: num(l.intensity, 80, 0, 100), angle: num(l.angle, t.angle, 3, 80), soft: num(l.soft, t.soft, 0, 1),
+      shadow: l.shadow !== false, beam: l.beam === true, visible: l.visible !== false,
+    });
+  }
+  if (lights.length) out.lights = lights;
+  // 씬(큐): 씬마다 요소별 키. 키가 없는 씬은 앞 씬의 값을 그대로 따른다
+  const scenes = [];
+  const kinds = new Map([...out.objects.map((o) => [o.id, o.type === 'actor' ? 'actor' : 'object']), ...out.projectors.map((p) => [p.id, 'projector']), ...lights.map((l) => [l.id, 'light'])]);
+  for (const v of out.variants || []) for (const p of v.projectors || []) kinds.set(p.id, 'projector');
+  for (const sc of Array.isArray(raw.scenes) ? raw.scenes.slice(0, MAX_SCENES) : []) {
+    if (!sc || typeof sc !== 'object') continue;
+    const keys = {};
+    for (const [id, k] of Object.entries(sc.keys && typeof sc.keys === 'object' ? sc.keys : {})) {
+      const kind = kinds.get(id);
+      if (!kind || !k || typeof k !== 'object') continue;
+      const c = { pos: vec(k.pos, 3, [0, 0, 0], -1e4, 1e4), rot: vec(k.rot, 3, [0, 0, 0], -3600, 3600), visible: k.visible !== false };
+      if (kind === 'actor') c.pose = POSES.some((x) => x[0] === k.pose) ? k.pose : 'stand';
+      if (kind === 'projector') {
+        c.brightness = num(k.brightness, 100, 10, 100);
+        if (!dropModels && k.source && typeof k.source === 'object' && idOk(k.source.id)) c.source = { id: k.source.id, label: str(k.source.label, '입력 영상', 80) };
+      }
+      if (kind === 'light') { c.intensity = num(k.intensity, 80, 0, 100); c.color = color(k.color, '#ffffff'); c.angle = num(k.angle, 20, 3, 80); }
+      keys[id] = c;
+    }
+    scenes.push({
+      id: idOk(sc.id) && !scenes.some((x) => x.id === sc.id) ? sc.id : uid(), name: str(sc.name, `씬 ${scenes.length + 1}`, 60),
+      move: num(sc.move, 3, 0, 600), hold: num(sc.hold, 5, 0, 3600), ease: sc.ease === 'linear' ? 'linear' : 'smooth', keys,
+    });
+  }
+  if (scenes.length) { out.scenes = scenes; out.scene = scenes.some((x) => x.id === raw.scene) ? raw.scene : scenes[0].id; }
   // 줄자 치수
   const ms = [];
   for (const m of Array.isArray(raw.measures) ? raw.measures.slice(0, 60) : []) {
@@ -328,6 +384,7 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
     mode: MODES.includes(st.mode) ? st.mode : 'layout',
     maxLux: optNum(st.maxLux, 1, 1e7), maxPx: optNum(st.maxPx, 0.1, 1000), target: optNum(st.target, 1, 1e7),
     devRange: num(st.devRange, 50, 5, 200), ambient: num(st.ambient, 0, 0, 1e6), showPoints: st.showPoints !== false, falloff: st.falloff !== false, blend: st.blend === true, showDims: st.showDims !== false, showEdges: st.showEdges !== false, showFrustum: st.showFrustum !== false,
+    lighting: st.lighting !== false, work: num(st.work, 100, 0, 100),
   };
   if (!out.objects.some((o) => o.type === 'ground')) out.objects.unshift({ id: uid(), type: 'ground', name: '바닥', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, size: [80, 80], visible: true });
   return out;
