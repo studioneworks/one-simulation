@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { TOUCH } from '../platform.js';
+import { Post, GFX, TONE } from './post.js';
+
+const SUN_DIR = new THREE.Vector3(0.35, 0.9, 0.45).normalize();   // 셰이더의 작업등 방향과 같아야 한다
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
@@ -85,6 +88,7 @@ export class Engine {
     const renderer = (this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }));
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.autoClear = false;
+    this.gfx = 'off';
     container.appendChild(renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -183,6 +187,29 @@ export class Engine {
 
   mat = (color, map, opt) => createSurfaceMaterial(this.shared, color, map, opt);
 
+  /** 화질: off(예전 화면) · low · mid · high */
+  setGfx(k) {
+    const q = GFX[k] ? k : 'off', g = GFX[q];
+    this.gfx = q;
+    this.shared.uPbr.value = g.pbr; this.shared.uTaps.value = g.taps; this.shared.uSoftR.value = g.soft;
+    if (!g.post) { this.post?.dispose(); }
+    else if (!this.post) this.post = new Post(this.renderer, this.scene, this.camera, () => [this.helperRoot, this.beamRoot, this.gizmoHelper]);
+    this.invalidate();
+  }
+  /** 본 화면 그리기. 사실적 화면은 배치·투사 화면·무대 뷰에만 쓰고 측정 화면(히트맵 등)은 항상 그대로 그린다 */
+  _draw() {
+    const r = this.renderer, g = GFX[this.gfx], m = this.shared.uMode.value;
+    const fx = g.pbr && (m < 2 || m === 6);
+    const tone = fx ? TONE : THREE.NoToneMapping;
+    if (r.toneMapping !== tone) r.toneMapping = tone;
+    if (fx && g.post && this.post) {
+      const w = this.container.clientWidth || 1, h = this.container.clientHeight || 1;
+      try { this.post.render(g, w, h, r.getPixelRatio()); r.setViewport(0, 0, w, h); return; }
+      catch (e) { console.warn('후처리를 쓸 수 없어 끕니다', e); this.post.dispose(); this.post = null; }
+    }
+    r.render(this.scene, this.camera);
+  }
+
   async syncObject(id) {
     const o = this.project.objects.find((x) => x.id === id);
     let g = this.objs.get(id);
@@ -215,7 +242,7 @@ export class Engine {
     const M = o.material ? MATERIALS[o.material] : null;
     if (M?.tex) g.userData.tri = 1 / M.tile;   // 무늬는 오브젝트 좌표(m) 기준으로 반복
     const surf = (fallback, map) => (M
-      ? this.mat(color ?? new THREE.Color(M.color).getHex(), materialTexture(M.tex), { reflect: M.reflect, tri: M.tex ? 1 / M.tile : 0 })
+      ? this.mat(color ?? new THREE.Color(M.color).getHex(), materialTexture(M.tex), { reflect: M.reflect, tri: M.tex ? 1 / M.tile : 0, rough: M.rough ?? 0.8, metal: M.metal ?? 0 })
       : this.mat(color ?? fallback, map));
     if (o.type === 'actor') {
       g.add(buildActor(this.mat, { pose: o.pose, look: o.look }));
@@ -223,6 +250,7 @@ export class Engine {
       const [w, d] = o.size || [80, 80];
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.2, d), surf(0x5d6068));
       m.position.y = -0.1;
+      m.userData.ground = true;   // 작업등 그림자 범위를 잡을 때는 뺀다
       g.add(m);
     } else if (o.type === 'sample-building') {
       g.add(buildSampleBuilding(this.mat));
@@ -292,8 +320,23 @@ export class Engine {
           const c = src?.color ? src.color.getHex() : 0x9a9da3;
           const map = src?.map || null;
           if (M) return surf(c);
+          // 물리 기반 재질 값: GLB는 거칠기·금속을 그대로, FBX·OBJ(퐁 재질)는 광택 값에서 어림한다
+          const std = src?.isMeshStandardMaterial;
+          const op = src?.opacity ?? 1;
+          const em = src?.emissive ? src.emissive.clone().multiplyScalar(src.emissiveIntensity ?? 1) : null;
+          const opt = {
+            rough: std ? src.roughness : src?.shininess != null ? Math.min(1, Math.max(0.15, Math.sqrt(2 / (src.shininess + 2)))) : 0.8,
+            metal: std ? src.metalness : 0,
+            normalMap: src?.normalMap || null, normalScale: src?.normalScale?.x ?? 1,
+            orm: std ? (src.roughnessMap || src.metalnessMap || null) : null,
+            emissive: em && (em.r + em.g + em.b > 0) ? em.getHex() : 0, emissiveMap: src?.emissiveMap || null,
+            // 투명: 불투명도가 낮으면 반투명(유리), 텍스처 알파만 있으면 컷아웃(머리카락·잎·망사)
+            cut: map ? (src.alphaTest || (src.transparent && op >= 1 ? 0.35 : 0)) : 0,
+            opacity: src?.transparent && op < 1 ? op : 1,
+          };
+          if (em && opt.emissive && Math.max(em.r, em.g, em.b) > 1) opt.emissive = em;
           // 텍스처가 있는데 기본색이 검정이면 텍스처가 보이도록 흰색으로
-          return this.mat(color ?? (map && c === 0 ? 0xffffff : c), map);
+          return this.mat(color ?? (map && c === 0 ? 0xffffff : c), map, opt);
         };
         root.traverse((m) => {
           if (!m.isMesh || !m.geometry?.attributes?.position) return;
@@ -455,14 +498,17 @@ export class Engine {
       this.lightTarget.depthTexture = new THREE.DepthTexture(LIGHT_SHADOW * 4, LIGHT_SHADOW * 2, THREE.UnsignedIntType);
       this.lightTarget.depthTexture.minFilter = this.lightTarget.depthTexture.magFilter = THREE.NearestFilter;
     }
-    if (this.lightTarget) { r.setRenderTarget(this.lightTarget); r.setViewport(0, 0, LIGHT_SHADOW * 4, LIGHT_SHADOW * 2); r.setScissorTest(false); r.clear(); }
+    // 렌더 타깃의 칸은 타깃 자체의 viewport로 잡는다(renderer.setViewport는 화면 배율을 곱하므로 레티나에서 칸이 어긋난다)
+    const lt = this.lightTarget;
+    if (lt) { lt.viewport.set(0, 0, LIGHT_SHADOW * 4, LIGHT_SHADOW * 2); lt.scissorTest = false; r.setRenderTarget(lt); r.clear(); }
     list.forEach(({ l, lamp }, i) => {
       const cam = lamp.cam;
       cam.updateMatrixWorld(true);
       cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
       if (l.shadow) {
         const x = (i % 4) * LIGHT_SHADOW, y = Math.floor(i / 4) * LIGHT_SHADOW;
-        r.setViewport(x, y, LIGHT_SHADOW, LIGHT_SHADOW); r.setScissor(x, y, LIGHT_SHADOW, LIGHT_SHADOW); r.setScissorTest(true);
+        lt.viewport.set(x, y, LIGHT_SHADOW, LIGHT_SHADOW); lt.scissor.set(x, y, LIGHT_SHADOW, LIGHT_SHADOW); lt.scissorTest = true;
+        r.setRenderTarget(lt);
         r.render(this.scene, cam);
       }
       sh.uLPV.value[i].multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
@@ -483,9 +529,38 @@ export class Engine {
         lamp.beam.visible = true;
       }
     });
-    r.setScissorTest(false);
+    if (lt) { lt.scissorTest = false; lt.viewport.set(0, 0, LIGHT_SHADOW * 4, LIGHT_SHADOW * 2); }
     sh.uLCount.value = list.length;
     sh.uLShadow.value = this.lightTarget ? this.lightTarget.depthTexture : sh._blankDepth;
+  }
+
+  /** 작업등 그림자 지도(사실적 화면에서만). 표면 전체를 덮는 직교 카메라로 한 장 그린다 */
+  _updateSun() {
+    const sh = this.shared, r = this.renderer;
+    if (!GFX[this.gfx].pbr) { sh.uSunOn.value = 0; return; }
+    const box = new THREE.Box3();
+    this.surfaceRoot.traverse((m) => { if (m.isMesh && m.visible && !m.userData.ground) box.expandByObject(m); });
+    if (box.isEmpty()) { sh.uSunOn.value = 0; return; }
+    const sp = box.getBoundingSphere(new THREE.Sphere()), rad = Math.min(Math.max(sp.radius, 2) * 1.05, 90);
+    const S = GFX[this.gfx].sun;
+    if (!this.sunTarget || this.sunTarget.width !== S) {
+      this.sunTarget?.dispose();
+      this.sunTarget = new THREE.WebGLRenderTarget(S, S, { depthBuffer: true });
+      this.sunTarget.depthTexture = new THREE.DepthTexture(S, S, THREE.UnsignedIntType);
+      this.sunTarget.depthTexture.minFilter = this.sunTarget.depthTexture.magFilter = THREE.NearestFilter;
+      this.sunCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+    }
+    const cam = this.sunCam;
+    cam.left = cam.bottom = -rad; cam.right = cam.top = rad; cam.near = 0.1; cam.far = rad * 2 + 0.2;
+    cam.position.copy(sp.center).addScaledVector(SUN_DIR, rad + 0.1);
+    cam.lookAt(sp.center);
+    cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
+    cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+    r.setRenderTarget(this.sunTarget); r.clear();
+    r.render(this.scene, cam);
+    sh.uSunPV.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    sh.uSun.value = this.sunTarget.depthTexture;
+    sh.uSunOn.value = 1;
   }
 
   applySettings() {
@@ -1023,6 +1098,7 @@ export class Engine {
     for (let i = rigs.length; i < MAX_PROJECTORS; i++) sh.uDepth.value[i] = sh._blankDepth;
     sh.uCount.value = rigs.length;
     this._updateLights();
+    this._updateSun();
     r.setRenderTarget(null);
     this.scene.overrideMaterial = null;
     this.scene.background = bg;
@@ -1063,7 +1139,7 @@ export class Engine {
       this.lensRect = rect;
       return;
     }
-    r.render(this.scene, this.camera);
+    this._draw();
     this._placeLabels(this.camera);
     if (lensRig) {
       const a = lensRig.o.aspect;
@@ -1088,7 +1164,7 @@ export class Engine {
     r.setScissorTest(false);
     r.setViewport(0, 0, w, h);
     r.clear();
-    r.render(this.scene, this.camera);
+    this._draw();
     this.shared.uSelected.value = sel;
     for (const o of house) o.visible = true;
     this.helperRoot.visible = true; this.rigRoot.visible = true; this.lightRoot.visible = true;
@@ -1314,6 +1390,7 @@ export class Engine {
     this.lightTarget?.dispose();
     this.atlas.dispose(); this.patternTex.dispose();
     this.measureGeo?.dispose(); this.measureMat?.dispose(); this.measureDot?.dispose();
+    this.post?.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss?.();
     this.container.textContent = '';

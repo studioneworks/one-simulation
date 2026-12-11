@@ -1,4 +1,5 @@
 import { h, icon, I, fmt, fmtInt, toast, download, armed, fill, EMBED, IOS_APP } from './dom.js';
+import { GFX, GFX_ORDER } from '../scene/post.js';
 import { accept, TOUCH, STANDALONE } from '../platform.js';
 import { Engine, optics, fmtLux, fmtLen, SAMPLE_UV, QC_DEFAULT } from '../scene/engine.js';
 import { MAX_PROJECTORS } from '../scene/surfaceMaterial.js';
@@ -81,6 +82,17 @@ export async function openEditor(app, project, { readOnly = false }) {
     try { localStorage.setItem('onesim.nav', ui.nav); } catch { /* noop */ }
     engine.setNavMode(ui.nav); drawNav(); drawHint();
   } });
+  // 화질: 끔(예전의 가벼운 화면) → 낮음 → 중간 → 높음. 기기 성능에 따라 고르는 값이라 프로젝트가 아니라 이 기기에 저장한다
+  try { ui.gfx = localStorage.getItem('onesim.gfx'); } catch { ui.gfx = null; }
+  if (!GFX[ui.gfx]) ui.gfx = TOUCH ? 'low' : 'mid';
+  engine.setGfx(ui.gfx);
+  const elGfx = h('button.navchip', { title: '사실적 화면(광택·요철·환경광·부드러운 그림자, 중간부터 구석 음영·빛 번짐). 느리면 낮추거나 끄세요. 히트맵 같은 측정 화면에는 적용되지 않습니다', onclick: () => {
+    ui.gfx = GFX_ORDER[(GFX_ORDER.indexOf(ui.gfx) + 1) % GFX_ORDER.length];
+    try { localStorage.setItem('onesim.gfx', ui.gfx); } catch { /* noop */ }
+    engine.setGfx(ui.gfx); drawGfx();
+  } });
+  function drawGfx() { fill(elGfx, '화질 ', h('b', GFX[ui.gfx].name)); elGfx.classList.toggle('on', ui.gfx !== 'off'); }
+  drawGfx();
   const elSnap = h('button.navchip', { title: '기즈모로 옮길 때 일정 간격으로 맞춥니다 (이동 간격 · 회전 5°)', onclick: () => {
     const steps = [0, 0.1, 0.5, 1];
     ui.snap = steps[(steps.indexOf(ui.snap) + 1) % steps.length];
@@ -125,7 +137,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     const on = ui.stage ? ui.stageEdges : project.settings.showEdges !== false;
     fill(elEdges, '테두리 선 ', h('b', on ? '켬' : '끔'));
   }
-  const elChips = h('div.chips', elStageBtn, elEdges, elFull, elNav);
+  const elChips = h('div.chips', elStageBtn, elEdges, elFull, elNav, elGfx);
   elStage.append(elChips);
   const elFall = h('button.navchip.fall', { title: '배치·테스트 패턴 화면에 거리와 입사각에 따른 밝기 감소를 반영합니다 (히트맵 수치는 항상 반영)', onclick: () => setSettings({ falloff: project.settings.falloff === false }) });
   elChips.append(elFall);

@@ -2,19 +2,20 @@ import * as THREE from 'three';
 
 // 임시 무대 재질: 무대디자이너에게 재질을 받기 전에 넣어 두는 기본값.
 // color = 표면색, reflect = 투사 영상·조명이 되비치는 정도(1 = 흰 무광면), gain = 스크린 게인(휘도 계산용),
+// rough = 거칠기(낮을수록 광택), metal = 금속. 화질을 켰을 때만 쓰인다.
 // tex = 절차적으로 그리는 무늬(tile m마다 반복). 측정한 값이 아니라 눈대중으로 맞춘 근사값이다.
 export const MATERIALS = {
-  'screen-white': { name: '흰 무광 스크린', group: '스크린 · 막', color: '#f1f0ea', reflect: 1, gain: 1 },
-  'screen-gray': { name: '회색 스크린', group: '스크린 · 막', color: '#9b9d9f', reflect: 0.78, gain: 0.8 },
-  'cyc-white': { name: '흰 배경막 (천)', group: '스크린 · 막', color: '#e6e3da', reflect: 0.9, gain: 0.9, tex: 'cloth', tile: 0.6 },
-  'velvet-black': { name: '검은 벨벳 (암막)', group: '스크린 · 막', color: '#0c0c0e', reflect: 0.03, gain: 0.1, tex: 'cloth', tile: 0.6 },
-  'stage-black': { name: '블랙 무대 바닥 (댄스플로어)', group: '바닥', color: '#1a1b1d', reflect: 0.12, gain: 0.1, tex: 'panel', tile: 2.4 },
-  wood: { name: '나무 마루', group: '바닥', color: '#b08456', reflect: 0.5, gain: 0.5, tex: 'wood', tile: 2.4 },
-  'plywood-black': { name: '검게 칠한 합판', group: '바닥', color: '#232221', reflect: 0.15, gain: 0.15, tex: 'panel', tile: 2.44 },
-  'wall-white': { name: '흰 페인트 벽', group: '벽 · 구조물', color: '#deddd8', reflect: 0.85, gain: 0.85 },
-  concrete: { name: '콘크리트', group: '벽 · 구조물', color: '#8b8c8a', reflect: 0.45, gain: 0.45, tex: 'noise', tile: 3 },
-  metal: { name: '금속 (트러스 · 철골)', group: '벽 · 구조물', color: '#9aa1a8', reflect: 0.55, gain: 0.6 },
-  'led-off': { name: 'LED 패널 (꺼짐)', group: '벽 · 구조물', color: '#0e1013', reflect: 0.05, gain: 0.1, tex: 'led', tile: 1 },
+  'screen-white': { name: '흰 무광 스크린', group: '스크린 · 막', color: '#f1f0ea', reflect: 1, gain: 1, rough: 0.95 },
+  'screen-gray': { name: '회색 스크린', group: '스크린 · 막', color: '#9b9d9f', reflect: 0.78, gain: 0.8, rough: 0.9 },
+  'cyc-white': { name: '흰 배경막 (천)', group: '스크린 · 막', color: '#e6e3da', reflect: 0.9, gain: 0.9, tex: 'cloth', tile: 0.6, rough: 1 },
+  'velvet-black': { name: '검은 벨벳 (암막)', group: '스크린 · 막', color: '#0c0c0e', reflect: 0.03, gain: 0.1, tex: 'cloth', tile: 0.6, rough: 1 },
+  'stage-black': { name: '블랙 무대 바닥 (댄스플로어)', group: '바닥', color: '#1a1b1d', reflect: 0.12, gain: 0.1, tex: 'panel', tile: 2.4, rough: 0.38 },
+  wood: { name: '나무 마루', group: '바닥', color: '#b08456', reflect: 0.5, gain: 0.5, tex: 'wood', tile: 2.4, rough: 0.32 },
+  'plywood-black': { name: '검게 칠한 합판', group: '바닥', color: '#232221', reflect: 0.15, gain: 0.15, tex: 'panel', tile: 2.44, rough: 0.6 },
+  'wall-white': { name: '흰 페인트 벽', group: '벽 · 구조물', color: '#deddd8', reflect: 0.85, gain: 0.85, rough: 0.85 },
+  concrete: { name: '콘크리트', group: '벽 · 구조물', color: '#8b8c8a', reflect: 0.45, gain: 0.45, tex: 'noise', tile: 3, rough: 0.9 },
+  metal: { name: '금속 (트러스 · 철골)', group: '벽 · 구조물', color: '#9aa1a8', reflect: 0.55, gain: 0.6, rough: 0.35, metal: 1 },
+  'led-off': { name: 'LED 패널 (꺼짐)', group: '벽 · 구조물', color: '#0e1013', reflect: 0.05, gain: 0.1, tex: 'led', tile: 1, rough: 0.22 },
 };
 
 const cache = new Map();
