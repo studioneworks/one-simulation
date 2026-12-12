@@ -12,7 +12,7 @@ import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import { MAX_PROJECTORS, MODES, createSharedUniforms, createSurfaceMaterial, createPatternTexture } from './surfaceMaterial.js';
 import { buildSampleBuilding } from './sample.js';
-import { buildVenue } from './venues.js';
+import { buildVenue, buildVenuePeople } from './venues.js';
 import { buildSpider, buildHang, bodyDims } from './mount.js';
 import { FlyNav } from './nav.js';
 import { getModel, getLens, setCustomModels } from '../data/projectors.js';
@@ -20,14 +20,15 @@ import { idbGet } from '../store.js';
 import { inputQuality } from './sources.js';
 import { MATERIALS, materialTexture } from './materials.js';
 import { buildActor, LOOKS } from './actor.js';
-import { loadPerson, buildPerson } from './people.js';
+import { loadPerson, buildPerson, buildCrowd } from './people.js';
+import { screenProps } from './screens.js';
 import { MAX_LIGHTS, LIGHT_ROWS, LIGHT_SHADOW, LIGHT_NEAR, LIGHT_FAR, EXPOSURE, GOBO_INDEX, candela, buildFixture, buildBeam } from './lights.js';
 
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
-const NEAR = 0.1, FAR = 400, DEPTH_SIZE = 2048;
+const NEAR = 0.1, FAR = 400, DEPTH_SIZE = 2048, SCRIM_SIZE = 1024;
 const D2R = Math.PI / 180;
 const ATLAS_ASPECT = 9 / 16;
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _m = new THREE.Matrix4(), _n3 = new THREE.Matrix3();
@@ -215,7 +216,7 @@ export class Engine {
     const o = this.project.objects.find((x) => x.id === id);
     let g = this.objs.get(id);
     if (!o) { if (g) { this._disposeObj(g); this.objs.delete(id); } this.invalidate(); return; }
-    const sig = JSON.stringify([o.type, o.size, o.modelKey, o.color, o.venue, o.material, o.pose, o.look]);
+    const sig = JSON.stringify([o.type, o.size, o.modelKey, o.color, o.venue, o.material, o.pose, o.look, o.screen]);
     if (!g || g.userData.sig !== sig) {
       const reattach = this.gizmo && this.selection?.kind === 'object' && this.selection.id === id;
       if (reattach) this.gizmo.detach();   // 다시 만드는 동안 사라진 그룹을 잡고 있지 않게
@@ -233,6 +234,20 @@ export class Engine {
     g.rotation.set(o.rot[0] * D2R, o.rot[1] * D2R, o.rot[2] * D2R, 'YXZ');
     g.scale.setScalar(o.scale || 1);
     g.visible = o.visible !== false;
+    // 스크린 종류(판·천·샤막): 앞뒤 밝기 배율과 비침. 투과하는 면은 프로젝터 깊이 지도에서 빼고 따로 그린다
+    const sp = ['plane', 'box', 'model'].includes(o.type) ? screenProps(o) : screenProps(null);
+    g.userData.pass = sp.pass; g.userData.see = sp.see;
+    g.traverse((m) => {
+      if (!m.isMesh) return;
+      for (const mt of [].concat(m.material)) {
+        if (!mt.uniforms?.uScr) continue;
+        mt.uniforms.uScr.value.set(sp.front, sp.back);
+        if (mt.userData.op0 == null) mt.userData.op0 = mt.uniforms.uOpacity.value;
+        const op = mt.userData.op0 * (1 - 0.85 * sp.see), blend = op < 1;
+        mt.uniforms.uOpacity.value = op;
+        if (mt.transparent !== blend) { mt.transparent = blend; mt.depthWrite = !blend; mt.needsUpdate = true; }
+      }
+    });
     if (g.userData.tri) g.traverse((m) => { if (m.isMesh) for (const mt of [].concat(m.material)) mt.uniforms.uTri.value = g.userData.tri; });
     this.invalidate();
   }
@@ -260,7 +275,8 @@ export class Engine {
     } else if (o.type === 'sample-building') {
       g.add(buildSampleBuilding(this.mat));
     } else if (o.type === 'venue') {
-      g.add(buildVenue(o.venue, this.mat));
+      // 극장의 낭독자·연주자는 사람 모델로(받을 수 없으면 상자 모형)
+      g.add((await buildVenuePeople(o.venue, this.mat, loadPerson, buildCrowd)) || buildVenue(o.venue, this.mat));
     } else if (o.type === 'box') {
       const [w, h, d] = o.size || [4, 3, 4];
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), surf(0xa4a7ad));
@@ -1097,6 +1113,10 @@ export class Engine {
     this.scene.background = null;
     this.scene.overrideMaterial = this.depthMat;
     const sh = this.shared;
+    // 빛이 지나가는 면(천·샤막)은 가리는 물체에서 빼고, 프로젝터마다 "가장 가까운 투과면까지 거리 + 투과율"을 따로 그려 둔다
+    const groups = [...this.objs.values()], vis = groups.map((g) => g.visible);
+    const thru = groups.filter((g, k) => vis[k] && g.userData.pass > 0);
+    for (const g of thru) g.visible = false;
     rigs.forEach((rig, i) => {
       if (!this.depthTargets[i]) {
         const rt = new THREE.WebGLRenderTarget(DEPTH_SIZE, DEPTH_SIZE, { depthBuffer: true });
@@ -1120,8 +1140,38 @@ export class Engine {
     });
     for (let i = rigs.length; i < MAX_PROJECTORS; i++) sh.uDepth.value[i] = sh._blankDepth;
     sh.uCount.value = rigs.length;
+    if (thru.length && rigs.length) {
+      if (!this.scrimTarget) {
+        this.scrimTarget = new THREE.WebGLRenderTarget(SCRIM_SIZE * 4, SCRIM_SIZE * 2, { depthBuffer: true, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
+        this.scrimTarget.texture.colorSpace = THREE.NoColorSpace;
+        this.scrimMat = new THREE.ShaderMaterial({
+          side: THREE.DoubleSide, uniforms: { uFar: { value: FAR }, uT: { value: 0 } },
+          vertexShader: 'varying float vW; void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); vW = gl_Position.w; }',
+          fragmentShader: 'uniform float uFar; uniform float uT; varying float vW; void main() { vec3 e = fract(clamp(vW / uFar, 0.0, 0.9999) * vec3(1.0, 255.0, 65025.0)); e -= e.yzz * vec3(1.0 / 255.0, 1.0 / 255.0, 0.0); gl_FragColor = vec4(e, uT); }',
+        });
+      }
+      const st = this.scrimTarget, cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha();
+      for (const g of groups) g.visible = false;
+      this.scene.overrideMaterial = this.scrimMat;
+      r.setClearColor(0xffffff, 1);
+      st.viewport.set(0, 0, SCRIM_SIZE * 4, SCRIM_SIZE * 2); st.scissorTest = false;
+      r.setRenderTarget(st); r.clear();
+      const auto = r.autoClear; r.autoClear = false;
+      rigs.forEach((rig, i) => {
+        const x = (i % 4) * SCRIM_SIZE, y = Math.floor(i / 4) * SCRIM_SIZE;
+        st.viewport.set(x, y, SCRIM_SIZE, SCRIM_SIZE); st.scissor.set(x, y, SCRIM_SIZE, SCRIM_SIZE); st.scissorTest = true;
+        r.setRenderTarget(st);
+        for (const g of thru) { g.visible = true; this.scrimMat.uniforms.uT.value = g.userData.pass; r.render(this.scene, rig.cam); g.visible = false; }
+      });
+      r.autoClear = auto; r.setClearColor(cc, ca);
+      this.scene.overrideMaterial = this.depthMat;
+      sh.uScrim.value = st.texture; sh.uScrimOn.value = 1;
+    } else sh.uScrimOn.value = 0;
+    // 조명과 작업등: 샤막(비쳐 보이는 면)은 빛을 막지 않는 것으로, 천과 판은 막는 것으로 본다
+    groups.forEach((g, k) => { g.visible = vis[k] && !(g.userData.see > 0); });
     this._updateLights();
     this._updateSun();
+    groups.forEach((g, k) => { g.visible = vis[k]; });
     r.setRenderTarget(null);
     this.scene.overrideMaterial = null;
     this.scene.background = bg;
@@ -1410,7 +1460,7 @@ export class Engine {
     for (const g of this.objs.values()) this._disposeObj(g);
     for (const t of this.depthTargets) t.dispose();
     for (const id of [...this.lamps.keys()]) this._dropLamp(id);
-    this.lightTarget?.dispose();
+    this.lightTarget?.dispose(); this.scrimTarget?.dispose(); this.scrimMat?.dispose();
     this.atlas.dispose(); this.patternTex.dispose();
     this.measureGeo?.dispose(); this.measureMat?.dispose(); this.measureDot?.dispose();
     this.post?.dispose();

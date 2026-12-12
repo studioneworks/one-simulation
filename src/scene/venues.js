@@ -75,17 +75,41 @@ function buildBand(d, mat) {
   return k.build(mat);
 }
 
-/** 사람 모형: 낭독자는 보면대 앞에 서고, 연주자는 의자에 앉아 자기 보면대를 본다. 기타·베이스는 도면대로 서서 연주 */
-function buildPeople(d, mat) {
-  const k = new Kit(), deg = (dx, dz) => (Math.atan2(dx, dz) * 180) / Math.PI;
-  for (const [x, z] of d.readers) personStanding(k.at(x, z + d.standGap - 0.42));
-  for (const [cx, cz, sx, sz] of d.players) personSeated(k.at(cx, cz, deg(sx - cx, sz - cz)));
-  for (const [x, z] of d.guitars) personStanding(k.at(x, z - 0.45));
-  for (const [, , rot, cx, cz] of d.keys) personSeated(k.at(cx, cz, rot));
+/** 사람이 서거나 앉는 자리: 낭독자는 보면대 앞에 서고, 연주자는 의자에 앉아 자기 보면대를 본다. 기타·베이스는 도면대로 서서 연주 */
+function peopleSpots(d) {
+  const deg = (dx, dz) => (Math.atan2(dx, dz) * 180) / Math.PI, out = [];
+  for (const [x, z] of d.readers) out.push({ role: 'reader', x, z: z + d.standGap - 0.42, rot: 0 });
+  for (const [cx, cz, sx, sz] of d.players) out.push({ role: 'player', x: cx, z: cz, rot: deg(sx - cx, sz - cz), seat: 0.45 });
+  for (const [x, z] of d.guitars) out.push({ role: 'player', x, z: z - 0.45, rot: 0 });
+  for (const [, , rot, cx, cz] of d.keys) out.push({ role: 'player', x: cx, z: cz, rot, seat: 0.45 });
   // 드러머: 드럼 단(높이 0.2) 위 의자(좌판 0.53)
   const [dx, dz, rot] = d.drums, a = (rot * Math.PI) / 180, lx = -0.03, lz = -0.72;
-  personSeated(k.at(dx + lx * Math.cos(a) + lz * Math.sin(a), dz - lx * Math.sin(a) + lz * Math.cos(a), rot), 0.53, 0.2);
+  out.push({ role: 'player', x: dx + lx * Math.cos(a) + lz * Math.sin(a), z: dz - lx * Math.sin(a) + lz * Math.cos(a), rot, seat: 0.53, y: 0.2 });
+  return out;
+}
+/** 사람 모델을 받을 수 없을 때 쓰는 상자 모형 */
+function buildPeople(d, mat) {
+  const k = new Kit();
+  for (const p of peopleSpots(d)) (p.seat ? personSeated(k.at(p.x, p.z, p.rot), p.seat, p.y || 0) : personStanding(k.at(p.x, p.z, p.rot)));
   return k.build(mat);
+}
+// 낭독자는 옷차림을 섞고, 연주자는 검은 옷(정장 모델의 옷을 검게 칠한 것)
+const READERS = [['m-casual'], ['f-suit'], ['m-suit'], ['f-casual'], ['m-senior'], ['f-curly'], ['m-suit', '#e4e0d8'], ['f-suit', '#5a2430']];
+const PLAYERS = [['m-suit', '#18181b'], ['f-suit', '#18181b']];
+/** 실제 사람 모델로 세운 낭독자·연주자. load(키) → 사람 모델 또는 null, crowd(목록, mat) → 그룹. 하나라도 못 받으면 null */
+export async function buildVenuePeople(key, mat, load, crowd) {
+  const d = { 'arabian-2026-people': ARABIAN_BAND }[key];
+  if (!d) return null;
+  const spots = peopleSpots(d), list = [];
+  // 필요한 모델을 한꺼번에 받는다
+  const keys = [...new Set([...READERS, ...PLAYERS].map((x) => x[0]))], got = new Map((await Promise.all(keys.map(load))).map((p, i) => [keys[i], p]));
+  if ([...got.values()].some((p) => !p)) return null;
+  let r = 0, pl = 0;
+  for (const p of spots) {
+    const [model, cloth] = p.role === 'reader' ? READERS[r++ % READERS.length] : PLAYERS[pl++ % PLAYERS.length];
+    list.push({ person: got.get(model), pose: p.seat ? 'sit' : 'stand', nominal: model[0] === 'f' ? 1.64 : 1.72, cloth, x: p.x, y: p.y || 0, z: p.z, rot: p.rot, seat: p.seat });
+  }
+  return crowd(list, mat);
 }
 
 export const VENUES = {
