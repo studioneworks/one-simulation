@@ -4,6 +4,7 @@ import { DESKTOP, desk } from './desktop.js';
 import { VENUES } from './scene/venues.js';
 import { MATERIALS } from './scene/materials.js';
 import { POSES, LOOKS } from './scene/actor.js';
+import { SCREENS } from './scene/screens.js';
 import { LIGHT_TYPES, MAX_LIGHTS, GOBOS } from './scene/lights.js';
 
 const INDEX_KEY = 'beamplot.index';
@@ -245,6 +246,7 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
     if (FILE_TYPES.includes(o.type)) c.modelKey = o.modelKey;
     if (o.type === 'image') c.size = vec(o.size, 2, [20, 15], 0.1, 2000);
     if (o.type !== 'ground' && typeof o.gain === 'number') c.gain = num(o.gain, 1, 0.1, 5);
+    if (['plane', 'box', 'model'].includes(o.type) && Object.prototype.hasOwnProperty.call(SCREENS, o.screen)) { c.screen = o.screen; if (SCREENS[o.screen].adjustable && typeof o.trans === 'number') c.trans = num(o.trans, SCREENS[o.screen].trans, 0, 0.95); }
     const col = color(o.color, null); if (col) c.color = col;
     if (typeof o.material === 'string' && Object.prototype.hasOwnProperty.call(MATERIALS, o.material) && !['venue', 'image', 'actor', 'sample-building'].includes(o.type)) c.material = o.material;
     if (o.type === 'actor') { c.pose = POSES.some((x) => x[0] === o.pose) ? o.pose : 'stand'; c.look = LOOKS.some((x) => x.id === o.look) ? o.look : LOOKS[0].id; }
