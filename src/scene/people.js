@@ -131,3 +131,44 @@ export function buildPerson(person, mat, { pose = 'stand', nominal = 1.72, cloth
   g.scale.setScalar(s);
   return g;
 }
+
+/**
+ * 여러 사람을 한 번에 세운다(극장 템플릿의 낭독자·연주자). 같은 모델·옷 색·부위끼리 한 메시로 합쳐 그리기 횟수를 줄인다.
+ * list: [{ person, pose, nominal, cloth, x, y, z, rot(°), seat }] — seat을 주면 앉은 자세의 엉덩이가 그 높이(m)의 좌판에 오게 맞춘다(받침 상자는 안 만든다)
+ */
+export function buildCrowd(list, mat) {
+  const buckets = new Map(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+  for (const it of list) {
+    const key = it.person.poses[it.pose] ? it.pose : 'stand', info = bake(it.person, key), s = (it.nominal || 1.72) / it.person.height;
+    q.setFromAxisAngle(up, ((it.rot || 0) * Math.PI) / 180);
+    // 앉은 사람은 좌판 중심이 원점에 오게 당기고, 좌판 높이에 맞춰 올린다
+    const off = new THREE.Vector3(0, info.seat && it.seat != null ? it.seat - info.seat.top * s : 0, info.seat ? -info.seat.z * s : 0).applyQuaternion(q);
+    m4.compose(new THREE.Vector3(it.x + off.x, (it.y || 0) + off.y, it.z + off.z), q, new THREE.Vector3(s, s, s));
+    it.person.parts.forEach((p, i) => {
+      const id = `${it.person.key}|${it.cloth || ''}|${i}`;
+      if (!buckets.has(id)) buckets.set(id, { p, cloth: it.cloth, pos: [], nor: [], uv: [], idx: [], n: 0 });
+      const b = buckets.get(id), src = p.baked.get(key), e = m4.elements, cnt = src.pos.length / 3;
+      const pos = new Float32Array(cnt * 3), nor = new Float32Array(cnt * 3);
+      for (let k = 0; k < cnt * 3; k += 3) {
+        const x = src.pos[k], y = src.pos[k + 1], z = src.pos[k + 2], a = src.nor[k], c = src.nor[k + 2];
+        pos[k] = e[0] * x + e[4] * y + e[8] * z + e[12]; pos[k + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; pos[k + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+        nor[k] = (e[0] * a + e[8] * c) / s; nor[k + 1] = src.nor[k + 1]; nor[k + 2] = (e[2] * a + e[10] * c) / s;   // 회전은 Y축뿐
+      }
+      const idx = new Uint32Array(p.index.length);
+      for (let k = 0; k < idx.length; k++) idx[k] = p.index[k] + b.n;
+      b.pos.push(pos); b.nor.push(nor); b.uv.push(p.uv); b.idx.push(idx); b.n += cnt;
+    });
+  }
+  const join = (arrs, T) => { const out = new T(arrs.reduce((n, a) => n + a.length, 0)); let o = 0; for (const a of arrs) { out.set(a, o); o += a.length; } return out; };
+  const g = new THREE.Group();
+  for (const b of buckets.values()) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(join(b.pos, Float32Array), 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(join(b.nor, Float32Array), 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(join(b.uv, Float32Array), 2));
+    geo.setIndex(new THREE.BufferAttribute(join(b.idx, Uint32Array), 1));
+    const own = b.cloth && b.p.part === 'clothes' ? tinted(b.p, b.cloth) : null;
+    g.add(new THREE.Mesh(geo, mat(b.p.map ? 0xffffff : b.p.color, own || b.p.map, { rough: b.p.rough, cut: b.p.cut })));
+  }
+  return g;
+}

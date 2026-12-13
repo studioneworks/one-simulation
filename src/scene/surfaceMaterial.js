@@ -55,6 +55,9 @@ uniform vec3 uBase;
 uniform sampler2D uMap;      // 모델의 디퓨즈 텍스처(없으면 흰색)
 uniform float uUseMap;
 uniform float uCut;       // 알파 컷아웃(머리카락·잎 등). 0이면 끔
+uniform vec2 uScr;        // 스크린 종류: 프로젝터와 같은 쪽 / 반대쪽에서 볼 때 영상 밝기 배율
+uniform sampler2D uScrim; // 프로젝터별(4×2칸) 가장 가까운 투과 스크린: RGB = 거리(묶음), A = 투과율
+uniform float uScrimOn;
 uniform float uOpacity;   // 1보다 작으면 반투명(유리 등)
 uniform mat3 uUvT;        // 텍스처 좌표 변환(반복·이동)
 // 사실적 화면(물리 기반 재질). uPbr가 0이면 예전의 가벼운 음영만 쓴다
@@ -273,7 +276,13 @@ ${unroll((i) => `
         vec3 hq = uPWarp[${i}] * vec3(uv, 1.0);
         vec2 iuv = hq.xy / hq.z;                                                   // 코너 보정 후 영상 좌표
         float vis = vis0 * step(0.0, min(min(iuv.x, iuv.y), min(1.0 - iuv.x, 1.0 - iuv.y)));
+        if (uScrimOn > 0.5) {                                                      // 샤막·천 뒤에 있으면 투과율만큼만 받는다
+          vec4 sc = texture(uScrim, (vec2(${i % 4}.0, ${Math.floor(i / 4)}.0) + clamp(uv, 0.002, 0.998)) * vec2(0.25, 0.5));
+          float sd = dot(sc.rgb, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0)) * uPInfo[${i}].w;
+          if (clip.w > sd + max(0.05, sd * 0.01)) vis *= sc.a;
+        }
         vec3 toP = uPPos[${i}] - vWorld;
+        float side = dot(N, toP) * dot(N, cameraPosition - vWorld) >= 0.0 ? uScr.x : uScr.y;   // 보는 쪽이 프로젝터와 같은 편인가
         float dist = length(toP);
         float cosAxis = clip.w / dist;
         float cosSurf = abs(dot(N, toP / dist));
@@ -285,7 +294,7 @@ ${unroll((i) => `
         vec2 bw = min(iuv, 1.0 - iuv);
         eArr[${i}] = e;
         wArr[${i}] = max(min(bw.x, bw.y), 0.0) * vis + 1e-5 * vis;                 // 영상 가장자리까지의 거리 = 블렌딩 가중치
-        pArr[${i}] = texture(uPattern, (vec2(${i % 4}.0, ${Math.floor(i / 4)}.0) + clamp(iuv, 0.001, 0.999)) * vec2(0.25, 0.5)).rgb * vis;
+        pArr[${i}] = texture(uPattern, (vec2(${i % 4}.0, ${Math.floor(i / 4)}.0) + clamp(iuv, 0.001, 0.999)) * vec2(0.25, 0.5)).rgb * vis * side;
         sumW += wArr[${i}];
         cover += step(0.5, vis);
         if (vis > 0.5) px = min(px, uPPx[${i}] * clip.w / max(cosSurf, 0.2));       // 비스듬한 면에서는 픽셀이 늘어남
@@ -440,6 +449,7 @@ export function createSharedUniforms() {
     uLShadow: { value: blankDepth },
     uSunPV: { value: new THREE.Matrix4() }, uSun: { value: blankDepth }, uSunOn: { value: 0 },
     uPbr: { value: 0 }, uTaps: { value: 8 }, uSoftR: { value: 2 },
+    uScrim: { value: WHITE }, uScrimOn: { value: 0 },
     _blankDepth: blankDepth,
   };
 }
@@ -462,7 +472,7 @@ export function createSurfaceMaterial(shared, color = 0x8f949c, map = null, opt 
   const uniforms = {
     uBase: { value: new THREE.Color(color) }, uMap: { value: map || WHITE }, uUseMap: { value: map ? 1 : 0 },
     uReflect: { value: opt.reflect ?? 1 }, uTri: { value: opt.tri || 0 }, uCut: { value: opt.cut || 0 },
-    uOpacity: { value: opacity }, uUvT: { value: uvT },
+    uOpacity: { value: opacity }, uUvT: { value: uvT }, uScr: { value: new THREE.Vector2(1, 1) },
     uRough: { value: opt.rough ?? 0.8 }, uMetal: { value: opt.metal ?? 0 },
     uEmis: { value: new THREE.Color(opt.emissive ?? 0x000000) },
     uNormalMap: { value: opt.normalMap || FLAT }, uUseNormal: { value: opt.normalMap ? (opt.normalScale ?? 1) : 0 },

@@ -11,6 +11,7 @@ import { createShow } from './show.js';
 import { applyAt, dropKeys } from '../scene/show.js';
 import { MATERIALS } from '../scene/materials.js';
 import { POSES, LOOKS } from '../scene/actor.js';
+import { SCREENS } from '../scene/screens.js';
 import { saveProject, newProjector, uid, idbPut, idbDel, encodeShare, exportBundle, requestPersistence, EXTRA_EXT, MAX_EXTRAS, MAX_VARIANTS } from '../store.js';
 import { go } from '../main.js';
 import { DESKTOP, desk } from '../desktop.js';
@@ -1035,6 +1036,7 @@ export async function openEditor(app, project, { readOnly = false }) {
         h('div.field', h('span', '옷 색'), h('input.colorin', { type: 'color', disabled: readOnly, value: o.color || LOOKS.find((l) => l.id === o.look)?.tint || LOOKS.find((l) => l.id === o.look)?.top || '#808080', oninput: (e) => setObj(o.id, { color: e.target.value }), onchange: () => drawRight() }),
           !readOnly && o.color ? h('button.btn.sm', { title: '고른 옷차림의 원래 옷으로', onclick: () => { delete O(o.id).color; setObj(o.id, {}, true); } }, '원래 옷') : h('em', '')),
         h('p.muted.small', '실제 사람 비례의 모델(MakeHuman)입니다. 자세는 프리셋만 있고 관절을 따로 움직일 수는 없습니다. 옷 색을 바꾸면 무늬와 주름의 밝고 어두움만 남기고 옷 전체를 그 색으로 칠합니다(윗옷·아래옷을 따로 칠할 수는 없습니다). 앉기 자세에는 받침 상자가 같이 나옵니다. 씬마다 자세를 다르게 잡을 수 있습니다.')),
+      screenSection(o),
       materialSection(o),
       h('div.sec', h('div.sec-head', h('span', '변환')),
         vec3('위치 (m)', o.pos, ['X', 'Y', 'Z'], 0.1, (a) => setObj(o.id, { pos: a })),
@@ -1054,6 +1056,24 @@ export async function openEditor(app, project, { readOnly = false }) {
   }
 
   /** 임시 재질: 프리셋(색·반사율·무늬·게인)과 직접 고르는 색 */
+  function screenSection(o) {
+    if (!['plane', 'box', 'model'].includes(o.type)) return null;
+    const S = SCREENS[o.screen], t = S ? (S.adjustable && typeof o.trans === 'number' ? o.trans : S.trans) : 0;
+    const pick = (key) => {
+      const cur = O(o.id);
+      delete cur.trans;
+      if (!key) delete cur.screen;
+      setObj(o.id, key ? { screen: key } : {}, true); engine.invalidate();
+    };
+    return h('div.sec', h('div.sec-head', h('span', '스크린 종류')),
+      field('소재', h('select', { disabled: readOnly, onchange: (e) => pick(e.target.value) },
+        h('option', { value: '', selected: !S }, '기본 (앞뒤 구분 없음)'),
+        Object.entries(SCREENS).map(([k, v]) => h('option', { value: k, selected: k === o.screen }, v.name)))),
+      S?.adjustable && field('투과율', numInput(Math.round(t * 100), { min: 0, max: 95, step: 5, onInput: (v) => { if (v >= 0) { setObj(o.id, { trans: +(clamp(v, 0, 95) / 100).toFixed(2) }); engine.invalidate(); } }, onCommit: () => drawRight() }), '%'),
+      h('p.muted.small', S
+        ? `${S.note}${S.adjustable ? ` 지금은 투사한 빛의 약 ${Math.round(t * 100)}%가 뒤로 지나가고, 이 면의 영상은 그만큼 어두워집니다.` : ''} 값은 눈대중이라 실제 원단으로 확인이 필요합니다.`
+        : '판인지 천인지 샤막인지 정하면 뒷면에서 영상이 보이는지, 빛이 뒤쪽 무대와 배우까지 지나가는지가 달라집니다.'));
+  }
   function materialSection(o) {
     if (!['ground', 'box', 'plane', 'model'].includes(o.type)) return null;
     const M = o.material ? MATERIALS[o.material] : null, groups = [...new Set(Object.values(MATERIALS).map((m) => m.group))];
