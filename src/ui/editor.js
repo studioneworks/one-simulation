@@ -34,7 +34,7 @@ const WORKSPACES = [
 export async function openEditor(app, project, { readOnly = false }) {
   const ui = { sel: null, lensId: null, lensExpanded: false, gizmo: 'translate' };
   try { ui.ws = localStorage.getItem('onesim.ws'); } catch { /* noop */ }
-  if (!WORKSPACES.some(([k]) => k === ui.ws)) ui.ws = 'proj';
+  if (!WORKSPACES.some(([k]) => k === ui.ws)) ui.ws = readOnly ? 'stage' : 'proj';
   if (project.scenes?.length) applyAt(project, Math.max(0, project.scenes.findIndex((s) => s.id === project.scene)));   // 저장된 값이 재생 도중 상태일 수 있으니 지금 씬으로 맞춘다
   const history = [JSON.stringify(project)];
   let saveTimer = null, stats = null, scale = null, disposed = false, show = null;
@@ -113,6 +113,7 @@ export async function openEditor(app, project, { readOnly = false }) {
       try { (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {}); } catch { /* noop */ }
     }
     fill(elFull, ui.present ? '패널 ' : '전체 화면 ', h('b', ui.present ? '보이기' : '보기'));
+    if (ui.viewer) drawViewer();
   }
   const onFsChange = () => { if (ui.present && !(document.fullscreenElement || document.webkitFullscreenElement) && !STANDALONE) setPresent(false); };
   document.addEventListener('fullscreenchange', onFsChange);
@@ -173,9 +174,56 @@ export async function openEditor(app, project, { readOnly = false }) {
     setSettings: (p, r) => setSettings(p, r), applySources: () => applySources(),
     row: (...a) => row(...a), field: (...a) => field(...a), numInput: (...a) => numInput(...a), slider: (...a) => slider(...a), vec3: (...a) => vec3(...a),
     keySection: (e) => show.keySection(e),
+    onTransport: () => drawViewer(), onScene: (i) => markScene(i),
   };
   const lighting = createLighting(ctx);
   show = createShow(ctx);
+
+  // ── 관람 화면 ───────────────────────────────────────
+  // 공유 링크를 받은 사람(연출·디자이너)이 처음 보는 화면: 무대 뷰만 크게, 아래에 씬과 시점 버튼만 둔다. "자세히 보기"로 읽기 전용 편집 화면으로 넘어간다
+  const elVbar = h('div.vbar', { hidden: true });
+  elStage.after(elVbar);   // 3D 뷰를 가리지 않게 아래에 따로 둔다
+  let vChips = [], vNow = -1;
+  function setViewer(on) {
+    ui.viewer = !!on;
+    root.classList.toggle('viewer', ui.viewer);
+    if (ui.viewer) {
+      engine.select(null);
+      if (ui.lensId) setLens(null);
+      if (HEAT.includes(project.settings.mode)) { project.settings.mode = 'pattern'; engine.applySettings(); }   // 측정 화면이 아니라 영상이 맺힌 모습으로
+    } else if (ui.present) setPresent(false);
+    setStage(ui.viewer);
+    drawAll();
+    // 패널이 사라져 3D 뷰 크기가 바뀐 다음에 정면을 다시 맞춘다
+    if (ui.viewer) setTimeout(() => { if (!disposed && ui.viewer) engine.frameStage(); }, 120);
+  }
+  function markScene(i) {
+    if (i === vNow) return;
+    vNow = i;
+    vChips.forEach((el, n) => el.classList.toggle('on', n === i));
+  }
+  function goView(v) {
+    if (engine.stage) { engine.camera.fov = engine.stage.fov; engine.camera.updateProjectionMatrix(); }   // 저장한 시점은 저장할 때의 화각으로
+    engine.setView(v);
+  }
+  function drawViewer() {
+    elVbar.hidden = !ui.viewer;
+    if (!ui.viewer) return;
+    const sc = project.scenes || [], playing = show.playing();
+    vNow = show.locked() && vNow >= 0 ? vNow : show.cur();
+    vChips = sc.map((s, n) => h(`button.vchip${n === vNow ? '.on' : ''}`, { onclick: () => show.go(s.id) }, h('small', String(n + 1)), s.name));
+    fill(elVbar,
+      sc.length > 1 && h('div.vrow',
+        h(`button.vplay${playing ? '.on' : ''}`, { title: '씬을 처음부터 끝까지 이어서 봅니다 (스페이스)', onclick: () => show.toggle() }, icon(playing ? I.pause : I.play, 15), playing ? '멈춤' : '재생'),
+        h('div.vlist', vChips)),
+      h('div.vrow',
+        h('span.vlabel', '시점'),
+        h('div.vlist',
+          h('button.vchip', { title: '객석 정면에서 무대 전체', onclick: () => engine.frameStage() }, '무대 정면'),
+          (project.views || []).map((v) => h('button.vchip', { onclick: () => goView(v) }, v.name))),
+        h('button.vchip.vfull', { onclick: () => setPresent(!ui.present) }, ui.present ? '전체 화면 끝내기' : '전체 화면')),
+      h('p.vhelp', TOUCH ? '한 손가락으로 돌려 보고, 두 손가락으로 확대합니다.' : '드래그해서 돌려 보고, 휠로 확대합니다.'));
+  }
 
   function setWs(ws) {
     if (ws === ui.ws) return;
@@ -632,8 +680,8 @@ export async function openEditor(app, project, { readOnly = false }) {
         readOnly
           ? h('span.pname', project.name)
           : h('input.pname', { value: project.name, spellcheck: false, onchange: (e) => { project.name = e.target.value.trim() || '이름 없는 프로젝트'; save(); } }),
-        readOnly ? h('span.badge', '읽기 전용') : elStatus),
-      h('div.seg.ws', WORKSPACES.map(([k, label, ic, tip]) =>
+        readOnly ? !ui.viewer && h('span.badge', '읽기 전용') : elStatus),
+      !ui.viewer && h('div.seg.ws', WORKSPACES.map(([k, label, ic, tip]) =>
         h(`button${ui.ws === k ? '.on' : ''}`, { onclick: () => setWs(k), title: `${label} 작업 공간 — ${tip}` }, icon(ic, 15), label))),
       h('div.tb-right',
         !readOnly && h('div.seg',
@@ -641,13 +689,14 @@ export async function openEditor(app, project, { readOnly = false }) {
           h(`button${ui.gizmo === 'rotate' ? '.on' : ''}`, { title: '회전 (E)', onclick: () => setGizmo('rotate') }, icon(I.rotate))),
         !readOnly && h('button.iconbtn', { title: '실행 취소 (Ctrl+Z)', onclick: undo }, icon(I.undo)),
         !readOnly && h(`button.iconbtn${ui.measure ? '.accent' : ''}`, { title: '줄자 (M) — 두 지점을 클릭해 거리 재기', onclick: () => setMeasure(!ui.measure) }, icon(I.ruler)),
-        h('button.iconbtn', { title: '전체 보기 (F)', onclick: () => engine.frameAll() }, icon(I.frame)),
+        !ui.viewer && h('button.iconbtn', { title: '전체 보기 (F)', onclick: () => engine.frameAll() }, icon(I.frame)),
         h('button.iconbtn', { title: '스크린샷 (P) — 지금 3D 화면을 PNG로 저장', onclick: openShotMenu }, icon(I.camera)),
-        h('button.iconbtn', { title: '단축키 안내 (?)', onclick: openKeys }, icon(I.help)),
+        !ui.viewer && h('button.iconbtn', { title: '단축키 안내 (?)', onclick: openKeys }, icon(I.help)),
         !readOnly && !EMBED && h('button.btn', { title: DESKTOP ? '프로젝트 폴더에 지금 저장 (⌘S) · 다른 곳으로 내보내기는 ⇧⌘S' : '프로젝트와 3D 모델을 파일 하나로 저장 (Ctrl+S)', onclick: (e) => saveFile(DESKTOP && e.shiftKey) }, icon(I.save), DESKTOP ? '저장' : '파일 저장'),
-        h('button.btn', { onclick: () => openReport({ project, engine, variants: variantSummaries(), stats: engine.stats || stats, scale, readOnly, onChange: save }) }, icon(I.doc), '리포트'),
+        !ui.viewer && h('button.btn', { onclick: () => openReport({ project, engine, variants: variantSummaries(), stats: engine.stats || stats, scale, readOnly, onChange: save }) }, icon(I.doc), '리포트'),
         !readOnly && h('button.btn.primary', { onclick: openShare }, icon(I.share), '공유'),
-        readOnly && h('button.btn', { onclick: () => go('#/') }, '내 프로젝트')));
+        readOnly && h('button.btn', { title: ui.viewer ? '프로젝터 배치·밝기·조명까지 살펴보는 화면으로' : '무대와 영상만 크게 보는 화면으로', onclick: () => setViewer(!ui.viewer) }, ui.viewer ? '자세히 보기' : '관람 화면'),
+        readOnly && !ui.viewer && h('button.btn', { onclick: () => go('#/') }, '내 프로젝트')));
   }
   function setGizmo(m) { ui.gizmo = m; engine.setGizmoMode(m); drawTop(); }
   /** 3D 뷰 위의 보기 모드: 프로젝터 작업 공간에서는 히트맵까지, 그 밖에서는 배치·투사 화면만 */
@@ -1222,7 +1271,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     const dlg = h('div.modal', { onclick: (e) => e.target === dlg && dlg.remove() },
       h('div.dialog',
         h('div.dlg-head', h('b', '읽기 전용 뷰 공유'), h('button.iconbtn', { onclick: () => dlg.remove() }, icon(I.close))),
-        h('p', '받는 사람은 씬을 돌려 보고, 모드를 바꾸고, 렌즈 뷰와 조도를 확인할 수 있지만 편집은 할 수 없습니다. 씬 데이터가 ' + (codeOnly ? '코드' : '링크') + ' 자체에 담기므로 서버 업로드가 없습니다.'),
+        h('p', '받는 사람에게는 무대 뷰와 씬·시점 버튼만 있는 관람 화면이 먼저 열립니다. “자세히 보기”를 누르면 모드를 바꾸고 렌즈 뷰와 조도를 확인할 수 있지만 편집은 할 수 없습니다. 입력 영상·평면도 이미지·가져온 3D 모델은 담기지 않습니다. 씬 데이터가 ' + (codeOnly ? '코드' : '링크') + ' 자체에 담기므로 서버 업로드가 없습니다.'),
         h('textarea.text.mono', { readOnly: true, rows: 3, value: codeOnly ? code : url, onfocus: (e) => e.target.select() }),
         h('div.btnrow',
           !codeOnly && navigator.share && h('button.btn', { title: 'AirDrop·메시지·메일 등으로 보내기', onclick: () => navigator.share({ title: `${project.name} — One Simulation`, url }).catch(() => {}) }, icon(I.share), '보내기…'),
@@ -1253,8 +1302,15 @@ export async function openEditor(app, project, { readOnly = false }) {
     if (document.querySelector('.report, .modal')) { if (e.key === 'Escape') { const m = document.querySelector('.modal'); if (m?._close) m._close(); else m?.remove(); } return; }
     if (engine.fly.flying) return;   // 비행 중 WASD/QE는 이동 키
     const k = e.key.toLowerCase();
-    if (k === ' ' && project.scenes?.length > 1) { e.preventDefault(); if (ui.ws !== 'show') setWs('show'); return show.toggle(); }
+    if (k === ' ' && project.scenes?.length > 1) { e.preventDefault(); if (ui.ws !== 'show' && !ui.viewer) setWs('show'); return show.toggle(); }
     if ((k === 'pageup' || k === 'pagedown') && project.scenes?.length) { e.preventDefault(); return show.step(k === 'pageup' ? -1 : 1); }
+    if (ui.viewer) {   // 관람 화면: 무대 뷰를 벗어나는 키는 받지 않는다
+      if (k === 'escape') { if (ui.present) setPresent(false); else if (show.locked()) show.halt(true); }
+      else if (k === 'p') takeScreenshot();
+      else if (k === 'f') engine.frameStage();
+      else if (/^[1-9]$/.test(k) && project.views?.[+k - 1]) goView(project.views[+k - 1]);
+      return;
+    }
     if (show.locked()) { if (k === 'escape') show.halt(true); else if (k === 'p') takeScreenshot(); else if (k === 'v') setStage(!ui.stage); return; }
     if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); undo(); }
     else if ((e.ctrlKey || e.metaKey) && k === 's') { e.preventDefault(); if (!readOnly && !EMBED) saveFile(e.shiftKey); }
@@ -1276,8 +1332,8 @@ export async function openEditor(app, project, { readOnly = false }) {
   }
   window.addEventListener('keydown', onKey);
 
-  function drawAll() { drawTop(); drawLeft(); drawRight(); drawLegend(); drawLensBar(); drawHint(); show.drawDock(); }
-  drawAll();
+  function drawAll() { drawTop(); drawLeft(); drawRight(); drawLegend(); drawLensBar(); drawHint(); show.drawDock(); drawViewer(); }
+  if (readOnly) setViewer(true); else drawAll();
 
   applySources();
   const offSources = onSourcesChange(() => { applySources(); if (ui.sel?.kind === 'projector') drawRight(); });

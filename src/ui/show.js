@@ -155,6 +155,7 @@ export function createShow(c) {
     if (elScrub && document.activeElement !== elScrub) elScrub.value = time;
     if (elClock) elClock.textContent = `${clock(time)} / ${clock(timeline(scenes()).total)}`;
     heads.forEach((el, n) => el.classList.toggle('now', n === i));
+    c.onScene?.(i);
   }
   function tick() {
     raf = requestAnimationFrame(tick);
@@ -179,6 +180,7 @@ export function createShow(c) {
     last = performance.now();
     raf = requestAnimationFrame(tick);
     drawDock();
+    c.onTransport?.();
   }
   /** 일시정지: 보간 중간 상태 그대로 멈춘다(편집은 잠김). 씬을 누르면 편집으로 돌아온다 */
   function pause() {
@@ -186,6 +188,7 @@ export function createShow(c) {
     cancelAnimationFrame(raf);
     playing = false;
     drawTransport();
+    c.onTransport?.();
   }
   /** 재생·미리보기를 끝내고 지금 걸쳐 있는 씬으로 맞춘다 */
   function halt(redraw) {
@@ -202,7 +205,7 @@ export function createShow(c) {
     }
     rebuild();
     c.save();
-    if (redraw) c.drawAll();
+    if (redraw) c.drawAll(); else c.onTransport?.();
   }
   function scrub(t) {
     if (scenes().length < 2) return;
@@ -319,6 +322,6 @@ export function createShow(c) {
     paint(ui.preview ? locate(sc, time).i : -1);
   }
 
-  return { record, rebuild, go, step, addScene, keySection, secScenes, secElements, drawInspector, drawDock, toggle, halt, locked, cur,
+  return { record, rebuild, go, step, addScene, keySection, secScenes, secElements, drawInspector, drawDock, toggle, halt, locked, cur, playing: () => playing,
     reset() { halt(); rebuild(); if (scenes().length) time = timeline(scenes()).marks[cur()].arrive; } };
 }

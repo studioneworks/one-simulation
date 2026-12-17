@@ -1322,7 +1322,9 @@ export class Engine {
     }
     const fit = [...pts.map((p) => [p.dot(right), p.y, p.dot(normal)]), [x0, y0, back], [x1, y0, back], [cx, y0, edge]];
     // 정면 원근 맞춤: 화면 높이 가운데를 수평으로 바라보는 카메라가 모든 점을 담는 가장 가까운 거리
-    const fov = 30, t = Math.tan((fov * D2R) / 2), margin = 1.05, cy = (y0 + y1) / 2, a = this.camera.aspect;
+    // 세로로 긴 화면(휴대폰)은 같은 화각이면 카메라가 객석 뒤쪽 깊숙이 물러나 객석 단에 무대가 가린다 → 가로 화각이 유지되게 세로 화각을 넓힌다
+    const a = this.camera.aspect, fov = a >= 1 ? 30 : Math.min(75, 2 * Math.atan(Math.tan(22 * D2R) / a) / D2R);
+    const t = Math.tan((fov * D2R) / 2), margin = 1.05, cy = (y0 + y1) / 2;
     let camN = edge + 2;
     for (const [x, y, n] of fit) camN = Math.max(camN, n + margin * Math.max(Math.abs(x - cx) / (t * a), Math.abs(y - cy) / t));
     const target = right.clone().multiplyScalar(cx).addScaledVector(normal, back).setY(cy);
