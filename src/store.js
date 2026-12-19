@@ -272,7 +272,8 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
     if (o.type === 'ground') c.size = vec(o.size, 2, [80, 80], 0.1, 2000);
     if (o.type === 'box') c.size = vec(o.size, 3, [4, 3, 4], 0.01, 2000);
     if (o.type === 'plane') c.size = vec(o.size, 2, [8, 4.5], 0.01, 2000);
-    if (o.type === 'venue') c.venue = VENUES[o.venue] ? o.venue : Object.keys(VENUES)[0];
+    // 이 버전에 없는 극장 키도 그대로 둔다(새 버전에서 만든 파일을 옛 버전에서 열어 저장해도 다른 극장으로 바뀌지 않게)
+    if (o.type === 'venue') c.venue = typeof o.venue === 'string' && /^[\w-]{1,40}$/.test(o.venue) ? o.venue : Object.keys(VENUES)[0];
     if (FILE_TYPES.includes(o.type)) c.modelKey = o.modelKey;
     if (o.type === 'image') c.size = vec(o.size, 2, [20, 15], 0.1, 2000);
     if (o.type !== 'ground' && typeof o.gain === 'number') c.gain = num(o.gain, 1, 0.1, 5);
