@@ -787,7 +787,8 @@ export async function openEditor(app, project, { readOnly = false }) {
   function slider(label, value, { min, max, step, unit, onInput }) {
     const fixed = min === max;
     const n = h('input.num', { type: 'number', value: fmt(value, 3), min, max, step, disabled: readOnly || fixed });
-    const r = h('input', { type: 'range', value, min, max: fixed ? min + 1 : max, step, disabled: readOnly || fixed });
+    const r = h('input', { type: 'range', min, max: fixed ? min + 1 : max, step, disabled: readOnly || fixed });
+    r.value = value;   // min·max·step을 먼저 정한 뒤에 값을 넣어야 손잡이가 제자리에 놓인다
     const apply = (v, from) => { v = clamp(v, min, max); if (from !== n) n.value = fmt(v, 3); if (from !== r) r.value = v; onInput(v); };
     r.addEventListener('input', () => apply(parseFloat(r.value), r));
     n.addEventListener('input', () => { const v = parseFloat(n.value); if (isFinite(v)) apply(v, n); });
@@ -820,6 +821,8 @@ export async function openEditor(app, project, { readOnly = false }) {
         h('p.muted.small', '무대디자이너에게 재질을 받기 전이면 스크린·박스·바닥·가져온 모델에 임시 재질을 넣어 두세요. 블랙 무대 바닥, 나무 마루, 흰 무광 스크린, 검은 벨벳 등이 있고, 재질마다 투사 영상과 조명이 비치는 정도가 다릅니다(검은 벨벳은 영상이 거의 안 보입니다).')));
   }
 
+  /** 렌즈를 바꾸면 이전 렌즈의 줌·시프트를 남기지 않고 새 렌즈 기본값(줌 가운데, 시프트 0)으로 */
+  const lensDefaults = (l) => ({ lensId: l.id, tr: (l.tr[0] + l.tr[1]) / 2, shiftV: 0, shiftH: 0 });
   function drawProjector(p) {
     const model = getModel(p.modelId), lens = getLens(model, p.lensId), range = shiftRange(model, lens);
     const lenses = lensesFor(model);
@@ -835,12 +838,12 @@ export async function openEditor(app, project, { readOnly = false }) {
         field('브랜드', h('select', { disabled: readOnly, onchange: (e) => {
           const m = allModels().find((x) => x.brand === e.target.value);
           if (!m) { drawRight(); return newCustom(p); }   // 직접 입력 모델이 아직 없으면 바로 만들기
-          setProj(p.id, { modelId: m.id, lensId: m.defaultLens, tr: 0 }, true);
+          setProj(p.id, { modelId: m.id, ...lensDefaults(getLens(m, m.defaultLens)) }, true);
         } },
           [...BRANDS, CUSTOM_BRAND].map((b) => h('option', { value: b, selected: b === model.brand }, b)))),
         field('모델', h('select', { disabled: readOnly, onchange: (e) => {
           if (e.target.value === '+') { drawRight(); return newCustom(p); }
-          const m = getModel(e.target.value); const keep = lensesFor(m).some((l) => l.id === p.lensId); setProj(p.id, { modelId: m.id, lensId: keep ? p.lensId : m.defaultLens }, true);
+          const m = getModel(e.target.value); const keep = lensesFor(m).some((l) => l.id === p.lensId); setProj(p.id, { modelId: m.id, ...(keep ? {} : lensDefaults(getLens(m, m.defaultLens))) }, true);
         } },
           allModels().filter((m) => m.brand === model.brand).map((m) => h('option', { value: m.id, selected: m.id === model.id }, `${m.model} · ${fmtInt(m.lumens)} lm`)),
           model.custom && h('option', { value: '+' }, '+ 새 모델 직접 입력…'))),
@@ -856,7 +859,7 @@ export async function openEditor(app, project, { readOnly = false }) {
           ? h('div.btnrow', h('span.muted.small', '직접 입력한 사양입니다.'), !readOnly && h('button.btn.sm', { onclick: () => openCustomModel({ spec: project.customModels.find((c) => c.id === model.id), onSave: (spec) => saveCustom(spec), onDelete: () => deleteCustom(model.id) }) }, '사양 수정'))
           : h('p.src', '출처: ', src.map((x, i) => [i ? ' · ' : '', h('a', { href: x.url, target: '_blank', rel: 'noopener' }, x.label)]))),
       h('div.sec', h('div.sec-head', h('span', '렌즈')),
-        field('렌즈', h('select', { disabled: readOnly, onchange: (e) => { const l = getLens(model, e.target.value); setProj(p.id, { lensId: l.id, tr: (l.tr[0] + l.tr[1]) / 2 }, true); } },
+        field('렌즈', h('select', { disabled: readOnly, onchange: (e) => { setProj(p.id, lensDefaults(getLens(model, e.target.value)), true); } },
           lenses.map((l) => h('option', { value: l.id, selected: l.id === lens.id }, `${l.name} · ${l.tr[0] === l.tr[1] ? l.tr[0] : `${l.tr[0]}–${l.tr[1]}`}:1`)))),
         h('p.muted.small', lens.type, lens.note ? ` — ${lens.note}` : ''),
         !readOnly && h('div.btnrow', h('button.btn.sm', { title: '화면 폭과 투사 거리로 맞는 렌즈 찾기', onclick: () => openLensFinder({ p, info: stats?.points.get(p.id), onApply: (patch) => setProj(p.id, patch, true) }) }, icon(I.wand, 14), '렌즈 추천')),
