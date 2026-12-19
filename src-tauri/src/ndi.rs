@@ -1,5 +1,6 @@
 //! NDI 수신(실험적). NDI 런타임(libndi)은 앱에 넣지 않고, 사용자가 설치한 것을 실행 중에 불러온다.
-//! 받은 프레임은 RGBA로 줄여(가로 최대 MAX_W, 기본 1920) 최신 한 장만 들고 있다가 웹뷰가 가져간다.
+//! 받은 프레임은 RGBA로 줄여(최대 MAX_W×MAX_H, 기본 1920×1080 안에 맞춤) 최신 한 장만 들고 있다가 웹뷰가 가져간다.
+//! 프레임 명령은 메인 스레드가 아니라 작업 스레드에서 돈다(메인 스레드는 마우스·키보드 입력을 받아야 한다).
 
 use std::{
     collections::HashMap,
@@ -13,8 +14,11 @@ use std::{
 
 use libloading::Library;
 
-/// 웹뷰로 넘기는 프레임의 최대 가로 픽셀(입력 화질 설정). 넘는 소스는 정수 배로 줄인다.
+/// 웹뷰로 넘기는 프레임의 최대 크기(입력 화질 설정). 넘는 소스는 비율을 지키며 이 안에 들어가게 줄인다.
 static MAX_W: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1920);
+static MAX_H: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1080);
+/// 프레임 앞 머리글: [w u32][h u32][seq u32]
+const HEAD: usize = 12;
 const RECV_COLOR_RGBX_RGBA: i32 = 2;
 const RECV_BANDWIDTH_HIGHEST: i32 = 100;
 const FRAME_TYPE_VIDEO: i32 = 1;
@@ -77,9 +81,8 @@ unsafe impl Send for Finder {}
 
 #[derive(Default)]
 struct Frame {
-    w: u32,
-    h: u32,
     seq: u32,
+    /// 머리글(HEAD 바이트) + RGBA. 웹뷰가 가져가면 비워진다(복사 없이 넘기려고)
     data: Vec<u8>,
 }
 
@@ -233,38 +236,49 @@ pub async fn ndi_sources() -> Result<Vec<String>, String> {
     Ok(names)
 }
 
-/// RGBA 프레임을 가로 MAX_W 이하로 줄이면서 위아래를 뒤집어(텍스처 좌표계) 담는다.
+/// RGBA 프레임을 MAX_W×MAX_H 안으로 줄이면서 위아래를 뒤집어(텍스처 좌표계) 담는다.
+/// 줄일 때는 가장 가까운 픽셀을 고른다(정수 배로만 줄이면 1920×1200을 1080 안에 넣을 때 960×600이 되어 버린다).
 unsafe fn store(frame: &Mutex<Frame>, v: &VideoFrameV2) {
     let (w, h, stride) = (v.xres as usize, v.yres as usize, v.line_stride_in_bytes as usize);
     if v.p_data.is_null() || v.xres <= 0 || v.yres <= 0 || v.line_stride_in_bytes <= 0 || w > 16384 || h > 16384 || stride < w * 4 || stride > w * 8 {
         return;
     }
-    let step = w.div_ceil(MAX_W.load(std::sync::atomic::Ordering::Relaxed)).max(1);
-    let (ow, oh) = (w / step, h / step);
-    if ow == 0 || oh == 0 {
-        return;
-    }
+    let (mw, mh) = (MAX_W.load(Ordering::Relaxed).max(16), MAX_H.load(Ordering::Relaxed).max(16));
+    let scale = (mw as f64 / w as f64).min(mh as f64 / h as f64).min(1.0);
+    let (ow, oh) = (((w as f64 * scale).round() as usize).clamp(1, w), ((h as f64 * scale).round() as usize).clamp(1, h));
     let src = std::slice::from_raw_parts(v.p_data, stride * h);
-    let mut out = vec![0u8; ow * oh * 4];
-    for oy in 0..oh {
-        let row = &src[(oy * step) * stride..];
-        let dst = &mut out[(oh - 1 - oy) * ow * 4..(oh - oy) * ow * 4];
-        for ox in 0..ow {
-            let s = ox * step * 4;
-            dst[ox * 4..ox * 4 + 3].copy_from_slice(&row[s..s + 3]);
-            dst[ox * 4 + 3] = 255;
+    let mut out = vec![0u8; HEAD + ow * oh * 4];
+    out[0..4].copy_from_slice(&(ow as u32).to_le_bytes());
+    out[4..8].copy_from_slice(&(oh as u32).to_le_bytes());
+    let body = &mut out[HEAD..];
+    if ow == w {
+        for oy in 0..oh {
+            let sy = oy * h / oh;
+            body[(oh - 1 - oy) * ow * 4..(oh - oy) * ow * 4].copy_from_slice(&src[sy * stride..sy * stride + w * 4]);
+        }
+        for px in body.chunks_exact_mut(4) {
+            px[3] = 255;
+        }
+    } else {
+        let xs: Vec<usize> = (0..ow).map(|ox| (ox * w / ow) * 4).collect();
+        for oy in 0..oh {
+            let sy = oy * h / oh;
+            let row = &src[sy * stride..];
+            let dst = &mut body[(oh - 1 - oy) * ow * 4..(oh - oy) * ow * 4];
+            for (ox, &s) in xs.iter().enumerate() {
+                dst[ox * 4..ox * 4 + 3].copy_from_slice(&row[s..s + 3]);
+                dst[ox * 4 + 3] = 255;
+            }
         }
     }
     if let Ok(mut f) = frame.lock() {
-        f.w = ow as u32;
-        f.h = oh as u32;
         f.seq = f.seq.wrapping_add(1).max(1);
         f.data = out;
     }
 }
 
 /// 소스에 연결하고 수신 스레드를 띄운다. 반환값은 수신기 id
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ndi_connect(name: String) -> Result<u32, String> {
     let api = api()?;
     if name.len() > 256 {
@@ -316,31 +330,32 @@ pub fn ndi_connect(name: String) -> Result<u32, String> {
 }
 
 /// 최신 프레임: [w u32][h u32][seq u32] + RGBA. `since`와 같은 프레임이면 헤더만(w = 0) 돌려준다.
-#[tauri::command]
-pub fn ndi_quality(max_w: u32) {
-    MAX_W.store((max_w as usize).clamp(640, 3840), std::sync::atomic::Ordering::Relaxed);
+#[tauri::command(async)]
+pub fn ndi_quality(max_w: u32, max_h: Option<u32>) {
+    MAX_W.store((max_w as usize).clamp(320, 7680), Ordering::Relaxed);
+    MAX_H.store((max_h.unwrap_or(max_w * 9 / 16) as usize).clamp(180, 7680), Ordering::Relaxed);
 }
 
-#[tauri::command]
+/// 최신 프레임: [w u32][h u32][seq u32] + RGBA. `since`와 같은 프레임이면(또는 이미 가져갔으면) 헤더만(w = 0) 돌려준다.
+/// 작업 스레드에서 돌고(async), 프레임은 복사하지 않고 넘긴다.
+#[tauri::command(async)]
 pub fn ndi_frame(id: u32, since: u32) -> Result<tauri::ipc::Response, String> {
-    let mut map = receivers().lock().map_err(|e| e.to_string())?;
-    if map.get(&id).map(|r| r.dead.load(Ordering::Relaxed)).unwrap_or(false) {
-        map.remove(&id);
-    }
-    let r = map.get(&id).ok_or("closed")?;
-    let f = r.frame.lock().map_err(|e| e.to_string())?;
-    let fresh = f.seq != since && f.seq != 0;
-    let mut out = Vec::with_capacity(12 + if fresh { f.data.len() } else { 0 });
-    out.extend_from_slice(&(if fresh { f.w } else { 0 }).to_le_bytes());
-    out.extend_from_slice(&(if fresh { f.h } else { 0 }).to_le_bytes());
-    out.extend_from_slice(&f.seq.to_le_bytes());
-    if fresh {
-        out.extend_from_slice(&f.data);
-    }
+    let frame = {
+        let mut map = receivers().lock().map_err(|e| e.to_string())?;
+        if map.get(&id).map(|r| r.dead.load(Ordering::Relaxed)).unwrap_or(false) {
+            map.remove(&id);
+        }
+        map.get(&id).ok_or("closed")?.frame.clone()
+    };
+    let mut f = frame.lock().map_err(|e| e.to_string())?;
+    let seq = f.seq;
+    let mut out = if seq != since && seq != 0 && f.data.len() > HEAD { std::mem::take(&mut f.data) } else { vec![0u8; HEAD] };
+    drop(f);
+    out[8..12].copy_from_slice(&seq.to_le_bytes());
     Ok(tauri::ipc::Response::new(out))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ndi_disconnect(id: u32) -> Result<(), String> {
     if let Some(r) = receivers().lock().map_err(|e| e.to_string())?.remove(&id) {
         r.stop.store(true, Ordering::Relaxed);
@@ -349,7 +364,7 @@ pub fn ndi_disconnect(id: u32) -> Result<(), String> {
 }
 
 /// 열려 있는 수신기를 모두 닫는다(웹뷰가 새로 고쳐졌을 때)
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ndi_reset() -> Result<(), String> {
     for (_, r) in receivers().lock().map_err(|e| e.to_string())?.drain() {
         r.stop.store(true, Ordering::Relaxed);

@@ -30,7 +30,6 @@ THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 const NEAR = 0.1, FAR = 400, DEPTH_SIZE = 2048, SCRIM_SIZE = 1024;
 const D2R = Math.PI / 180;
-const ATLAS_ASPECT = 9 / 16;
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _m = new THREE.Matrix4(), _n3 = new THREE.Matrix3();
 
 /** 13점 측정 위치(화면 정규좌표, v는 위쪽이 1): 3×3 구역 중심 9점 + 모서리 4점 */
@@ -1483,11 +1482,14 @@ export class Engine {
   }
 
   /** 아틀라스 한 칸의 가로 픽셀을 정해 렌더 타깃을 만든다(GPU 최대 텍스처 크기에 맞춰 줄임) */
-  _makeAtlas(quality) {
-    const cellW = Math.min(quality, Math.floor(this.renderer.capabilities.maxTextureSize / 4));
-    return new THREE.WebGLRenderTarget(cellW * 4, Math.round(cellW * ATLAS_ASPECT) * 2, { depthBuffer: false });
+  /** 아틀라스: 4×2칸, 한 칸이 입력 화질([가로, 세로]) 크기. GPU 텍스처 한도를 넘으면 비율을 지키며 줄인다 */
+  _makeAtlas([w, h]) {
+    const max = this.renderer.capabilities.maxTextureSize;
+    const k = Math.min(1, Math.floor(max / 4) / w, Math.floor(max / 2) / h);
+    const cw = Math.max(1, Math.floor(w * k)), ch = Math.max(1, Math.floor(h * k));
+    return new THREE.WebGLRenderTarget(cw * 4, ch * 2, { depthBuffer: false });
   }
-  /** 입력 화질을 바꾸면 아틀라스를 새 크기로 다시 만든다 */
+  /** 입력 화질([가로, 세로])을 바꾸면 아틀라스를 새 크기로 다시 만든다 */
   setInputQuality(quality) {
     const next = this._makeAtlas(quality);
     this.atlas.dispose();

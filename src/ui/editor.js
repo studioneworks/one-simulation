@@ -16,7 +16,7 @@ import { SCREENS } from '../scene/screens.js';
 import { saveProject, newProjector, uid, idbPut, idbDel, encodeShare, exportBundle, requestPersistence, EXTRA_EXT, MAX_EXTRAS, MAX_VARIANTS } from '../store.js';
 import { go } from '../main.js';
 import { DESKTOP, desk } from '../desktop.js';
-import { SOURCES as INPUTS, getSource, openSource, openNdi, closeSource, onSourcesChange, INPUT_QUALITIES, inputQuality, setInputQuality } from '../scene/sources.js';
+import { SOURCES as INPUTS, getSource, openSource, openNdi, closeSource, onSourcesChange, INPUT_QUALITIES, INPUT_SIDE, isPresetQuality, inputQuality, setInputQuality } from '../scene/sources.js';
 import { LOGO } from './home.js';
 import { openReport } from './report.js';
 
@@ -652,7 +652,7 @@ export async function openEditor(app, project, { readOnly = false }) {
       ['1 – 9', '저장한 시점으로 이동'], ['Ctrl/⌘ + Z', '실행 취소'], ['Ctrl/⌘ + D', '복제'], ['Ctrl/⌘ + S', '저장'],
       ['스페이스', '씬 재생 / 일시정지'], ['PageUp / PageDown', '앞 씬 / 다음 씬'],
       ['Delete', '선택한 것 삭제'], ['Esc', '선택 해제 · 렌즈 뷰 · 줄자 닫기'], ['?', '이 안내 열기'],
-      ['우클릭 드래그 + WASD/QE', '언리얼식 둘러보기와 이동 (휠로 속도)'], ['Alt + 드래그', '오빗'], ['휠클릭 드래그', '팬'],
+      ['우클릭 드래그 + WASD/QE', '언리얼식 둘러보기와 이동 (휠로 속도)'], ['방향키', '언리얼 모드에서 마우스 없이 앞뒤·좌우 이동 (Shift: 빠르게)'], ['트랙패드 두 손가락 스크롤', '언리얼 모드에서 위아래: 앞뒤 이동, 좌우: 옆으로 이동'], ['Alt + 드래그', '오빗'], ['휠클릭 드래그', '팬'],
     ];
     const dlg = h('div.modal', { onclick: (e) => e.target === dlg && dlg.remove() },
       h('div.dialog', h('h3', '단축키'),
@@ -932,6 +932,27 @@ export async function openEditor(app, project, { readOnly = false }) {
       load();
     });
   }
+  /** 입력 화질: 프리셋 또는 직접 입력(LED 등 특이한 비율). 이 기기에 저장 */
+  function qualityField() {
+    const q = inputQuality(), custom = ui.customQ || !isPresetQuality(q);
+    const apply = (w, h2) => { const v = setInputQuality(w, h2); engine.setInputQuality(v); return v; };
+    const sel = h('select', { title: '프로젝터 한 대에 들어가는 입력 영상의 최대 해상도(이 기기에 저장). 더 큰 소스는 비율을 지키며 이 안에 맞춰 줄입니다',
+      onchange: (e) => {
+        if (e.target.value === 'custom') { ui.customQ = true; return drawRight(); }
+        ui.customQ = false;
+        const [w, h2] = e.target.value.split('x').map(Number);
+        apply(w, h2); drawRight();
+      } },
+      INPUT_QUALITIES.map(([w, h2, label]) => h('option', { value: `${w}x${h2}`, selected: !custom && q[0] === w && q[1] === h2 }, label)),
+      h('option', { value: 'custom', selected: custom }, custom ? `직접 입력 (${q[0]}×${q[1]})` : '직접 입력…'));
+    let cw = q[0], ch = q[1];
+    const commit = () => { [cw, ch] = apply(cw, ch); drawRight(); };
+    return [field('화질', sel),
+      custom && h('div.qcrow.res', h('span', '해상도'),
+        h('label', numInput(cw, { min: INPUT_SIDE[0], max: INPUT_SIDE[1], step: 1, onInput: (v) => { cw = v; }, onCommit: commit })),
+        h('label', numInput(ch, { min: INPUT_SIDE[0], max: INPUT_SIDE[1], step: 1, onInput: (v) => { ch = v; }, onCommit: commit }))),
+      custom && h('p.muted.small', `LED 월처럼 비율이 다른 화면은 픽셀 수를 그대로 넣어 주세요(한 변 ${INPUT_SIDE[0]}–${INPUT_SIDE[1]}). 크게 잡을수록 무거워집니다.`)];
+  }
   function sourceSection(p) {
     const cur = p.source ? getSource(p.source.id) : null;
     const crop = p.crop || [0, 0, 1, 1];
@@ -950,8 +971,7 @@ export async function openEditor(app, project, { readOnly = false }) {
         navigator.mediaDevices?.getDisplayMedia && h('option', { value: '+screen' }, '+ 화면·창 캡처…'),   // 아이패드 Safari에는 화면 캡처가 없다
         h('option', { value: '+camera' }, '+ 카메라…'),
         DESKTOP && h('option', { value: '+ndi' }, '+ NDI 소스… (실험적)'))),
-      field('화질', h('select', { title: '프로젝터 한 대에 들어가는 입력 영상의 최대 해상도(이 기기에 저장)', onchange: (e) => { setInputQuality(+e.target.value); engine.setInputQuality(+e.target.value); } },
-        INPUT_QUALITIES.map(([w, label]) => h('option', { value: w, selected: inputQuality() === w }, label)))),
+      qualityField(),
       cur && h('div.qcrow.four', h('span', '사용 영역 %'),
         ...['X', 'Y', '폭', '높이'].map((t, i) => h('label', h('small', t), numInput(+(crop[i] * 100).toFixed(1), { min: i < 2 ? 0 : 2, max: 100, step: 1, onInput: (v) => setCrop(i, v), onCommit: () => drawRight() })))),
       cur && h('div.btnrow', h('button.btn.sm', { onclick: () => { closeSource(cur.id); } }, '이 소스 닫기')),
@@ -1260,7 +1280,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     elHint.textContent = text || (ui.stage ? '무대 뷰 · V/Esc: 끄기 · F: 정면 다시 맞추기 · P: 스크린샷' : ui.measure ? (engine.measure?.a ? '줄자: 두 번째 지점을 클릭하세요 · Esc: 끝내기' : '줄자: 표면이나 프로젝터를 클릭해 첫 지점을 찍으세요 · Esc: 끝내기')
       : ui.lensExpanded ? 'Esc: 렌즈 뷰 닫기'
       : TOUCH ? (ui.nav === 'unreal' ? `한 손가락: 둘러보기 · 두 손가락: 이동 · 핀치: 앞뒤 이동 · 탭: 선택${edit}` : `한 손가락: 회전 · 핀치: 줌 · 두 손가락 드래그: 이동 · 탭: 선택${edit}`)
-      : ui.nav === 'unreal' ? `우클릭 드래그: 둘러보기 (+WASD/QE 이동, 휠 속도) · Alt+드래그: 오빗 · 휠클릭: 팬 · F: 포커스${edit}`
+      : ui.nav === 'unreal' ? `우클릭 드래그: 둘러보기 (+WASD/QE 이동, 휠 속도) · 방향키: 이동 · Alt+드래그: 오빗 · 휠클릭: 팬 · F: 포커스${edit}`
       : `드래그: 회전 · 휠: 줌 · 우클릭 드래그: 이동 · F: 포커스${edit}`);
   }
 
