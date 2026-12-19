@@ -3,7 +3,7 @@ import { GFX, GFX_ORDER } from '../scene/post.js';
 import { accept, TOUCH, STANDALONE } from '../platform.js';
 import { Engine, optics, fmtLux, fmtLen, SAMPLE_UV, QC_DEFAULT } from '../scene/engine.js';
 import { MAX_PROJECTORS } from '../scene/surfaceMaterial.js';
-import { BRANDS, MODELS, SOURCES, getModel, getLens, lensesFor, shiftRange, clamp, allModels, setCustomModels, CUSTOM_BRAND } from '../data/projectors.js';
+import { BRANDS, MODELS, SOURCES, getModel, getLens, lensesFor, shiftRange, clamp, allModels, setCustomModels, CUSTOM_BRAND, PIC_MODES, PIC_MODE_DEFAULT, EDGE_DEFAULT, LIGHT_LIFE_H } from '../data/projectors.js';
 import { openLensFinder, openCustomModel, openCompare, equipment } from './tools.js';
 import { unzipSync } from 'three/examples/jsm/libs/fflate.module.js';
 import { createLighting } from './lighting.js';
@@ -367,6 +367,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     engine.syncProjector(id);
     save();
     if (redraw) { drawLeft(); drawRight(); }
+    else if (elFlux?.isConnected && ui.sel?.id === id) fill(elFlux, fluxNote(p));
   }
   function setObj(id, patch, redraw) {
     Object.assign(O(id), patch);
@@ -823,6 +824,18 @@ export async function openEditor(app, project, { readOnly = false }) {
 
   /** 렌즈를 바꾸면 이전 렌즈의 줌·시프트를 남기지 않고 새 렌즈 기본값(줌 가운데, 시프트 0)으로 */
   const lensDefaults = (l) => ({ lensId: l.id, tr: (l.tr[0] + l.tr[1]) / 2, shiftV: 0, shiftH: 0 });
+  /** 정격 광출력에서 실제 광출력까지 무엇이 얼마나 깎였는지 */
+  let elFlux = null;
+  function fluxNote(p) {
+    const o = optics(p), pct = (k) => `−${fmt((1 - k) * 100, 0)}%`;
+    const parts = [
+      p.brightness < 100 && `밝기 설정 ${p.brightness}%`,
+      o.loss.zoom < 0.995 && `${o.lens.digitalZoom ? '디지털 줌' : '줌 위치'} ${pct(o.loss.zoom)}`,
+      o.loss.mode < 1 && `화질 모드 ${pct(o.loss.mode)}`,
+      o.loss.age < 0.995 && `광원 사용 ${pct(o.loss.age)}`,
+    ].filter(Boolean);
+    return [h('b', `실제 광출력 약 ${fmtInt(o.flux)} lm`), ` (정격 ${fmtInt(o.model.lumens)} lm${parts.length ? ` · ${parts.join(' · ')}` : ''})`];
+  }
   function drawProjector(p) {
     const model = getModel(p.modelId), lens = getLens(model, p.lensId), range = shiftRange(model, lens);
     const lenses = lensesFor(model);
@@ -867,8 +880,13 @@ export async function openEditor(app, project, { readOnly = false }) {
         slider('수직 시프트', p.shiftV, { min: range.v[0], max: range.v[1], step: 0.5, unit: '%', onInput: (v) => setProj(p.id, { shiftV: v }) }),
         slider('수평 시프트', p.shiftH, { min: range.h[0], max: range.h[1], step: 0.5, unit: '%', onInput: (v) => setProj(p.id, { shiftH: v }) }),
         slider('밝기 (광원 출력)', p.brightness, { min: 10, max: 100, step: 1, unit: '%', onInput: (v) => setProj(p.id, { brightness: v }) }),
-        slider('주변부 밝기 (중심 대비)', p.edge ?? 100, { min: 50, max: 100, step: 1, unit: '%', onInput: (v) => setProj(p.id, { edge: v }) }),
-        h('p.muted.small', '화면 모서리가 중심보다 어두워지는 정도입니다. 100%는 완전 균일, 실제 렌즈는 보통 80–90%입니다. 총 광량은 유지됩니다.')),
+        slider('주변부 밝기 (중심 대비)', p.edge ?? EDGE_DEFAULT, { min: 50, max: 100, step: 1, unit: '%', onInput: (v) => setProj(p.id, { edge: v }) }),
+        h('p.muted.small', '화면 모서리가 중심보다 어두워지는 정도입니다. 100%는 완전 균일, 실제 렌즈는 보통 80–90%입니다. 총 광량은 유지됩니다.'),
+        field('화질 모드', h('select', { disabled: readOnly, onchange: (e) => setProj(p.id, { picMode: e.target.value }, true) },
+          Object.entries(PIC_MODES).map(([k, m]) => h('option', { value: k, selected: k === (p.picMode || PIC_MODE_DEFAULT) }, `${m.name}${m.k < 1 ? ` · ${Math.round(m.k * 100)}%` : ''}`)))),
+        field('광원 사용 시간', numInput(p.hours || 0, { min: 0, max: 100000, step: 500, onInput: (v) => setProj(p.id, { hours: clamp(Math.round(v), 0, 100000) }) }), '시간'),
+        elFlux = h('p.small.flux-note', fluxNote(p)),
+        h('p.muted.small', `정격 광출력은 줌을 가장 넓게, 가장 밝은 모드로 잰 값입니다. 줌을 망원 쪽으로 돌리면 어두워지고(2배 줌 끝에서 약 −30%, 리뷰 실측 경향으로 추정), 흰색을 맞춘 모드는 15–30% 낮습니다. 레이저 광원은 ${fmtInt(LIGHT_LIFE_H)}시간에 처음 밝기의 50%가 됩니다.`)),
       h('div.sec', h('div.sec-head', h('span', '위치 · 방향')),
         vec3('위치 (m)', p.pos, ['X', 'Y', 'Z'], 0.1, (a) => setProj(p.id, { pos: a })),
         vec3('회전 (°)', p.rot, ['틸트', '팬', '롤'], 1, (a) => setProj(p.id, { rot: a })),
@@ -1013,7 +1031,7 @@ export async function openEditor(app, project, { readOnly = false }) {
         h('button.btn.sm', { title: '모든 프로젝터를 이 높이(Y)로', onclick: each((x) => ({ pos: [x.pos[0], p.pos[1], x.pos[2]] }), '높이를 전체에 맞췄습니다.') }, '높이'),
         h('button.btn.sm', { title: '모든 프로젝터를 이 거리(Z)로', onclick: each((x) => ({ pos: [x.pos[0], x.pos[1], p.pos[2]] }), '앞뒤 위치를 전체에 맞췄습니다.') }, '앞뒤 위치'),
         h('button.btn.sm', { title: '모든 프로젝터를 이 틸트·롤과 시프트로', onclick: each((x) => ({ rot: [p.rot[0], x.rot[1], p.rot[2]], shiftV: p.shiftV, shiftH: p.shiftH }), '틸트와 시프트를 전체에 맞췄습니다.') }, '틸트·시프트'),
-        h('button.btn.sm', { title: '모든 프로젝터를 이 밝기로', onclick: each(() => ({ brightness: p.brightness, edge: p.edge ?? 100 }), '밝기를 전체에 맞췄습니다.') }, '밝기'),
+        h('button.btn.sm', { title: '모든 프로젝터를 이 밝기로', onclick: each(() => ({ brightness: p.brightness, edge: p.edge ?? EDGE_DEFAULT, picMode: p.picMode || PIC_MODE_DEFAULT, hours: p.hours || 0 }), '밝기를 전체에 맞췄습니다.') }, '밝기'),
         project.projectors.length > 2 && h('button.btn.sm', { title: '가장 왼쪽과 오른쪽 사이에 같은 간격으로', onclick: spread }, '좌우 간격 균등')),
       h('p.muted.small', '이 프로젝터의 값을 나머지 프로젝터에 한 번에 넣습니다. Ctrl+Z로 되돌릴 수 있습니다.'));
   }

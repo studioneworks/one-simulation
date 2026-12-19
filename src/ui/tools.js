@@ -1,6 +1,6 @@
 // 편집 보조 도구: 렌즈 추천, 프로젝터 직접 입력, 장비 목록
 import { h, fmt, fmtInt, toast, fill } from './dom.js';
-import { allModels, lensesFor, getModel, CUSTOM_BRAND } from '../data/projectors.js';
+import { allModels, lensesFor, getModel, CUSTOM_BRAND, PIC_MODES, PIC_MODE_DEFAULT, ageFactor } from '../data/projectors.js';
 import { optics } from '../scene/engine.js';
 import { uid } from '../store.js';
 
@@ -29,7 +29,8 @@ export function openLensFinder({ p, info, onApply }) {
     const w = width.get(), d = dist.get(), need = d / w, lux = minLux.get();
     if (!(w > 0) || !(d > 0)) return fill(out, h('p.muted', '화면 폭과 투사 거리를 입력해 주세요.'));
     const fits = (l) => need >= l.tr[0] - 1e-6 && need <= l.tr[1] + 1e-6;
-    const luxOf = (m) => m.lumens / (w * (w * m.res[1] / m.res[0]));
+    const site = (PIC_MODES[p.picMode] || PIC_MODES[PIC_MODE_DEFAULT]).k * ageFactor(p.hours);   // 이 프로젝터의 화질 모드·광원 시간은 그대로 둔다(줌 손실은 렌즈마다 달라 뺌)
+    const luxOf = (m) => m.lumens * site / (w * (w * m.res[1] / m.res[0]));
     const apply = (m, l) => h('button.btn.sm', { onclick: () => { onApply({ modelId: m.id, lensId: l.id, tr: +need.toFixed(3) }); dlg.remove(); toast(`${l.name} · ${fmt(need, 2)}:1 적용`); } }, '적용');
     const row = (m, l, withModel) => {
       const ok = fits(l);

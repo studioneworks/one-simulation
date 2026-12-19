@@ -15,7 +15,7 @@ import { buildSampleBuilding } from './sample.js';
 import { buildVenue, buildVenuePeople } from './venues.js';
 import { buildSpider, buildHang, bodyDims } from './mount.js';
 import { FlyNav } from './nav.js';
-import { getModel, getLens, setCustomModels } from '../data/projectors.js';
+import { getModel, getLens, setCustomModels, zoomFactor, ageFactor, PIC_MODES, PIC_MODE_DEFAULT, EDGE_DEFAULT } from '../data/projectors.js';
 import { idbGet } from '../store.js';
 import { inputQuality } from './sources.js';
 import { MATERIALS, materialTexture } from './materials.js';
@@ -69,7 +69,9 @@ export function optics(p) {
   const aspect = model.res[0] / model.res[1];
   const W = 1 / p.tr, H = W / aspect;               // 1m 거리에서의 화면 폭/높이
   const flip = p.mount?.type === 'ceiling' ? -1 : 1;  // 천장 설치 = 본체 상하 반전 → 시프트·오프셋 방향 반대
-  return { model, lens, aspect, W, H, cx: (p.shiftH / 100) * W, cy: flip * (p.shiftV / 100) * H, flux: model.lumens * (p.brightness / 100) * (lens.digitalZoom ? (lens.tr[0] / p.tr) ** 2 : 1), warp: warpOf(p.qc), edge: (p.edge ?? 100) / 100, wx: (aspect * aspect) / (1 + aspect * aspect) };
+  const loss = { zoom: zoomFactor(lens, p.tr), mode: (PIC_MODES[p.picMode] || PIC_MODES[PIC_MODE_DEFAULT]).k, age: ageFactor(p.hours) };
+  const flux = model.lumens * (p.brightness / 100) * loss.zoom * loss.mode * loss.age;
+  return { model, lens, aspect, W, H, cx: (p.shiftH / 100) * W, cy: flip * (p.shiftV / 100) * H, flux, loss, warp: warpOf(p.qc), edge: (p.edge ?? EDGE_DEFAULT) / 100, wx: (aspect * aspect) / (1 + aspect * aspect) };
 }
 
 export class Engine {
