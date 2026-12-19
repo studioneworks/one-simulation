@@ -8,6 +8,7 @@ import { openLensFinder, openCustomModel, openCompare, equipment } from './tools
 import { unzipSync } from 'three/examples/jsm/libs/fflate.module.js';
 import { createLighting } from './lighting.js';
 import { createShow } from './show.js';
+import { VENUES } from '../scene/venues.js';
 import { applyAt, dropKeys } from '../scene/show.js';
 import { MATERIALS } from '../scene/materials.js';
 import { POSES, LOOKS } from '../scene/actor.js';
@@ -35,6 +36,8 @@ export async function openEditor(app, project, { readOnly = false }) {
   const ui = { sel: null, lensId: null, lensExpanded: false, gizmo: 'translate' };
   try { ui.ws = localStorage.getItem('onesim.ws'); } catch { /* noop */ }
   if (!WORKSPACES.some(([k]) => k === ui.ws)) ui.ws = readOnly ? 'stage' : 'proj';
+  const unknownVenue = project.objects.find((o) => o.type === 'venue' && !VENUES[o.venue]);
+  if (unknownVenue) setTimeout(() => toast(`이 버전의 앱에는 “${unknownVenue.name}” 극장 모형이 없어 비워 두었습니다. 앱을 최신 버전으로 업데이트해 주세요.`), 600);
   if (project.scenes?.length) applyAt(project, Math.max(0, project.scenes.findIndex((s) => s.id === project.scene)));   // 저장된 값이 재생 도중 상태일 수 있으니 지금 씬으로 맞춘다
   const history = [JSON.stringify(project)];
   let saveTimer = null, stats = null, scale = null, disposed = false, show = null;

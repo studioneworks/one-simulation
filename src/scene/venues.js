@@ -209,7 +209,8 @@ export const VENUES = {
   'arabian-2026-people': { name: '사람 (낭독자 14 · 연주자 10)', build: (mat) => buildPeople(ARABIAN_BAND, mat) },
   'seoul-theater-101': { name: '서울씨어터 101', build: (mat) => buildBlackBox(SEOUL101, mat) },
 };
-export const buildVenue = (key, mat) => (VENUES[key] || VENUES['arabian-2026']).build(mat);
+/** 이 버전에 없는 극장은 빈 그룹(편집 화면이 알림을 띄운다) */
+export const buildVenue = (key, mat) => (VENUES[key] ? VENUES[key].build(mat) : new THREE.Group());
 
 /** 막(주름진 천): 폭 w, 높이 h, 아랫단이 y=0. 정면 +Z */
 function curtain(mat, w, h, color) {
