@@ -390,8 +390,17 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
     }
     scenes.push({
       id: idOk(sc.id) && !scenes.some((x) => x.id === sc.id) ? sc.id : uid(), name: str(sc.name, `씬 ${scenes.length + 1}`, 60),
-      move: num(sc.move, 3, 0, 600), hold: num(sc.hold, 5, 0, 3600), ease: sc.ease === 'linear' ? 'linear' : 'smooth', keys,
+      move: num(sc.move, 3, 0, 600), hold: num(sc.hold, 5, 0, 3600), ease: ['linear', 'in', 'out'].includes(sc.ease) ? sc.ease : 'smooth', keys,
     });
+    // 요소별 전환 시간(출발 지연·이동 시간). 키가 있는 요소만
+    const timing = {};
+    for (const [id, t] of Object.entries(sc.timing && typeof sc.timing === 'object' ? sc.timing : {})) {
+      if (keys[id] && t && typeof t === 'object') {
+        timing[id] = { delay: num(t.delay, 0, 0, 600), dur: num(t.dur, 3, 0, 600) };
+        if (['smooth', 'in', 'out', 'linear'].includes(t.ease)) timing[id].ease = t.ease;
+      }
+    }
+    if (Object.keys(timing).length) scenes[scenes.length - 1].timing = timing;
   }
   if (scenes.length) { out.scenes = scenes; out.scene = scenes.some((x) => x.id === raw.scene) ? raw.scene : scenes[0].id; }
   // 줄자 치수
