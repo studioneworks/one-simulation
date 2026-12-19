@@ -161,8 +161,10 @@ function buildHall(d, mat) {
 
   // 무대 바닥(무대 높이 0, 두께 0.3) + 에이프런
   const stageD = P.front - d.backWall;
-  box(W, 0.3, stageD, 0, -0.3, d.backWall + stageD / 2, floor);
-  box(P.w, d.houseDrop, d.apronEdge - P.front, 0, -d.houseDrop, (P.front + d.apronEdge) / 2, floor);
+  // 칠한 무대 바닥은 반광이라 스크린 영상이 은은하게 비친다(화질을 켰을 때)
+  const stageMat = mat(floor, null, { rough: 0.42 });
+  add(new THREE.Mesh(new THREE.BoxGeometry(W, 0.3, stageD), stageMat), 0, -0.15, d.backWall + stageD / 2);
+  add(new THREE.Mesh(new THREE.BoxGeometry(P.w, d.houseDrop, d.apronEdge - P.front), stageMat), 0, -d.houseDrop / 2, (P.front + d.apronEdge) / 2);
   // 객석 바닥(무대보다 1.1m 낮음)
   const houseEnd = d.rows[d.rows.length - 1][0] + 0.9 + 1.5;
   box(d.houseHalf * 2 + 2, 0.2, houseEnd - P.front, 0, -d.houseDrop - 0.2, (P.front + houseEnd) / 2, 0x34302d);
