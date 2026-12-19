@@ -16,11 +16,20 @@ function add(src) { SOURCES.push(src); changed(); return src; }
 function videoSource(kind, label, video, cleanup) {
   const texture = new THREE.VideoTexture(video);
   texture.colorSpace = THREE.SRGBColorSpace;
-  return add({
+  // frame: 새 영상 프레임이 들어올 때마다 1씩 늘어난다. 엔진은 이 값이 바뀔 때만 화면을 다시 그린다
+  // (영상이 멈춰 있거나 30fps면 3D 화면도 그만큼만 그림). 이 기능이 없는 브라우저는 frame을 두지 않아 매 프레임 그린다
+  const src = add({
     id: uid(), kind, label, texture, live: true, video,
     size: () => [video.videoWidth || 16, video.videoHeight || 9],
-    stop() { try { video.pause(); } catch { /* noop */ } cleanup?.(); texture.dispose(); },
+    stop() { alive = false; try { video.pause(); } catch { /* noop */ } cleanup?.(); texture.dispose(); },
   });
+  let alive = true;
+  if (video.requestVideoFrameCallback) {
+    src.frame = 0;
+    const onFrame = () => { if (!alive) return; src.frame++; video.requestVideoFrameCallback(onFrame); };
+    video.requestVideoFrameCallback(onFrame);
+  }
+  return src;
 }
 
 async function startVideo(video) {
@@ -108,7 +117,7 @@ export async function openNdi(name) {
   texture.minFilter = texture.magFilter = THREE.LinearFilter;
   texture.needsUpdate = true;
   let seq = 0, alive = true, size = [16, 9], fails = 0;
-  const src = add({ id: uid(), kind: 'ndi', label: name.slice(0, 60), texture, live: true, size: () => size,
+  const src = add({ id: uid(), kind: 'ndi', label: name.slice(0, 60), texture, live: true, frame: 0, size: () => size,
     stop() { alive = false; desk.ndiDisconnect(rid).catch(() => {}); texture.dispose(); } });
   const pump = async () => {
     if (!alive) return;
@@ -122,10 +131,12 @@ export async function openNdi(name) {
         if (texture.image.width !== w || texture.image.height !== h) { texture.dispose(); texture.image = { data, width: w, height: h }; } else texture.image.data = data;
         texture.needsUpdate = true;
         size = [w, h];
+        src.frame++;
       }
       fails = 0;
     } catch (err) { if (String(err).includes('closed') || ++fails > 20) { closeSource(src.id); return; } }   // 송출이 끊기면 소스를 닫는다
-    setTimeout(pump, 33);
+    // 창이 가려져 있으면 아무도 안 보므로 큰 프레임 복사를 1초에 두 번으로 줄인다(연결은 유지)
+    setTimeout(pump, document.hidden ? 500 : 33);
   };
   pump();
   return src;
