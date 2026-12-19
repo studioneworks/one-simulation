@@ -2381,6 +2381,7 @@ name = "one-simulation"
 version = "0.15.1"
 dependencies = [
  "base64 0.21.7",
+ "cc",
  "libloading 0.8.9",
  "serde",
  "serde_json",

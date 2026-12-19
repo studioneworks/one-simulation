@@ -101,15 +101,28 @@ export function closeSource(id) {
   changed();
 }
 
-/** 맥 앱: NDI 소스에 연결. 네이티브 쪽이 받은 최신 프레임을 주기적으로 가져와 텍스처에 올린다 */
+/** 맥 앱: NDI 소스에 연결 */
 export async function openNdi(name) {
-  const rid = await desk.ndiConnect(name);
+  return nativeSource('ndi', name, await desk.ndiConnect(name));
+}
+/** 맥 앱: Syphon 서버에 연결(id는 서버 UUID, label은 "앱 · 서버 이름") */
+export async function openSyphon(id, label) {
+  return nativeSource('syphon', label, await desk.syphonConnect(id));
+}
+
+/**
+ * 네이티브 쪽(NDI 수신 스레드·Syphon 클라이언트)이 받은 최신 프레임을 가져와 텍스처에 올린다.
+ * 프레임: [w][h][seq][형식] (u32 넷) + 픽셀. 형식 0 = RGBA, 1 = UYVY(2픽셀당 4바이트), 2 = BGRA.
+ * 픽셀은 손대지 않고 그대로 올리고, RGB 변환·sRGB 해석은 아틀라스 셰이더(engine)가 한다(src.fmt).
+ */
+function nativeSource(kind, name, rid) {
   const texture = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
-  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.colorSpace = THREE.NoColorSpace;
   texture.minFilter = texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
   texture.needsUpdate = true;
   let seq = 0, alive = true, size = [16, 9], fails = 0;
-  const src = add({ id: uid(), kind: 'ndi', label: name.slice(0, 60), texture, live: true, size: () => size,
+  const src = add({ id: uid(), kind, label: name.slice(0, 60), texture, live: true, fmt: 0, size: () => size,
     stop() { alive = false; desk.ndiDisconnect(rid).catch(() => {}); texture.dispose(); } });
   // 프레임 요청 하나가 끝내 돌아오지 않으면(앱 쪽 IPC가 막히는 경우) 펌프가 멈춘 채 영상이 정지한다.
   // 요청마다 번호를 매기고, 1.5초 안에 답이 없으면 그 요청은 버리고 새로 시작한다.
@@ -122,14 +135,19 @@ export async function openNdi(name) {
       const raw = await desk.ndiFrame(rid, seq);
       if (my !== ticket || !alive) return;   // 늦게 온 답: 이미 다음 요청이 돌고 있다
       const buf = new Uint8Array(raw);
-      const dv = new DataView(buf.buffer, buf.byteOffset, 12);
-      const w = dv.getUint32(0, true), h = dv.getUint32(4, true);
+      const dv = new DataView(buf.buffer, buf.byteOffset, 16);
+      const w = dv.getUint32(0, true), h = dv.getUint32(4, true), fmt = dv.getUint32(12, true);
       seq = dv.getUint32(8, true);
-      if (w && h && buf.length >= 12 + w * h * 4) {
-        const data = buf.subarray(12, 12 + w * h * 4);
-        if (texture.image.width !== w || texture.image.height !== h) { texture.dispose(); texture.image = { data, width: w, height: h }; } else texture.image.data = data;
+      const tw = fmt === 1 ? w / 2 : w;   // UYVY는 텍셀 하나에 두 픽셀
+      if (w && h && Number.isInteger(tw) && buf.length >= 16 + tw * h * 4) {
+        const data = buf.subarray(16, 16 + tw * h * 4);
+        if (texture.image.width !== tw || texture.image.height !== h) { texture.dispose(); texture.image = { data, width: tw, height: h }; } else texture.image.data = data;
+        // UYVY는 짝·홀 픽셀을 셰이더에서 골라야 해 가까운 텍셀만 읽는다
+        const filter = fmt === 1 ? THREE.NearestFilter : THREE.LinearFilter;
+        if (texture.minFilter !== filter) texture.minFilter = texture.magFilter = filter;
         texture.needsUpdate = true;
         size = [w, h];
+        src.fmt = fmt;
       }
       fails = 0;
     } catch (err) {

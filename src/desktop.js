@@ -108,4 +108,6 @@ export const desk = {
   ndiFrame: (id, since) => invoke('ndi_frame', { id, since }),
   ndiQuality: (maxW, maxH) => invoke('ndi_quality', { maxW, maxH }),
   ndiDisconnect: (id) => invoke('ndi_disconnect', { id }),
+  syphonSources: () => invoke('syphon_sources'),
+  syphonConnect: (id) => invoke('syphon_connect', { id }),
 };

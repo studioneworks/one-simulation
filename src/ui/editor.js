@@ -16,7 +16,7 @@ import { SCREENS } from '../scene/screens.js';
 import { saveProject, newProjector, uid, idbPut, idbDel, encodeShare, exportBundle, requestPersistence, EXTRA_EXT, MAX_EXTRAS, MAX_VARIANTS } from '../store.js';
 import { go } from '../main.js';
 import { DESKTOP, desk } from '../desktop.js';
-import { SOURCES as INPUTS, getSource, openSource, openNdi, closeSource, onSourcesChange, INPUT_QUALITIES, INPUT_SIDE, isPresetQuality, inputQuality, setInputQuality } from '../scene/sources.js';
+import { SOURCES as INPUTS, getSource, openSource, openNdi, openSyphon, closeSource, onSourcesChange, INPUT_QUALITIES, INPUT_SIDE, isPresetQuality, inputQuality, setInputQuality } from '../scene/sources.js';
 import { LOGO } from './home.js';
 import { openReport } from './report.js';
 
@@ -892,11 +892,11 @@ export async function openEditor(app, project, { readOnly = false }) {
     for (const s of [...INPUTS]) if (!used.has(s.id)) closeSource(s.id);
     applySources();
   }
-  const SRC_KIND = { file: '영상 파일', image: '이미지', screen: '화면·창', camera: '카메라', ndi: 'NDI' };
+  const SRC_KIND = { file: '영상 파일', image: '이미지', screen: '화면·창', camera: '카메라', ndi: 'NDI', syphon: 'Syphon' };
   async function pickSource(p, value) {
     let src = null;
     if (value.startsWith('+')) {
-      try { src = value === '+ndi' ? await pickNdi() : await openSource(value.slice(1)); } catch (err) {
+      try { src = value === '+ndi' ? await pickNative('ndi') : value === '+syphon' ? await pickNative('syphon') : await openSource(value.slice(1)); } catch (err) {
         if (err?.name === 'NotAllowedError' && value === '+screen') { drawRight(); return; }   // 화면 선택 창에서 취소
         toast(err?.name === 'NotAllowedError' ? '권한이 거부되었습니다. 브라우저/시스템 설정에서 허용해 주세요.' : '이 환경에서는 사용할 수 없는 입력입니다.');
       }
@@ -908,24 +908,29 @@ export async function openEditor(app, project, { readOnly = false }) {
     sweepSources();
     if (src && project.settings.mode !== 'pattern') setSettings({ mode: 'pattern' });
   }
-  /** 맥 앱: 네트워크의 NDI 소스 목록에서 고르기 */
-  function pickNdi() {
+  /** 맥 앱: NDI(네트워크) 또는 Syphon(같은 맥의 다른 앱) 소스 목록에서 고르기 */
+  function pickNative(kind) {
+    const ndi = kind === 'ndi';
+    const T = ndi
+      ? { title: 'NDI 소스', note: 'NDI Tools(또는 NDI Runtime)가 이 Mac에 설치되어 있어야 합니다. 처음 실행하면 macOS가 로컬 네트워크 접근 허용을 묻습니다.',
+        finding: 'NDI 소스를 찾는 중…', none: '보이는 NDI 소스가 없습니다. 보내는 쪽이 같은 네트워크에 있는지 확인하고 새로 고쳐 주세요.', fail: 'NDI 소스에 연결하지 못했습니다.' }
+      : { title: 'Syphon 소스', note: '같은 Mac에서 Syphon으로 내보내는 앱(Resolume, MadMapper, Millumin, 애프터 이펙트 + Syphon 플러그인 등)의 화면을 받습니다. 네트워크를 거치지 않아 NDI보다 지연이 짧습니다.',
+        finding: 'Syphon 서버를 찾는 중…', none: '보이는 Syphon 서버가 없습니다. 보내는 앱에서 Syphon 출력을 켜고 새로 고쳐 주세요.', fail: 'Syphon 서버에 연결하지 못했습니다.' };
     return new Promise((resolve) => {
       const list = h('div.backups');
       const close = (v) => { dlg.remove(); resolve(v); };
+      const connect = async (open) => { try { close(await open()); } catch (err) { toast(`${T.fail} ${err ? String(err).slice(0, 160) : ''}`); close(null); } };
       const load = async () => {
-        fill(list, h('p.muted', 'NDI 소스를 찾는 중…'));
+        fill(list, h('p.muted', T.finding));
         try {
-          const names = await desk.ndiSources();
-          fill(list, names.length
-            ? names.map((n) => h('button.btn', { onclick: async () => { try { close(await openNdi(n)); } catch (err) { toast(`NDI 소스에 연결하지 못했습니다. ${err ? String(err).slice(0, 160) : ''}`); close(null); } } }, n))
-            : h('p.muted', '보이는 NDI 소스가 없습니다. 보내는 쪽이 같은 네트워크에 있는지 확인하고 새로 고쳐 주세요.'));
+          const items = ndi ? (await desk.ndiSources()).map((n) => [n, n]) : await desk.syphonSources();
+          fill(list, items.length
+            ? items.map(([id, label]) => h('button.btn', { onclick: () => connect(() => (ndi ? openNdi(id) : openSyphon(id, label))) }, label))
+            : h('p.muted', T.none));
         } catch (err) { fill(list, h('p.muted', String(err))); }
       };
       const dlg = h('div.modal', { onclick: (e) => e.target === dlg && close(null) },
-        h('div.dialog', h('h3', 'NDI 소스'),
-          h('p.muted.small', 'NDI Tools(또는 NDI Runtime)가 이 Mac에 설치되어 있어야 합니다. 처음 실행하면 macOS가 로컬 네트워크 접근 허용을 묻습니다.'),
-          list,
+        h('div.dialog', h('h3', T.title), h('p.muted.small', T.note), list,
           h('div.btnrow', h('button.btn', { onclick: load }, '새로 고침'), h('button.btn', { onclick: () => close(null) }, '닫기'))));
       dlg._close = () => close(null);
       document.body.append(dlg);
@@ -970,7 +975,8 @@ export async function openEditor(app, project, { readOnly = false }) {
         h('option', { value: '+file' }, '+ 영상·이미지 파일 열기…'),
         navigator.mediaDevices?.getDisplayMedia && h('option', { value: '+screen' }, '+ 화면·창 캡처…'),   // 아이패드 Safari에는 화면 캡처가 없다
         h('option', { value: '+camera' }, '+ 카메라…'),
-        DESKTOP && h('option', { value: '+ndi' }, '+ NDI 소스… (실험적)'))),
+        DESKTOP && h('option', { value: '+ndi' }, '+ NDI 소스… (실험적)'),
+        DESKTOP && h('option', { value: '+syphon' }, '+ Syphon 소스… (실험적)'))),
       qualityField(),
       cur && h('div.qcrow.four', h('span', '사용 영역 %'),
         ...['X', 'Y', '폭', '높이'].map((t, i) => h('label', h('small', t), numInput(+(crop[i] * 100).toFixed(1), { min: i < 2 ? 0 : 2, max: 100, step: 1, onInput: (v) => setCrop(i, v), onCommit: () => drawRight() })))),

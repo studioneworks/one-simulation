@@ -42,6 +42,20 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-
       - run: npm ci
+      # Syphon 입력용 Syphon.framework(BSD). 고정한 커밋을 유니버설로 빌드해 src-tauri/에 두면
+      # tauri.macos.conf.json이 앱의 Contents/Frameworks에 넣는다. 앱은 실행 중에 dlopen으로 불러온다.
+      - name: Build Syphon.framework
+        env:
+          SYPHON_REV: f4761677a45b8034a3c2069ec0f3d2553da81fba
+        run: |
+          git clone --quiet https://github.com/Syphon/Syphon-Framework.git /tmp/syphon
+          git -C /tmp/syphon checkout --quiet "$SYPHON_REV"
+          xcodebuild -project /tmp/syphon/Syphon.xcodeproj -scheme Syphon -configuration Release \
+            -derivedDataPath /tmp/syphon-build ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            MACOSX_DEPLOYMENT_TARGET=11.0 CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" build -quiet
+          rm -rf src-tauri/Syphon.framework
+          cp -R /tmp/syphon-build/Build/Products/Release/Syphon.framework src-tauri/
+          lipo -info src-tauri/Syphon.framework/Syphon
       # 업데이트 서명 키(TAURI_SIGNING_PRIVATE_KEY 시크릿)가 있으면 앱 내 업데이트용 패키지와 서명도 만든다.
       # 없으면 dmg만 만든다(앱 내 업데이트는 동작하지 않음).
       - name: Build universal app

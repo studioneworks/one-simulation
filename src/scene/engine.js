@@ -71,6 +71,38 @@ export function optics(p) {
   return { model, lens, aspect, W, H, cx: (p.shiftH / 100) * W, cy: flip * (p.shiftV / 100) * H, flux: model.lumens * (p.brightness / 100) * (lens.digitalZoom ? (lens.tr[0] / p.tr) ** 2 : 1), warp: warpOf(p.qc), edge: (p.edge ?? 100) / 100, wx: (aspect * aspect) / (1 + aspect * aspect) };
 }
 
+/**
+ * 아틀라스에 맥 앱 입력(NDI·Syphon)을 그리는 재질. 앱이 넘긴 픽셀을 그대로 올린 텍스처를 읽어
+ * 형식에 맞게 RGB로 바꾸고 sRGB를 선형으로 풀어 낸다(일반 입력은 MeshBasicMaterial + sRGB 텍스처가 같은 일을 한다).
+ *  fmt 0 RGBA, 1 UYVY(BT.709, 제한 범위 16–235: 텍셀 하나 = U Y0 V Y1), 2 BGRA
+ */
+function nativeInputMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { map: { value: null }, fmt: { value: 0 }, texW: { value: 1 } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform sampler2D map; uniform int fmt; uniform float texW;
+      varying vec2 vUv;
+      vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
+      void main() {
+        vec3 c;
+        if (fmt == 1) {
+          float px = vUv.x * texW * 2.0;                 // 원본 픽셀 좌표
+          float t = floor(px * 0.5);                     // 그 픽셀이 든 텍셀(두 픽셀 묶음)
+          vec4 s = texture2D(map, vec2((t + 0.5) / texW, vUv.y));
+          float y = fract(px * 0.5) < 0.5 ? s.g : s.a;   // U Y0 V Y1
+          float Y = 1.1644 * (y - 0.0627), U = s.r - 0.5, V = s.b - 0.5;
+          c = clamp(vec3(Y + 1.7927 * V, Y - 0.2132 * U - 0.5329 * V, Y + 2.1124 * U), 0.0, 1.0);
+        } else {
+          vec4 s = texture2D(map, vUv);
+          c = fmt == 2 ? s.bgr : s.rgb;
+        }
+        gl_FragColor = vec4(toLinear(c), 1.0);
+      }`,
+    toneMapped: false,
+  });
+}
+
 export class Engine {
   constructor(container, cb = {}) {
     this.container = container;
@@ -133,6 +165,8 @@ export class Engine {
     this.atlasCam = new THREE.OrthographicCamera(0, 4, 2, 0, -1, 1);
     this.atlasQuads = Array.from({ length: MAX_PROJECTORS }, (_, i) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: this.patternTex, toneMapped: false }));
+      m.userData.basic = m.material;
+      m.userData.native = nativeInputMaterial();
       m.position.set((i % 4) + 0.5, Math.floor(i / 4) + 0.5, 0);
       this.atlasScene.add(m);
       return m;
@@ -659,7 +693,14 @@ export class Engine {
       const src = this.contents.get(rig.id);
       const p = this.project.projectors.find((x) => x.id === rig.id);
       const map = src?.texture || this.patternTex;
-      if (q.material.map !== map) { q.material.map = map; q.material.needsUpdate = true; }
+      if (src && src.fmt !== undefined) {   // 맥 앱 NDI·Syphon: 원본 픽셀(RGBA/UYVY/BGRA)을 셰이더에서 바꾼다
+        const u = q.userData.native.uniforms;
+        u.map.value = map; u.fmt.value = src.fmt; u.texW.value = map.image?.width || 1;
+        q.material = q.userData.native;
+      } else {
+        q.material = q.userData.basic;
+        if (q.material.map !== map) { q.material.map = map; q.material.needsUpdate = true; }
+      }
       let sx = 1, sy = 1, c = [0, 0, 1, 1];
       if (src) {
         live ||= !!src.live;
