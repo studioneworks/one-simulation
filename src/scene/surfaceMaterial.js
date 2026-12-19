@@ -4,6 +4,7 @@ import { MAX_LIGHTS, LIGHT_ROWS, LIGHT_NEAR, LIGHT_FAR } from './lights.js';
 const CELL = `vec2(0.25, ${(1 / LIGHT_ROWS).toFixed(4)})`;
 
 export const MAX_PROJECTORS = 8;
+export const MAX_BOUNCE = 16;   // 스크린 빛 번짐 조각 수(모든 프로젝터 합)
 export const MODES = { layout: 0, pattern: 1, absolute: 2, norm: 3, deviation: 4, density: 5 };
 
 const unroll = (fn) => Array.from({ length: MAX_PROJECTORS }, (_, i) => fn(i)).join('\n');
@@ -94,6 +95,18 @@ uniform vec4 uLCone[${MAX_LIGHTS}];     // x: 바깥 원뿔 cos, y: 안쪽 원�
 uniform vec4 uLCut[${MAX_LIGHTS}];      // 컷(셔터): 빔 반경 좌표(−1..1)에서 남기는 범위 (왼, 오른, 아래, 위)
 uniform vec4 uLGobo[${MAX_LIGHTS}];     // x: 고보 번호, y: 회전(rad), z: 가장자리 부드러움
 uniform sampler2D uLShadow;             // 조명 그림자 지도(4×2칸)
+// 스크린 빛 번짐: 영상이 맺힌 면을 작은 조각(면광원)으로 나눠 주변 바닥·배우·벽에 되비치는 빛을 더한다(가림 계산 없음)
+uniform int uBN;
+uniform float uBounce;                  // 세기(0이면 끔)
+uniform vec3 uBPos[${MAX_BOUNCE}];
+uniform vec4 uBNrm[${MAX_BOUNCE}];      // xyz: 빛을 내는 쪽 법선, w: 조각 넓이(m²)
+uniform vec3 uBCol[${MAX_BOUNCE}];      // 조각의 평균 화면 밝기(색)
+// 광택 면에 비치는 스크린: 프로젝터별 화면 사각형(중심, 가로·세로 반쪽 벡터, 법선)
+uniform vec4 uRC[${MAX_PROJECTORS}];    // xyz: 중심, w: 화면 밝기 배율(0이면 없음)
+uniform vec3 uRU[${MAX_PROJECTORS}];
+uniform vec3 uRV[${MAX_PROJECTORS}];
+uniform vec3 uRN[${MAX_PROJECTORS}];
+uniform vec3 uRG[${MAX_PROJECTORS}];    // x: uBCol 시작 번호, y·z: 조각 격자 가로·세로 수
 
 float lightShadow(int i, vec3 world) {
   vec4 clip = uLPV[i] * vec4(world, 1.0);
@@ -230,6 +243,59 @@ vec3 ggx(vec3 N, vec3 V, vec3 L, float rough, vec3 F0) {
   return min(a2 / (d * d) * G * F / max(4.0 * NoL * NoV, 1e-3) * NoL, vec3(6.0));
 }
 
+vec3 screenBounce(vec3 P, vec3 Nr) {
+  vec3 sum = vec3(0.0);
+  for (int i = 0; i < ${MAX_BOUNCE}; i++) {
+    if (i >= uBN) break;
+    float A = uBNrm[i].w;
+    if (A <= 0.0) continue;
+    vec3 d = uBPos[i] - P;
+    float d2 = dot(d, d);
+    vec3 l = d * inversesqrt(max(d2, 1e-6));
+    float cs = max(dot(uBNrm[i].xyz, -l), 0.0);
+    float cr = max(dot(Nr, l) * 0.9 + 0.1, 0.0);
+    sum += uBCol[i] * (A * cs * cr / (3.14159 * d2 + A));   // 면광원의 형태 계수 근사(가까이서도 1을 넘지 않게)
+  }
+  return sum;
+}
+
+// 반사 방향이 스크린 사각형에 닿으면 그 자리의 영상을 돌려준다. 매끈한 면은 영상을 그대로, 거친 면은 조각 평균색(크게 흐린 영상)
+vec3 screenReflect(vec3 P, vec3 R, float rough) {
+  vec3 sum = vec3(0.0);
+  float sharp = 1.0 - smoothstep(0.12, 0.5, rough);
+  for (int i = 0; i < ${MAX_PROJECTORS}; i++) {
+    if (i >= uCount) break;
+    if (uRC[i].w <= 0.0) continue;
+    float dn = dot(R, uRN[i]);
+    if (dn > -1e-3) continue;
+    float t = dot(uRC[i].xyz - P, uRN[i]) / dn;
+    if (t < 0.05) continue;
+    vec3 H = P + R * t - uRC[i].xyz;
+    float a = dot(H, uRU[i]) / dot(uRU[i], uRU[i]), b = dot(H, uRV[i]) / dot(uRV[i], uRV[i]);
+    float e = 0.03 + rough * 0.3;
+    float w = clamp((1.0 - abs(a)) / e + 0.5, 0.0, 1.0) * clamp((1.0 - abs(b)) / e + 0.5, 0.0, 1.0);
+    if (w <= 0.0) continue;
+    vec2 uv = clamp(vec2(a, b) * 0.5 + 0.5, 0.0, 1.0);
+    vec2 g = uRG[i].yz, f = uv * g - 0.5;
+    vec2 f0 = clamp(floor(f), vec2(0.0), g - 1.0), f1 = min(f0 + 1.0, g - 1.0), fr = clamp(f - f0, 0.0, 1.0);
+    int base = int(uRG[i].x), gx = int(g.x);
+    vec3 lo = mix(mix(uBCol[base + int(f0.x) + int(f0.y) * gx], uBCol[base + int(f1.x) + int(f0.y) * gx], fr.x),
+                  mix(uBCol[base + int(f0.x) + int(f1.y) * gx], uBCol[base + int(f1.x) + int(f1.y) * gx], fr.x), fr.y);
+    vec3 hi = vec3(0.0);
+    if (sharp > 0.0) {
+      vec2 cell = vec2(mod(float(i), 4.0), floor(float(i) / 4.0));
+      float r = 0.004 + rough * 0.08;
+      for (int k = 0; k < 4; k++) {
+        vec2 o = vec2(k == 0 || k == 3 ? -r : r, k < 2 ? -r : r);
+        hi += texture(uPattern, (cell + clamp(uv + o, 0.001, 0.999)) * vec2(0.25, 0.5)).rgb;
+      }
+      hi *= 0.25 * uRC[i].w;
+    }
+    sum += mix(lo, hi, sharp) * w;
+  }
+  return sum;
+}
+
 // 가상의 스튜디오 환경(위는 밝은 천장 조명, 옆은 어두운 벽, 아래는 바닥)
 vec3 envColor(vec3 R, float rough) {
   float w = 0.15 + rough * 0.85;
@@ -334,6 +400,7 @@ ${unroll((i) => `
   vec3 base = albedo * shade;
   vec3 diff = albedo, F0 = vec3(0.04), V = vec3(0.0), Np = N;
   float rough = 1.0;
+  vec3 glow = vec3(0.0);   // 스크린에서 되비친 빛(번짐 + 광택 면의 반사)
   if (pbr) {
     V = normalize(cameraPosition - vWorld);
     if (uUseNormal > 0.0) Np = bumpNormal(N, vWorld, muv, texture(uNormalMap, muv).xyz * 2.0 - 1.0, uUseNormal);
@@ -350,6 +417,10 @@ ${unroll((i) => `
     vec3 Fr = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - NoV, 5.0);
     vec3 spec = envColor(reflect(-V, Np), rough) * Fr * (0.6 + 0.4 * sun) + ggx(Np, V, L, rough, F0) * 0.7 * sun;
     base = diff * (irr + 0.72 * max(dot(Np, L), 0.0) * sun) + spec;
+    if (uBounce > 0.0 && uBN > 0) {
+      glow = diff * screenBounce(vWorld, Np) * uBounce
+           + screenReflect(vWorld, reflect(-V, Np), rough) * Fr * pow(1.0 - rough, 1.5) * min(uBounce, 1.0);   // 거친 면일수록 반사가 퍼져 약해진다
+    }
   }
   // 무대 조명: 원뿔 범위 × 입사각 × 거리 감쇠 × 그림자
   vec3 lit = vec3(0.0), litS = vec3(0.0);
@@ -382,13 +453,14 @@ ${unroll((i) => `
     }
   } else if (uMode == 1) {
     // 영상이 맺힌 곳은 표면 자체의 밝기를 낮춘다(흰 막에서 영상의 어두운 부분이 회색으로 뜨지 않게)
-    col = base * mix(0.30, 0.05, min(cover, 1.0)) * amb + lightCol + pattern * (0.55 + 0.45 * shade);
+    col = base * mix(0.30, 0.05, min(cover, 1.0)) * amb + lightCol + pattern * (0.55 + 0.45 * shade) + glow;
   } else if (uMode == 6) {
     // 무대 뷰: 객석 조명을 끈 공연 상태. 표면 고유색은 거의 꺼지고 투사 영상과 무대 앞쪽 조명(배우 높이까지)만 남는다
     // 조명을 하나라도 넣었으면 기본 정면 조명 대신 그 조명만 쓴다
     float key = max(dot(N, uStage.xyz), 0.0) * (1.0 - smoothstep(2.2, 3.4, vWorld.y - uStage.w));
     if (uLit > 0.5 && uLCount > 0) col = albedo * 0.015 + lightCol + pattern * (0.7 + 0.3 * shade);
     else col = albedo * (0.02 + 0.38 * key) * mix(1.0, 0.12, min(cover, 1.0)) + pattern * (0.7 + 0.3 * shade);
+    col += glow;
   } else if (uMode == 5) {
     col = px > 1e8 ? base0 * 0.28 : pow(turbo(px / max(uMaxPx, 1e-3)), vec3(2.2)) * (0.72 + 0.28 * shade);
   } else {
@@ -450,6 +522,15 @@ export function createSharedUniforms() {
     uSunPV: { value: new THREE.Matrix4() }, uSun: { value: blankDepth }, uSunOn: { value: 0 },
     uPbr: { value: 0 }, uTaps: { value: 8 }, uSoftR: { value: 2 },
     uScrim: { value: WHITE }, uScrimOn: { value: 0 },
+    uBN: { value: 0 }, uBounce: { value: 1 },
+    uBPos: { value: Array.from({ length: MAX_BOUNCE }, () => new THREE.Vector3()) },
+    uBNrm: { value: Array.from({ length: MAX_BOUNCE }, () => new THREE.Vector4(0, 0, 1, 0)) },
+    uBCol: { value: Array.from({ length: MAX_BOUNCE }, () => new THREE.Vector3()) },
+    uRC: { value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Vector4()) },
+    uRU: { value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Vector3(1, 0, 0)) },
+    uRV: { value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Vector3(0, 1, 0)) },
+    uRN: { value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Vector3(0, 0, 1)) },
+    uRG: { value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Vector3(0, 1, 1)) },
     _blankDepth: blankDepth,
   };
 }

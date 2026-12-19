@@ -10,7 +10,7 @@ import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
-import { MAX_PROJECTORS, MODES, createSharedUniforms, createSurfaceMaterial, createPatternTexture } from './surfaceMaterial.js';
+import { MAX_PROJECTORS, MAX_BOUNCE, MODES, createSharedUniforms, createSurfaceMaterial, createPatternTexture } from './surfaceMaterial.js';
 import { buildSampleBuilding } from './sample.js';
 import { buildVenue, buildVenuePeople } from './venues.js';
 import { buildSpider, buildHang, bodyDims } from './mount.js';
@@ -611,10 +611,12 @@ export class Engine {
     this.scene.background.set(this.stage ? 0x000000 : 0x15171b);
     this.shared.uFalloff.value = s.falloff === false ? 0 : 1;
     this.shared.uBlend.value = s.blend ? 1 : 0;
+    this.shared.uBounce.value = 1;
     for (const rig of this.rigs.values()) rig.frustum.visible = s.showFrustum !== false;   // 투사 범위 선
     this.shared.uDevRange.value = (s.devRange || 50) / 100;
     this.shared.uAmbient.value = s.ambient || 0;
     this._applyScale();
+    this._updateBounce();   // 상대 밝기 기준(거리 밝기·눈금 최대)이 바뀌면 번지는 빛도 달라진다
   }
 
   _applyScale() {
@@ -793,8 +795,130 @@ export class Engine {
       avg: all.length ? all.reduce((a, b) => a + b, 0) / all.length : 0,
     };
     this._applyScale();
+    this._updateBounce();
     this._rebuildLabels();
     this.cb.onStats?.(this.stats, this.scale);
+  }
+
+  // ── 스크린 빛 번짐 ────────────────────────────────────
+  /**
+   * 영상이 맺힌 면을 조각(면광원)으로 나눠 위치·법선·넓이·상대 밝기를 구한다. 조각 색은 _readBounce가 아틀라스에서 읽는다.
+   * 프로젝터가 많으면 조각을 줄인다(모두 합쳐 MAX_BOUNCE개).
+   */
+  _updateBounce() {
+    const sh = this.shared, rigs = this.project ? this.activeRigs() : [];
+    const per = rigs.length ? Math.floor(MAX_BOUNCE / rigs.length) : 0;
+    const [gx, gy] = per >= 8 ? [4, 2] : per >= 4 ? [2, 2] : per >= 2 ? [2, 1] : [1, 1];
+    const fallOn = this.project?.settings.falloff !== false, maxLux = Math.max(this.scale?.max || 1, 1e-3);
+    const patches = [];
+    const cast = (rig, u, v) => {
+      let pu = u, pv = v;
+      if (rig.o.warp) [pu, pv] = warpApply(rig.o.warp.fwd, u, v);
+      const { origin, dir } = this.rayFor(rig, pu, pv);
+      const h = this._hit(origin, dir);
+      if (!h) return null;
+      const normal = h.face.normal.clone().applyNormalMatrix(_n3.getNormalMatrix(h.object.matrixWorld)).normalize();
+      return { h, origin, dir, normal, point: h.point.clone() };
+    };
+    rigs.forEach((rig, ri) => {
+      const base = ri * gx * gy;
+      sh.uRG.value[ri].set(base, gx, gy);
+      sh.uRC.value[ri].set(0, 0, 0, 0);
+      const o = rig.o, inv = _m.copy(rig.group.matrixWorld).invert().clone();
+      let gSum = 0, gN = 0, emitN = null;
+      for (let b = 0; b < gy; b++) for (let a = 0; a < gx; a++) {
+        const slot = { rig: ri, cell: [a, b], grid: [gx, gy], area: 0, pos: new THREE.Vector3(), nrm: new THREE.Vector3(0, 0, 1), k: 0 };
+        patches[base + a + b * gx] = slot;
+        const c = cast(rig, (a + 0.5) / gx, (b + 0.5) / gy);
+        if (!c) continue;
+        const u = c.h.object.material?.uniforms;
+        const scr = u?.uScr?.value, reflect = u?.uReflect?.value ?? 1;
+        const toP = c.origin.clone().sub(c.point).normalize();
+        const n = c.normal.clone();
+        if (n.dot(toP) < 0) n.negate();                      // 프로젝터 쪽 법선
+        const front = scr ? scr.x : 1, back = scr ? scr.y : 1;
+        const side = Math.max(front, back);
+        if (back > front) n.negate();                        // 리어 스크린은 반대쪽이 밝다
+        const depth = -c.point.clone().applyMatrix4(inv).z;
+        const cosS = Math.max(Math.abs(c.normal.dot(c.dir)), 0.2);
+        const lx = this.luxAt(c.point, c.normal).parts.find((x) => x.id === rig.id)?.lux || 0;
+        const g = fallOn ? Math.max(0.10, Math.sqrt(Math.min(1, lx / maxLux))) : 0.8;   // 셰이더의 상대 밝기와 같은 식
+        slot.area = (o.W * depth / gx) * (o.H * depth / gy) / cosS;
+        slot.pos.copy(c.point).addScaledVector(n, 0.02);
+        slot.nrm.copy(n);
+        slot.k = g * 1.25 * reflect * side * (lx > 0 ? 1 : 0);
+        gSum += slot.k; gN++;
+        emitN ||= n;
+      }
+      // 광택 면 반사용 화면 사각형: 화면 한가운데가 닿은 평면 위에서 영상 네 귀퉁이를 구한다(영상이 스크린 밖으로 넘친 부분도 같은 평면에 있다고 본다)
+      const mid = cast(rig, 0.5, 0.5);
+      if (!mid || !emitN || !gN) return;
+      const onPlane = (u, v) => {
+        let pu = u, pv = v;
+        if (rig.o.warp) [pu, pv] = warpApply(rig.o.warp.fwd, u, v);
+        const { origin, dir } = this.rayFor(rig, pu, pv);
+        const dn = dir.dot(mid.normal);
+        if (Math.abs(dn) < 1e-4) return null;
+        const t = mid.point.clone().sub(origin).dot(mid.normal) / dn;
+        return t > 0 ? { point: origin.clone().addScaledVector(dir, t) } : null;
+      };
+      const e0 = 0, e1 = 1;
+      const c00 = onPlane(0, 0), c10 = onPlane(1, 0), c01 = onPlane(0, 1), c11 = onPlane(1, 1);
+      if (!c00 || !c10 || !c01 || !c11) return;
+      const U = c10.point.clone().add(c11.point).sub(c00.point).sub(c01.point).multiplyScalar(0.25 / (e1 - e0));
+      const V = c01.point.clone().add(c11.point).sub(c00.point).sub(c10.point).multiplyScalar(0.25 / (e1 - e0));
+      const C = c00.point.clone().add(c10.point).add(c01.point).add(c11.point).multiplyScalar(0.25);
+      const N = U.clone().cross(V).normalize();
+      if (N.dot(emitN) < 0) N.negate();
+      sh.uRC.value[ri].set(C.x + N.x * 0.02, C.y + N.y * 0.02, C.z + N.z * 0.02, gSum / gN);
+      sh.uRU.value[ri].copy(U); sh.uRV.value[ri].copy(V); sh.uRN.value[ri].copy(N);
+    });
+    this.bounce = patches;
+    sh.uBN.value = rigs.length * gx * gy;
+    patches.forEach((p, i) => { sh.uBPos.value[i].copy(p.pos); sh.uBNrm.value[i].set(p.nrm.x, p.nrm.y, p.nrm.z, p.area); });
+    this._bounceWant = true;
+  }
+
+  /** 아틀라스를 칸마다 8×8로 줄여 읽고 조각별 평균색을 구한다. 입력 영상이 움직이면 1초에 몇 번만 읽고 부드럽게 따라간다 */
+  _readBounce(now) {
+    if (!this.bounce?.length) { this._bounceWant = false; return; }
+    if (now - (this._bounceAt || 0) < 130) return;
+    this._bounceAt = now; this._bounceWant = false;
+    const r = this.renderer, B = 8;
+    if (!this.bounceRT) {
+      this.bounceRT = new THREE.WebGLRenderTarget(B * 4, B * 2, { depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+      this.bounceBuf = new Uint8Array(B * 4 * B * 2 * 4);
+      this.bounceMat = new THREE.ShaderMaterial({
+        uniforms: { uTex: { value: null } }, depthTest: false, depthWrite: false, toneMapped: false,
+        vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy * 2.0, 0.0, 1.0); }',
+        // 한 픽셀이 덮는 영역을 8×8번 찍어 평균(원본이 훨씬 커서 한 번만 찍으면 영상에 따라 값이 튄다)
+        fragmentShader: `uniform sampler2D uTex; varying vec2 vUv;
+          void main() { vec3 s = vec3(0.0); vec2 px = vec2(1.0 / ${B * 4}.0, 1.0 / ${B * 2}.0);
+            for (int j = 0; j < 8; j++) for (int i = 0; i < 8; i++) s += texture2D(uTex, vUv + (vec2(float(i), float(j)) + 0.5) / 8.0 * px - 0.5 * px).rgb;
+            gl_FragColor = vec4(s / 64.0, 1.0); }`,
+      });
+      this.bounceScene = new THREE.Scene();
+      this.bounceScene.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.bounceMat));
+      this.bounceCam = new THREE.Camera();
+    }
+    this.bounceMat.uniforms.uTex.value = this.atlas.texture;
+    const tm = r.toneMapping;
+    r.toneMapping = THREE.NoToneMapping;
+    r.setRenderTarget(this.bounceRT);
+    r.setViewport(0, 0, B * 4, B * 2);
+    r.setScissorTest(false);
+    r.render(this.bounceScene, this.bounceCam);
+    r.readRenderTargetPixels(this.bounceRT, 0, 0, B * 4, B * 2, this.bounceBuf);
+    r.setRenderTarget(null);
+    r.toneMapping = tm;
+    const buf = this.bounceBuf, col = this.shared.uBCol.value, ease = this.atlasLive ? 0.45 : 1;
+    this.bounce.forEach((p, n) => {
+      const [gx, gy] = p.grid, w = B / gx, hh = B / gy, x0 = (p.rig % 4) * B + p.cell[0] * w, y0 = Math.floor(p.rig / 4) * B + p.cell[1] * hh;
+      let R = 0, G = 0, Bl = 0;
+      for (let y = y0; y < y0 + hh; y++) for (let x = x0; x < x0 + w; x++) { const i = (y * B * 4 + x) * 4; R += buf[i]; G += buf[i + 1]; Bl += buf[i + 2]; }
+      const k = p.k / (255 * w * hh);
+      col[n].lerp(_v.set(R * k, G * k, Bl * k), ease);
+    });
   }
 
   _updateFrustum(rig, info) {
@@ -1187,7 +1311,8 @@ export class Engine {
     this._clock = now;
     if (this.navMode === 'orbit') this.orbit.update(); else this.fly.update(dt);
     if (this.dirty) { this._updateDepth(); this.dirty = false; this.atlasDirty = true; }
-    if (this.atlasDirty || this.atlasLive) this._updateAtlas();
+    if (this.atlasDirty || this.atlasLive) { this._updateAtlas(); this._bounceWant = true; }
+    if (this._bounceWant && GFX[this.gfx]?.pbr) this._readBounce(now);
     const sel = this.selection?.kind === 'projector' ? (this.activeIds || []).indexOf(this.selection.id) : -1;
     this.shared.uSelected.value = sel;
     this._render();
@@ -1464,6 +1589,7 @@ export class Engine {
     for (const id of [...this.lamps.keys()]) this._dropLamp(id);
     this.lightTarget?.dispose(); this.scrimTarget?.dispose(); this.scrimMat?.dispose();
     this.atlas.dispose(); this.patternTex.dispose();
+    this.bounceRT?.dispose(); this.bounceMat?.dispose();
     this.measureGeo?.dispose(); this.measureMat?.dispose(); this.measureDot?.dispose();
     this.post?.dispose();
     this.renderer.dispose();
