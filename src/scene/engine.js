@@ -981,6 +981,69 @@ export class Engine {
     return hit ? hit.point.y : null;
   }
 
+  /**
+   * 지금 시점 안에서 새 요소를 놓을 바닥 자리. 화면 가운데 조금 아래로 쏜 선이 바닥(위를 향한 면)에
+   * 닿으면 그 점, 아니면 시선 앞쪽 바닥. size(m)만큼은 화면에 들어오게 카메라에서 띄운다.
+   * 반환: { pos:[x,y,z], yaw(도, 카메라 쪽을 보게), right:Vector3(화면 오른쪽, 수평) }
+   */
+  viewSpot(size = 1) {
+    this.scene.updateMatrixWorld(true);
+    const cam = this.camera, cp = cam.position;
+    const dir = cam.getWorldDirection(new THREE.Vector3());
+    // 수평 앞 방향(바로 내려다보면 화면 위쪽을 앞으로)
+    const fwd = new THREE.Vector3(dir.x, 0, dir.z);
+    if (fwd.lengthSq() < 1e-4) fwd.copy(new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion)).setY(0);
+    if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1);
+    fwd.normalize();
+    const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+    // 물체 크기가 세로 화각의 절반쯤을 차지하는 거리 이상으로 띄운다
+    const tanH = Math.tan((cam.fov * D2R) / 2);
+    const minD = Math.max(2.5, (size * 1.1) / (2 * tanH * Math.min(1, cam.aspect)));
+    let p = null;
+    this.raycaster.setFromCamera(new THREE.Vector2(0, -0.15), cam);
+    const ray = this.raycaster.ray.direction.clone();
+    const h = this._hit(cp.clone(), ray, 400);
+    if (h?.face && h.distance < 120) {
+      const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+      if (n.y > 0.6) p = h.point.clone();   // 바닥·단 윗면
+    }
+    if (!p) {
+      // 시선이 바닥 높이 평면과 만나는 점(위를 보고 있으면 시선 앞쪽)
+      const fy = this.floorAt(cp.x, cp.z);
+      const y0 = fy != null && fy < cp.y - 0.3 ? fy : Math.min(0, cp.y - 1.5);
+      let t = ray.y < -0.02 ? (y0 - cp.y) / ray.y : Infinity;
+      // 벽·건물에 먼저 막히면 그 앞(카메라 쪽)에 둔다
+      if (h && h.distance < Math.min(t, 120)) t = Math.max(0.5, h.distance - (size * 0.6 + 0.5) / Math.max(0.3, Math.hypot(ray.x, ray.z)));
+      if (t < 120) {
+        p = cp.clone().addScaledVector(ray, t);
+        const fl = this.floorAt(p.x, p.z);
+        p.y = fl != null && fl < cp.y ? fl : y0;
+      }
+      else {
+        const tgt = this.navMode === 'unreal' ? null : this.orbit.target;
+        const d = Math.min(30, Math.max(minD, tgt ? Math.hypot(tgt.x - cp.x, tgt.z - cp.z) : 10));
+        p = cp.clone().addScaledVector(fwd, d);
+        const fl = this.floorAt(p.x, p.z);
+        p.y = fl != null && fl < cp.y ? fl : y0;
+      }
+    }
+    // 너무 가까우면 화면에 다 안 들어오니 시선 방향으로 밀어낸다(화면에서는 위로 올라간다)
+    const flat = Math.hypot(p.x - cp.x, p.z - cp.z);
+    if (flat < minD) {
+      p.addScaledVector(fwd, minD - flat);
+      const fl = this.floorAt(p.x, p.z);
+      if (fl != null && fl < cp.y) p.y = fl;
+    }
+    const yaw = Math.atan2(cp.x - p.x, cp.z - p.z) / D2R;
+    return { pos: p.toArray().map((v) => +v.toFixed(2)), yaw: Math.round(yaw), right };
+  }
+  /** 월드 좌표 점이 지금 화면 안(가장자리 여유 margin, NDC)에 보이는지 */
+  inView(pos, margin = 0.9) {
+    this.camera.updateMatrixWorld();
+    const v = new THREE.Vector3().fromArray(pos).project(this.camera);
+    return v.z > -1 && v.z < 1 && Math.abs(v.x) <= margin && Math.abs(v.y) <= margin;
+  }
+
   startAimPick() { this.aimPick = true; this.container.classList.add('picking'); }
 
   // ── 줄자 ──────────────────────────────────────────────

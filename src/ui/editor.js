@@ -385,6 +385,12 @@ export async function openEditor(app, project, { readOnly = false }) {
     if (project.projectors.length >= MAX_PROJECTORS) return toast(`프로젝터는 최대 ${MAX_PROJECTORS}대까지 지원합니다.`);
     const last = project.projectors[project.projectors.length - 1];
     const p = newProjector(project, last ? { modelId: last.modelId, lensId: last.lensId, tr: last.tr, pos: [last.pos[0] + 3, last.pos[1], last.pos[2]], rot: [...last.rot], shiftV: last.shiftV, shiftH: last.shiftH } : {});
+    // 지금 시점 밖에 생기면 시선 앞 바닥 위 1.5m에 시선 방향을 보게 둔다
+    if (!engine.inView(p.pos)) {
+      const s = engine.viewSpot(3);
+      p.pos = [s.pos[0], +(s.pos[1] + 1.5).toFixed(2), s.pos[2]];
+      p.rot = [0, s.yaw, 0];
+    }
     project.projectors.push(p);
     engine.syncProjector(p.id);
     engine.select({ kind: 'projector', id: p.id });
@@ -433,18 +439,18 @@ export async function openEditor(app, project, { readOnly = false }) {
   async function addObject(type, file) {
     const n = project.objects.filter((o) => o.type === type).length + 1;
     const o = { id: uid(), type, pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, visible: true };
+    // 지금 시점 안(시선 앞 바닥)에 카메라를 보게 놓는다. 평면도는 원점에 깐다(축척 맞춤용)
+    const spot = (size) => engine.viewSpot(size);
     if (type === 'actor') {
       const look = LOOKS[(n - 1) % LOOKS.length];
-      Object.assign(o, { name: `배우 ${n}`, pose: 'stand', look: look.id, pos: [+(((n - 1) % 6) * 0.9 - 2.2).toFixed(2), 0, 4] });
-      // 투사 화면이 있으면 그 앞 무대 바닥에 세운다
-      const c = [...(stats?.points.values() || [])].find((i) => i.center)?.center;
-      if (c) o.pos = [+(c.point.x + o.pos[0]).toFixed(2), 0, +(c.point.z + 3).toFixed(2)];
-      const floor = engine.floorAt(o.pos[0], o.pos[2]);   // 무대 단 위라면 그 높이에
-      if (floor != null) o.pos[1] = +floor.toFixed(3);
+      const s = spot(2.5), k = ((n - 1) % 5) - 2;   // 여러 명이면 화면 가로로 0.9m씩 벌려 세운다
+      const x = s.pos[0] + s.right.x * k * 0.9, z = s.pos[2] + s.right.z * k * 0.9;
+      const floor = engine.floorAt(x, z);   // 무대 단 위라면 그 높이에
+      Object.assign(o, { name: `배우 ${n}`, pose: 'stand', look: look.id, pos: [+x.toFixed(2), +(floor ?? s.pos[1]).toFixed(3), +z.toFixed(2)], rot: [0, s.yaw, 0] });
     }
-    else if (type === 'box') Object.assign(o, { name: `박스 ${n}`, size: [4, 3, 4], pos: [0, 0, 8] });
-    if (type === 'plane') Object.assign(o, { name: `스크린 ${n}`, size: [8, 4.5], pos: [0, 1, 8] });
-    if (type === 'sample-building') Object.assign(o, { name: `샘플 건물 ${n}` });
+    else if (type === 'box') { const s = spot(5); Object.assign(o, { name: `박스 ${n}`, size: [4, 3, 4], pos: s.pos, rot: [0, s.yaw, 0] }); }
+    else if (type === 'plane') { const s = spot(8); Object.assign(o, { name: `스크린 ${n}`, size: [8, 4.5], pos: [s.pos[0], +(s.pos[1] + 1).toFixed(2), s.pos[2]], rot: [0, s.yaw, 0] }); }
+    else if (type === 'sample-building') { const s = spot(28); Object.assign(o, { name: `샘플 건물 ${n}`, pos: s.pos, rot: [0, s.yaw, 0] }); }
     let fbx = false;
     if (type === 'image') {
       if (file.size > 40 * 1024 * 1024) return toast('40MB가 넘는 이미지는 쓸 수 없습니다.');
@@ -500,7 +506,7 @@ export async function openEditor(app, project, { readOnly = false }) {
       toast(`${o.scale === 0.01 ? 'cm' : 'mm'} 단위 모델로 보고 배율 ${o.scale}을 적용했습니다. 인스펙터에서 바꿀 수 있습니다.`);
     }
     engine.select({ kind: 'object', id: o.id });
-    engine.frameAll();
+    if (type === 'model') engine.frameAll();   // 가져온 모델은 원점 기준 좌표를 지키고 전체가 보이게. 나머지는 시점을 그대로 둔다
     save();
   }
   // ── 직접 입력 모델 ───────────────────────────────────
