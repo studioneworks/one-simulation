@@ -145,6 +145,36 @@ export function venueProject(key = 'arabian-2026') {
   return p;
 }
 
+/** 서울씨어터 101: 블랙박스 극장(객석 단·갤러리·캣워크·배튼) + 옆벽 + 도면의 스크린과 프로젝터 자리. 좌표 기준은 venues.js의 SEOUL101 */
+export function seoul101Project() {
+  const p = blankProject('서울씨어터 101');
+  p.objects[0].size = [40, 40];
+  p.objects[0].pos = [0, -0.2, 0];
+  p.objects.push({ id: uid(), type: 'venue', venue: 'seoul-theater-101', name: '극장 (객석 단·갤러리·캣워크·배튼)', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, visible: true });
+  // 옆벽: 투사면으로 쓸 수 있고, 밖에서 들여다볼 때는 끌 수 있게 평면 오브젝트로 둔다(높이는 천장 슬래브 아래 7.7m)
+  p.objects.push({ id: uid(), type: 'plane', name: '왼쪽 벽', size: [19.43, 7.7], pos: [-6.2, 0, 1.33], rot: [0, 90, 0], scale: 1, visible: true, color: '#26272b' });
+  p.objects.push({ id: uid(), type: 'plane', name: '오른쪽 벽', size: [19.43, 7.7], pos: [6.68, 0, 1.33], rot: [0, -90, 0], scale: 1, visible: false, color: '#26272b' });
+  // 스크린: 평면도 위치(SUS3와 S4 사이, z −6.9)·폭 5.8m. 높이와 바닥에서 띄운 높이는 도면에 없어 16:10, 아랫단 1.2m로 가정
+  p.objects.push({ id: uid(), type: 'plane', name: '스크린 5.8m (높이 가정)', size: [5.8, 3.625], pos: [0, 1.2, -6.9], rot: [0, 0, 0], scale: 1, visible: true, color: '#ecebe6' });
+  // 평면도의 "projector": 객석 가운데 통로, 7번째 단(뒤에서, 단 높이 1.0m) 위. 받침대(높이 1.3m, 렌즈 약 2.4m)는 가정. 1.0m 받침대면 바로 앞 줄 관객 머리가 빛을 가림
+  p.objects.push({ id: uid(), type: 'box', name: '프로젝터 받침대 (높이 가정)', size: [0.7, 1.3, 0.7], pos: [0.18, 1.0, 2.865], rot: [0, 0, 0], scale: 1, visible: true, color: '#3a3d42' });
+  p.projectors.push(newProjector(p, {
+    name: '객석 프로젝터', modelId: 'epson-eb-l1755u', lensId: 'ELPLM15', tr: 1.69, shiftV: 17,
+    pos: [0.18, 2.4, 2.865], rot: [0, 0, 0],
+  }));
+  p.views = [
+    { id: uid(), name: '객석 가운데 (뒤에서 4번째 줄)', pos: [-2.05, 1.75 + 1.15, 5.85], target: [0, 2.2, -8] },
+    { id: uid(), name: '객석 맨 앞', pos: [-2.0, 0.25 + 1.15, 0.6], target: [0, 2.6, -8] },
+    { id: uid(), name: '갤러리 오른쪽', pos: [5.6, 4.6, 6], target: [-1, 1.5, -5] },
+    { id: uid(), name: '위에서', pos: [0, 30, 1.5], target: [0, 0, 1.3] },
+    { id: uid(), name: '무대에서 본 객석', pos: [3, 2.5, -6.5], target: [-1, 1.5, 6] },
+    { id: uid(), name: '밖에서 비스듬히', pos: [17, 12, 14], target: [0, 2, 0] },
+  ];
+  p.report = { venue: '서울씨어터 101', notes: '극장 모델은 무대기계장치 평면도(MS-053)·단면도(MS-052) DWG 좌표에서 옮김. 객석은 접이식 단 10줄 × 15석(150석) + 휠체어석 4·동반석 4, 펼친 상태.\n가정값: 스크린 높이(16:10)와 아랫단 높이 1.2m, 프로젝터 받침대 높이·기종(보유 장비 EB-L1755U + ELPLM15), 배튼 높이(단면도에 그려진 위치). 배튼은 전동이라 실제 높이는 바뀜.' };
+  p.settings.mode = 'absolute';
+  return p;
+}
+
 // ── IndexedDB (가져온 모델 파일) ─────────────────────────
 function idb() {
   return new Promise((res, rej) => {

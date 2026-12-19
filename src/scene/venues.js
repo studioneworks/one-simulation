@@ -112,10 +112,102 @@ export async function buildVenuePeople(key, mat, load, crowd) {
   return crowd(list, mat);
 }
 
+/**
+ * 서울씨어터 101 (블랙박스형 소극장). 무대기계장치 평면도(MS-053)·단면도(MS-052) DWG 좌표, 1:1 mm.
+ * 기준: 평면도에서 객석 단 맨 앞선 x=434039 → z=0(객석 쪽 +, 스크린 쪽 −), 배튼·스크린 중심선 y=−34954 → x=0. 바닥(1층 EL+40.90) → 높이 0.
+ * 도면에 있는 값: 벽 안쪽 면, 객석 단 10줄(0.9m 간격, 단 높이 0.25m씩), 좌석 15석×10줄(8 + 통로 + 7), 휠체어석 4 + 동반석 4,
+ * 갤러리(높이 3.0m, 난간 1.2m), 천장에 매단 캣워크 5개(바닥 5.8m), 그리드 프레임(5.8m), 배튼 7개(S1–S4 장치 5.3m, SUS1–3 조명 4.75m),
+ * 스크린 위치·폭 5.8m, 천장 슬래브 아래 7.7m. 객석은 접이식(단면도에 접은 모양도 그려져 있음)이고 모델은 펼친 상태.
+ */
+const SEOUL101 = {
+  // 벽 안쪽 면: 왼쪽(객석에서 보아) x, 오른쪽 x, 스크린 쪽 끝벽 z, 객석 뒤 벽 z, 천장 높이
+  wallL: -6.2, wallR: 6.68, wallStage: -8.386, wallBack: 11.04, ceiling: 7.7,
+  // 객석 단: 맨 뒤 줄(0)부터 맨 앞 줄(9)까지. 줄 i의 뒤끝 z = 9.0 − 0.9i, 단 윗면 = 0.25 + (9 − i) × 0.25
+  rows: 10, rowBack: 9.0, pitch: 0.9, rise: 0.25, deckHalf: [-4.4, 4.4],
+  // 좌석 중심 x(15석): 왼쪽 8석, 통로(약 1.1m, 가운데 계단), 오른쪽 7석. 좌석 폭 0.5m
+  seatX: [-4.05, -3.55, -3.05, -2.55, -2.05, -1.55, -1.05, -0.55, 1.05, 1.55, 2.05, 2.55, 3.05, 3.55, 4.05],
+  aisle: [-0.3, 0.8],
+  // 맨 앞 단 앞 바닥(z 0 ~ −1.3)의 휠체어석 [x0, x1]과 동반석 x
+  wheel: [[-4.4, -3.5], [-3.0, -2.1], [2.1, 3.0], [3.5, 4.4]], companion: [-3.23, -1.82, 1.81, 3.24], wheelDepth: 1.3,
+  // 갤러리: 바닥 3.0m, 안쪽 개구부 [x0, x1, z0, z1]
+  gallery: { y: 3.0, rail: 1.2, open: [-4.9, 4.9, -7.4, 9.0] },
+  // 캣워크(천장에 매단 다리): [앞 z, 뒤 z], 바닥 5.8m, 길이는 갤러리 사이 10m
+  catwalks: [[9.63, 10.99], [6.42, 7.73], [3.42, 4.68], [0.18, 1.49], [-2.87, -1.74]], catY: 5.8, catHalf: 5.0,
+  // 배튼: [이름, z, 높이, 길이]. 길이는 무대기계장치 리스트 값
+  battens: [['S1', -4.471, 5.31, 9.4], ['SUS1', -4.931, 4.75, 9.0], ['S2', -5.371, 5.31, 9.4], ['SUS2', -5.831, 4.75, 9.2],
+    ['S3', -6.251, 5.31, 9.3], ['SUS3', -6.711, 4.75, 8.85], ['S4', -7.161, 5.31, 8.82]],
+  grid: { y: 5.85, z0: -3.70, z1: -8.37, half: 5.0 },
+};
+
+function buildBlackBox(d, mat) {
+  const g = new THREE.Group(), k = new Kit(), house = new Kit();
+  const floor = 0x2a2827, wall = 0x1d1e21, black = 0x16171a, steel = 0x3a3d42, pipe = 0x8d939b, deck = 0x2e2b29, cloth = 0x2b2d33, frame = 0x24252a;
+  const W = d.wallR - d.wallL, cx = (d.wallL + d.wallR) / 2, L = d.wallBack - d.wallStage, cz = (d.wallBack + d.wallStage) / 2;
+  // 바닥(두께 0.2, 윗면 0)과 두 끝벽. 옆벽·천장은 앱에서 켜고 끌 수 있게 프로젝트의 평면 오브젝트로 둔다
+  k.box(W, 0.2, L, floor, [cx, -0.1, cz]);
+  k.box(W, d.ceiling, 0.3, wall, [cx, d.ceiling / 2, d.wallStage - 0.15]);
+  k.box(W, d.ceiling, 0.3, wall, [cx, d.ceiling / 2, d.wallBack + 0.15]);
+
+  // 객석 단(펼친 상태): 줄마다 단 윗면까지 채운 상자. 좌석은 무대 뷰에서 숨길 수 있게 따로 모은다
+  const [dx0, dx1] = d.deckHalf, dw = dx1 - dx0;
+  for (let i = 0; i < d.rows; i++) {
+    const zb = d.rowBack - d.pitch * i, top = d.rise * (d.rows - i), zc = zb - d.pitch / 2;
+    k.box(dw, top, d.pitch, deck, [(dx0 + dx1) / 2, top / 2, zc]);
+    // 가운데 통로 계단: 단 사이에 반 단 높이 디딤판
+    k.box(d.aisle[1] - d.aisle[0], 0.02, 0.45, 0x4a4540, [(d.aisle[0] + d.aisle[1]) / 2, top + 0.01, zc]);
+    for (const x of d.seatX) seat(house, x, top, zb - 0.45);
+  }
+  // 휠체어석(바닥 표시)과 동반석
+  for (const [x0, x1] of d.wheel) k.box(x1 - x0, 0.01, d.wheelDepth, 0x2f4a6b, [(x0 + x1) / 2, 0.005, -d.wheelDepth / 2]);
+  for (const x of d.companion) seat(house, x, 0, -0.3);
+  function seat(kit, x, y, z) {   // 좌석 중심 z. 등받이는 뒤(+z)
+    kit.box(0.44, 0.1, 0.42, cloth, [x, y + 0.42, z - 0.02]);
+    kit.box(0.44, 0.5, 0.08, cloth, [x, y + 0.67, z + 0.21], [0.14, 0, 0]);
+    kit.box(0.05, 0.6, 0.45, frame, [x - 0.25, y + 0.3, z]);
+  }
+
+  // 갤러리(3.0m): 벽에서 안쪽 개구부까지의 바닥판과 안쪽 난간
+  const G = d.gallery, [ox0, ox1, oz0, oz1] = G.open, gy = G.y;
+  const slab = (x0, x1, z0, z1) => k.box(x1 - x0, 0.2, z1 - z0, steel, [(x0 + x1) / 2, gy - 0.1, (z0 + z1) / 2]);
+  slab(d.wallL, ox0, d.wallStage, d.wallBack); slab(ox1, d.wallR, d.wallStage, d.wallBack);
+  slab(ox0, ox1, oz1, d.wallBack); slab(ox0, ox1, d.wallStage, oz0);
+  const rail = (x0, z0, x1, z1) => {
+    const len = Math.hypot(x1 - x0, z1 - z0), a = Math.atan2(x1 - x0, z1 - z0);
+    for (const h of [G.rail, G.rail / 2]) k.box(0.05, 0.05, len, steel, [(x0 + x1) / 2, gy + h, (z0 + z1) / 2], [0, a, 0]);
+    const n = Math.max(1, Math.round(len / 1.5));
+    for (let i = 0; i <= n; i++) k.box(0.05, G.rail, 0.05, steel, [x0 + ((x1 - x0) * i) / n, gy + G.rail / 2, z0 + ((z1 - z0) * i) / n]);
+  };
+  rail(ox0, oz0, ox0, oz1); rail(ox1, oz0, ox1, oz1); rail(ox0, oz1, ox1, oz1); rail(ox0, oz0, ox1, oz0);
+
+  // 캣워크: 바닥판 + 양옆 난간 + 천장까지 매단 봉
+  for (const [z0, z1] of d.catwalks) {
+    const zc = (z0 + z1) / 2, w = z1 - z0, len = d.catHalf * 2;
+    k.box(len, 0.08, w, steel, [0, d.catY - 0.04, zc]);
+    for (const z of [z0, z1]) {
+      k.box(len, 0.05, 0.05, steel, [0, d.catY + 1.1, z]);
+      for (let x = -d.catHalf; x <= d.catHalf + 1e-6; x += 2.5) k.box(0.04, d.ceiling - d.catY, 0.04, steel, [x, (d.catY + d.ceiling) / 2, z]);
+    }
+  }
+  // 그리드 프레임(배튼 위 5.85m)과 배튼
+  const Gr = d.grid;
+  for (const x of [-Gr.half, Gr.half]) k.box(0.1, 0.1, Gr.z0 - Gr.z1, steel, [x, Gr.y, (Gr.z0 + Gr.z1) / 2]);
+  for (const z of [Gr.z0, Gr.z1]) k.box(Gr.half * 2, 0.1, 0.1, steel, [0, Gr.y, z]);
+  for (const [, z, y, len] of d.battens) {
+    k.cyl(0.024, len, pipe, [0, y, z], [0, 0, Math.PI / 2]);
+    for (const s of [-1, 1]) k.cyl(0.004, Gr.y - y, pipe, [s * (len / 2 - 0.3), (Gr.y + y) / 2, z]);
+  }
+  g.add(k.build(mat));
+  const seats = house.build(mat);
+  seats.userData.house = true;   // 무대 뷰에서는 숨긴다
+  g.add(seats);
+  return g;
+}
+
 export const VENUES = {
   'arabian-2026': { name: '아라비안 나이트 리딩 공연 극장', build: (mat) => buildHall(ARABIAN, mat) },
   'arabian-2026-band': { name: '의자·보면대·악기 (도면 배치)', build: (mat) => buildBand(ARABIAN_BAND, mat) },
   'arabian-2026-people': { name: '사람 (낭독자 14 · 연주자 10)', build: (mat) => buildPeople(ARABIAN_BAND, mat) },
+  'seoul-theater-101': { name: '서울씨어터 101', build: (mat) => buildBlackBox(SEOUL101, mat) },
 };
 export const buildVenue = (key, mat) => (VENUES[key] || VENUES['arabian-2026']).build(mat);
 
