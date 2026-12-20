@@ -6,8 +6,24 @@
 - 인쇄 / PDF 저장: iPadOS 인쇄 화면
 - 파일 앱·AirDrop에서 .onesim 을 누르면 이 앱으로 열림
 - 카메라를 프로젝터 입력으로 사용, 켜 둔 동안 화면 자동 꺼짐 방지
+- NDI 수신(실험적): 같은 네트워크의 Mac이 보내는 영상을 프로젝터 입력으로 받기
 
-들어 있지 않은 것: NDI 수신·송출, 화면 캡처 입력, 외부 디스플레이 전용 출력(케이블·AirPlay 로 연결하면 iPadOS 가 화면을 그대로 미러링합니다), 앱 내 업데이트. 프로젝트는 맥 앱처럼 폴더에 저장되지 않고 앱 안 저장소에 자동 저장되므로, 옮기거나 백업하려면 "파일 저장"으로 내보내세요. 앱을 지우면 앱 안 프로젝트도 지워집니다.
+들어 있지 않은 것: NDI 송출, Syphon(같은 Mac 안에서만 됨), 화면 캡처 입력, 외부 디스플레이 전용 출력(케이블·AirPlay 로 연결하면 iPadOS 가 화면을 그대로 미러링합니다), 앱 내 업데이트. 프로젝트는 맥 앱처럼 폴더에 저장되지 않고 앱 안 저장소에 자동 저장되므로, 옮기거나 백업하려면 "파일 저장"으로 내보내세요. 앱을 지우면 앱 안 프로젝트도 지워집니다.
+
+## 아이패드가 시뮬레이션을 맡게 하기 (Mac은 애프터 이펙트만)
+
+Mac에서 One Simulation 을 켜 두면 씬 재생·입력 영상을 그리느라 애프터 이펙트와 GPU·CPU를 나눠 씁니다.
+아이패드가 그림을 그리고 Mac은 영상만 NDI 로 보내면 Mac 쪽 부담은 NDI 송출(압축)만 남습니다.
+
+1. Mac에 NDI Tools 를 설치합니다(무료, NDI for Adobe CC 포함).
+2. 애프터 이펙트: 환경 설정 → 비디오 미리 보기 → "Mercury Transmit 활성화" → NDI Output 을 켭니다. 재생·스크럽하는 화면이 NDI 로 나갑니다.
+3. 프로젝트 파일(.onesim)을 아이패드로 옮깁니다(AirDrop, 또는 Mac 앱의 프로젝트 폴더를 iCloud Drive 에 두고 파일 앱에서 열기).
+4. 아이패드 앱에서 프로젝트를 열고 프로젝터의 입력 영상 → "+ NDI 소스…" 에서 Mac 을 고릅니다. 처음 한 번은 로컬 네트워크 허용을 묻습니다.
+5. 아이패드와 Mac 이 같은 네트워크에 있어야 합니다. 와이파이는 끊기거나 늦을 수 있어, 가능하면 Mac 과 아이패드를 유선(USB-C 랜 어댑터)이나 같은 공유기 5GHz 에 둡니다.
+6. 화질 칩(화면 아래 "화질")과 입력 화질(720p~4K, 직접 입력)은 아이패드에서 따로 고릅니다. 자동으로 낮추지 않습니다.
+
+NDI 는 빌드 때 NDI SDK for Apple(무료)을 받아 앱에 넣습니다(`ios.yml`). Xcode 로 직접 빌드할 때 NDI 를 넣으려면 SDK 를 설치하고
+Build Settings 의 `NDI_SDK_DIR` 에 `/Library/NDI SDK for Apple`, `NDI_LDFLAGS` 에 `-lndi_ios -lc++ -framework Accelerate -framework VideoToolbox -framework CoreMedia -framework CoreVideo` 를 넣습니다. 비워 두면 NDI 없이 빌드됩니다.
 
 ## 아이패드에 설치하기
 
@@ -39,7 +55,8 @@ App Store 에 올린 앱이 아니라서 본인 Apple 계정으로 서명해 넣
 
 - `OneSimulation/OneSimulationApp.swift`: 앱 진입점, 파일 열기 요청 전달
 - `OneSimulation/WebViewController.swift`: 웹뷰와 네이티브 다리(저장·인쇄·파일 열기·카메라 권한)
-- `OneSimulation/BundleSchemeHandler.swift`: 번들의 `web/` 을 `onesim://app/` 로 내주는 핸들러
+- `OneSimulation/BundleSchemeHandler.swift`: 번들의 `web/` 을 `onesim://app/` 로 내주는 핸들러, `__native/ndi/*` 는 NDI 로
+- `OneSimulation/NDIBridge.m`: NDI 수신(맥 앱 `src-tauri/src/ndi.rs` 와 같은 프레임 형식). 웹 쪽은 `src/nativeVideo.js`
 - `web/`: `npm run build:ios` 결과물(저장소에는 올리지 않음)
 
 웹 쪽 연결점은 `src/ui/dom.js` 의 `download()` / `IOS_APP`, `src/main.js` 의 `window.__onesimOpenText` 입니다.
