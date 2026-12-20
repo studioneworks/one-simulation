@@ -214,10 +214,10 @@ export async function openEditor(app, project, { readOnly = false }) {
     if (!ui.viewer) return;
     const sc = project.scenes || [], playing = show.playing();
     vNow = show.locked() && vNow >= 0 ? vNow : show.cur();
-    vChips = sc.map((s, n) => h(`button.vchip${n === vNow ? '.on' : ''}`, { onclick: () => show.go(s.id) }, h('small', String(n + 1)), s.name));
+    vChips = sc.map((s, n) => h(`button.vchip${n === vNow ? '.on' : ''}`, { onclick: () => (n === show.cur() + 1 && !show.locked() ? show.next() : show.go(s.id)) }, h('small', String(n + 1)), s.name));
     fill(elVbar,
       sc.length > 1 && h('div.vrow',
-        h(`button.vplay${playing ? '.on' : ''}`, { title: '씬을 처음부터 끝까지 이어서 봅니다 (스페이스)', onclick: () => show.toggle() }, icon(playing ? I.pause : I.play, 15), playing ? '멈춤' : '재생'),
+        h(`button.vplay${playing ? '.on' : ''}`, { title: '씬을 처음부터 끝까지 이어서 봅니다 (스페이스: 다음 씬으로)', onclick: () => show.toggle() }, icon(playing ? I.pause : I.play, 15), playing ? '멈춤' : '재생'),
         h('div.vlist', vChips)),
       h('div.vrow',
         h('span.vlabel', '시점'),
@@ -235,6 +235,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     try { localStorage.setItem('onesim.ws', ws); } catch { /* noop */ }
     if (ws !== 'proj' && HEAT.includes(project.settings.mode)) setSettings({ mode: ws === 'stage' ? 'layout' : 'pattern' }, false);   // 히트맵은 프로젝터 작업용
     drawAll();
+    if (ws === 'show') show.shoot();
   }
 
   function save() {
@@ -657,7 +658,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     const rows = [
       ['W / E', '이동 / 회전 기즈모'], ['F', '선택한 것 가까이 보기 (선택 없으면 전체)'], ['M', '줄자 켜기 / 끄기'], ['P', '스크린샷 (마지막에 고른 배율로 PNG 저장)'], ['V', '무대 뷰 켜기 / 끄기 (객석 정면, 무대와 영상만)'],
       ['1 – 9', '저장한 시점으로 이동'], ['Ctrl/⌘ + Z', '실행 취소'], ['Ctrl/⌘ + D', '복제'], ['Ctrl/⌘ + S', '저장'],
-      ['스페이스', '씬 재생 / 일시정지'], ['PageUp / PageDown', '앞 씬 / 다음 씬'],
+      ['스페이스', '다음 씬으로 넘어가기 (넘어가는 중이면 바로 도착)'], ['PageUp / PageDown', '앞 씬 / 다음 씬으로 바로'],
       ['Delete', '선택한 것 삭제'], ['Esc', '선택 해제 · 렌즈 뷰 · 줄자 닫기'], ['?', '이 안내 열기'],
       ['우클릭 드래그 + WASD/QE', '언리얼식 둘러보기와 이동 (휠로 속도)'], ['Alt + 드래그', '오빗'], ['휠클릭 드래그', '팬'],
     ];
@@ -1332,7 +1333,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     if (document.querySelector('.report, .modal')) { if (e.key === 'Escape') { const m = document.querySelector('.modal'); if (m?._close) m._close(); else m?.remove(); } return; }
     if (engine.fly.flying) return;   // 비행 중 WASD/QE는 이동 키
     const k = e.key.toLowerCase();
-    if (k === ' ' && project.scenes?.length > 1) { e.preventDefault(); if (ui.ws !== 'show' && !ui.viewer) setWs('show'); return show.toggle(); }
+    if (k === ' ' && project.scenes?.length > 1) { e.preventDefault(); if (ui.ws !== 'show' && !ui.viewer) setWs('show'); return show.next(); }   // 다음 씬으로 넘어가기
     if ((k === 'pageup' || k === 'pagedown') && project.scenes?.length) { e.preventDefault(); return show.step(k === 'pageup' ? -1 : 1); }
     if (ui.viewer) {   // 관람 화면: 무대 뷰를 벗어나는 키는 받지 않는다
       if (k === 'escape') { if (ui.present) setPresent(false); else if (show.locked()) show.halt(true); }
