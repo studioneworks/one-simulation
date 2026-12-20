@@ -1,6 +1,7 @@
 // 프로젝터에 물리는 영상 입력(세션 동안만 유지). 영상/이미지 파일, 화면·창 캡처, 카메라.
 import * as THREE from 'three';
-import { DESKTOP, desk } from '../desktop.js';
+import { desk } from '../desktop.js';
+import { NDI } from '../nativeVideo.js';
 
 /** 이번 실행 동안 열어 둔 소스 목록 — 에디터를 닫았다 열어도 유지된다 */
 export const SOURCES = [];
@@ -101,9 +102,9 @@ export function closeSource(id) {
   changed();
 }
 
-/** 맥 앱: NDI 소스에 연결 */
+/** 맥·아이패드 앱: NDI 소스에 연결 */
 export async function openNdi(name) {
-  return nativeSource('ndi', name, await desk.ndiConnect(name));
+  return nativeSource('ndi', name, await NDI.connect(name));
 }
 /** 맥 앱: Syphon 서버에 연결(id는 서버 UUID, label은 "앱 · 서버 이름") */
 export async function openSyphon(id, label) {
@@ -123,7 +124,7 @@ function nativeSource(kind, name, rid) {
   texture.needsUpdate = true;
   let seq = 0, alive = true, size = [16, 9], fails = 0;
   const src = add({ id: uid(), kind, label: name.slice(0, 60), texture, live: true, fmt: 0, size: () => size,
-    stop() { alive = false; desk.ndiDisconnect(rid).catch(() => {}); texture.dispose(); } });
+    stop() { alive = false; NDI.disconnect(rid).catch(() => {}); texture.dispose(); } });
   // 프레임 요청 하나가 끝내 돌아오지 않으면(앱 쪽 IPC가 막히는 경우) 펌프가 멈춘 채 영상이 정지한다.
   // 요청마다 번호를 매기고, 1.5초 안에 답이 없으면 그 요청은 버리고 새로 시작한다.
   let ticket = 0;
@@ -132,7 +133,7 @@ function nativeSource(kind, name, rid) {
     const my = ++ticket;
     const watchdog = setTimeout(() => { if (alive && my === ticket) pump(); }, 1500);
     try {
-      const raw = await desk.ndiFrame(rid, seq);
+      const raw = await NDI.frame(rid, seq);
       if (my !== ticket || !alive) return;   // 늦게 온 답: 이미 다음 요청이 돌고 있다
       const buf = new Uint8Array(raw);
       const dv = new DataView(buf.buffer, buf.byteOffset, 16);
@@ -181,7 +182,7 @@ export const isPresetQuality = ([w, h]) => INPUT_QUALITIES.some(([qw, qh]) => qw
 export function setInputQuality(w, h) {
   w = clampSide(w); h = clampSide(h);
   try { localStorage.setItem(Q_KEY, `${w}x${h}`); } catch { /* 무시 */ }
-  if (DESKTOP) desk.ndiQuality(w, h).catch(() => {});
+  NDI?.quality(w, h).catch(() => {});
   return [w, h];
 }
-if (DESKTOP) { const [w, h] = inputQuality(); desk.ndiQuality(w, h).catch(() => {}); }
+if (NDI) { const [w, h] = inputQuality(); NDI.quality(w, h).catch(() => {}); }

@@ -16,6 +16,7 @@ import { SCREENS } from '../scene/screens.js';
 import { saveProject, newProjector, uid, idbPut, idbDel, encodeShare, exportBundle, requestPersistence, EXTRA_EXT, MAX_EXTRAS, MAX_VARIANTS } from '../store.js';
 import { go } from '../main.js';
 import { DESKTOP, desk } from '../desktop.js';
+import { NDI, IOS_NDI } from '../nativeVideo.js';
 import { SOURCES as INPUTS, getSource, openSource, openNdi, openSyphon, closeSource, onSourcesChange, INPUT_QUALITIES, INPUT_SIDE, isPresetQuality, inputQuality, setInputQuality } from '../scene/sources.js';
 import { LOGO } from './home.js';
 import { openReport } from './report.js';
@@ -88,7 +89,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   } });
   // 화질: 끔(예전의 가벼운 화면) → 낮음 → 중간 → 높음. 기기 성능에 따라 고르는 값이라 프로젝트가 아니라 이 기기에 저장한다
   try { ui.gfx = localStorage.getItem('onesim.gfx'); } catch { ui.gfx = null; }
-  if (!GFX[ui.gfx]) ui.gfx = TOUCH ? 'low' : 'mid';
+  if (!GFX[ui.gfx]) ui.gfx = TOUCH && !IOS_APP ? 'low' : 'mid';   // 아이패드 앱은 렌더를 맡는 기기라 중간부터(칩에서 바꿀 수 있음)
   engine.setGfx(ui.gfx);
   const elGfx = h('button.navchip', { title: '사실적 화면(광택·요철·환경광·부드러운 그림자, 중간부터 구석 음영·빛 번짐). 느리면 낮추거나 끄세요. 히트맵 같은 측정 화면에는 적용되지 않습니다', onclick: () => {
     ui.gfx = GFX_ORDER[(GFX_ORDER.indexOf(ui.gfx) + 1) % GFX_ORDER.length];
@@ -912,7 +913,9 @@ export async function openEditor(app, project, { readOnly = false }) {
   function pickNative(kind) {
     const ndi = kind === 'ndi';
     const T = ndi
-      ? { title: 'NDI 소스', note: 'NDI Tools(또는 NDI Runtime)가 이 Mac에 설치되어 있어야 합니다. 처음 실행하면 macOS가 로컬 네트워크 접근 허용을 묻습니다.',
+      ? { title: 'NDI 소스', note: IOS_NDI
+          ? '같은 와이파이·유선 네트워크의 Mac에서 보내는 NDI를 받습니다(애프터 이펙트: 환경 설정 → 비디오 미리 보기 → Mercury Transmit → NDI). 처음에는 iPadOS가 로컬 네트워크 접근 허용을 묻습니다. 보내는 Mac에는 그림을 그리는 부담이 없어집니다.'
+          : 'NDI Tools(또는 NDI Runtime)가 이 Mac에 설치되어 있어야 합니다. 처음 실행하면 macOS가 로컬 네트워크 접근 허용을 묻습니다.',
         finding: 'NDI 소스를 찾는 중…', none: '보이는 NDI 소스가 없습니다. 보내는 쪽이 같은 네트워크에 있는지 확인하고 새로 고쳐 주세요.', fail: 'NDI 소스에 연결하지 못했습니다.' }
       : { title: 'Syphon 소스', note: '같은 Mac에서 Syphon으로 내보내는 앱(Resolume, MadMapper, Millumin, 애프터 이펙트 + Syphon 플러그인 등)의 화면을 받습니다. 네트워크를 거치지 않아 NDI보다 지연이 짧습니다.',
         finding: 'Syphon 서버를 찾는 중…', none: '보이는 Syphon 서버가 없습니다. 보내는 앱에서 Syphon 출력을 켜고 새로 고쳐 주세요.', fail: 'Syphon 서버에 연결하지 못했습니다.' };
@@ -923,7 +926,7 @@ export async function openEditor(app, project, { readOnly = false }) {
       const load = async () => {
         fill(list, h('p.muted', T.finding));
         try {
-          const items = ndi ? (await desk.ndiSources()).map((n) => [n, n]) : await desk.syphonSources();
+          const items = ndi ? (await NDI.sources()).map((n) => [n, n]) : await desk.syphonSources();
           fill(list, items.length
             ? items.map(([id, label]) => h('button.btn', { onclick: () => connect(() => (ndi ? openNdi(id) : openSyphon(id, label))) }, label))
             : h('p.muted', T.none));
@@ -975,7 +978,7 @@ export async function openEditor(app, project, { readOnly = false }) {
         h('option', { value: '+file' }, '+ 영상·이미지 파일 열기…'),
         navigator.mediaDevices?.getDisplayMedia && h('option', { value: '+screen' }, '+ 화면·창 캡처…'),   // 아이패드 Safari에는 화면 캡처가 없다
         h('option', { value: '+camera' }, '+ 카메라…'),
-        DESKTOP && h('option', { value: '+ndi' }, '+ NDI 소스… (실험적)'),
+        NDI && h('option', { value: '+ndi' }, '+ NDI 소스… (실험적)'),
         DESKTOP && h('option', { value: '+syphon' }, '+ Syphon 소스… (실험적)'))),
       qualityField(),
       cur && h('div.qcrow.four', h('span', '사용 영역 %'),
