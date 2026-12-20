@@ -30,7 +30,6 @@ THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 const NEAR = 0.1, FAR = 400, DEPTH_SIZE = 2048, SCRIM_SIZE = 1024;
 const D2R = Math.PI / 180;
-const ATLAS_ASPECT = 9 / 16;
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _m = new THREE.Matrix4(), _n3 = new THREE.Matrix3();
 
 /** 13점 측정 위치(화면 정규좌표, v는 위쪽이 1): 3×3 구역 중심 9점 + 모서리 4점 */
@@ -72,6 +71,38 @@ export function optics(p) {
   const loss = { zoom: zoomFactor(lens, p.tr), mode: (PIC_MODES[p.picMode] || PIC_MODES[PIC_MODE_DEFAULT]).k, age: ageFactor(p.hours) };
   const flux = model.lumens * (p.brightness / 100) * loss.zoom * loss.mode * loss.age;
   return { model, lens, aspect, W, H, cx: (p.shiftH / 100) * W, cy: flip * (p.shiftV / 100) * H, flux, loss, warp: warpOf(p.qc), edge: (p.edge ?? EDGE_DEFAULT) / 100, wx: (aspect * aspect) / (1 + aspect * aspect) };
+}
+
+/**
+ * 아틀라스에 맥 앱 입력(NDI·Syphon)을 그리는 재질. 앱이 넘긴 픽셀을 그대로 올린 텍스처를 읽어
+ * 형식에 맞게 RGB로 바꾸고 sRGB를 선형으로 풀어 낸다(일반 입력은 MeshBasicMaterial + sRGB 텍스처가 같은 일을 한다).
+ *  fmt 0 RGBA, 1 UYVY(BT.709, 제한 범위 16–235: 텍셀 하나 = U Y0 V Y1), 2 BGRA
+ */
+function nativeInputMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { map: { value: null }, fmt: { value: 0 }, texW: { value: 1 } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform sampler2D map; uniform int fmt; uniform float texW;
+      varying vec2 vUv;
+      vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
+      void main() {
+        vec3 c;
+        if (fmt == 1) {
+          float px = vUv.x * texW * 2.0;                 // 원본 픽셀 좌표
+          float t = floor(px * 0.5);                     // 그 픽셀이 든 텍셀(두 픽셀 묶음)
+          vec4 s = texture2D(map, vec2((t + 0.5) / texW, vUv.y));
+          float y = fract(px * 0.5) < 0.5 ? s.g : s.a;   // U Y0 V Y1
+          float Y = 1.1644 * (y - 0.0627), U = s.r - 0.5, V = s.b - 0.5;
+          c = clamp(vec3(Y + 1.7927 * V, Y - 0.2132 * U - 0.5329 * V, Y + 2.1124 * U), 0.0, 1.0);
+        } else {
+          vec4 s = texture2D(map, vUv);
+          c = fmt == 2 ? s.bgr : s.rgb;
+        }
+        gl_FragColor = vec4(toLinear(c), 1.0);
+      }`,
+    toneMapped: false,
+  });
 }
 
 export class Engine {
@@ -136,6 +167,8 @@ export class Engine {
     this.atlasCam = new THREE.OrthographicCamera(0, 4, 2, 0, -1, 1);
     this.atlasQuads = Array.from({ length: MAX_PROJECTORS }, (_, i) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: this.patternTex, toneMapped: false }));
+      m.userData.basic = m.material;
+      m.userData.native = nativeInputMaterial();
       m.position.set((i % 4) + 0.5, Math.floor(i / 4) + 0.5, 0);
       this.atlasScene.add(m);
       return m;
@@ -662,7 +695,14 @@ export class Engine {
       const src = this.contents.get(rig.id);
       const p = this.project.projectors.find((x) => x.id === rig.id);
       const map = src?.texture || this.patternTex;
-      if (q.material.map !== map) { q.material.map = map; q.material.needsUpdate = true; }
+      if (src && src.fmt !== undefined) {   // 맥 앱 NDI·Syphon: 원본 픽셀(RGBA/UYVY/BGRA)을 셰이더에서 바꾼다
+        const u = q.userData.native.uniforms;
+        u.map.value = map; u.fmt.value = src.fmt; u.texW.value = map.image?.width || 1;
+        q.material = q.userData.native;
+      } else {
+        q.material = q.userData.basic;
+        if (q.material.map !== map) { q.material.map = map; q.material.needsUpdate = true; }
+      }
       let sx = 1, sy = 1, c = [0, 0, 1, 1];
       if (src) {
         live ||= !!src.live;
@@ -1548,11 +1588,14 @@ export class Engine {
   }
 
   /** 아틀라스 한 칸의 가로 픽셀을 정해 렌더 타깃을 만든다(GPU 최대 텍스처 크기에 맞춰 줄임) */
-  _makeAtlas(quality) {
-    const cellW = Math.min(quality, Math.floor(this.renderer.capabilities.maxTextureSize / 4));
-    return new THREE.WebGLRenderTarget(cellW * 4, Math.round(cellW * ATLAS_ASPECT) * 2, { depthBuffer: false });
+  /** 아틀라스: 4×2칸, 한 칸이 입력 화질([가로, 세로]) 크기. GPU 텍스처 한도를 넘으면 비율을 지키며 줄인다 */
+  _makeAtlas([w, h]) {
+    const max = this.renderer.capabilities.maxTextureSize;
+    const k = Math.min(1, Math.floor(max / 4) / w, Math.floor(max / 2) / h);
+    const cw = Math.max(1, Math.floor(w * k)), ch = Math.max(1, Math.floor(h * k));
+    return new THREE.WebGLRenderTarget(cw * 4, ch * 2, { depthBuffer: false });
   }
-  /** 입력 화질을 바꾸면 아틀라스를 새 크기로 다시 만든다 */
+  /** 입력 화질([가로, 세로])을 바꾸면 아틀라스를 새 크기로 다시 만든다 */
   setInputQuality(quality) {
     const next = this._makeAtlas(quality);
     this.atlas.dispose();

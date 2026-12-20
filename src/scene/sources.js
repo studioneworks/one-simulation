@@ -74,7 +74,8 @@ export async function openSource(kind) {
   }
   if (kind === 'camera') {
     if (!md?.getUserMedia) throw new Error('unsupported');
-    const stream = await md.getUserMedia({ video: { width: { ideal: Math.max(1920, inputQuality()) }, height: { ideal: Math.max(1080, Math.round(inputQuality() * 9 / 16)) } }, audio: false });
+    const [qw, qh] = inputQuality();
+    const stream = await md.getUserMedia({ video: { width: { ideal: Math.max(1920, qw) }, height: { ideal: Math.max(1080, qh) } }, audio: false });
     return streamSource('camera', stream, '카메라');
   }
   throw new Error('unknown source');
@@ -100,48 +101,87 @@ export function closeSource(id) {
   changed();
 }
 
-/** 맥 앱: NDI 소스에 연결. 네이티브 쪽이 받은 최신 프레임을 주기적으로 가져와 텍스처에 올린다 */
+/** 맥 앱: NDI 소스에 연결 */
 export async function openNdi(name) {
-  const rid = await desk.ndiConnect(name);
+  return nativeSource('ndi', name, await desk.ndiConnect(name));
+}
+/** 맥 앱: Syphon 서버에 연결(id는 서버 UUID, label은 "앱 · 서버 이름") */
+export async function openSyphon(id, label) {
+  return nativeSource('syphon', label, await desk.syphonConnect(id));
+}
+
+/**
+ * 네이티브 쪽(NDI 수신 스레드·Syphon 클라이언트)이 받은 최신 프레임을 가져와 텍스처에 올린다.
+ * 프레임: [w][h][seq][형식] (u32 넷) + 픽셀. 형식 0 = RGBA, 1 = UYVY(2픽셀당 4바이트), 2 = BGRA.
+ * 픽셀은 손대지 않고 그대로 올리고, RGB 변환·sRGB 해석은 아틀라스 셰이더(engine)가 한다(src.fmt).
+ */
+function nativeSource(kind, name, rid) {
   const texture = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
-  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.colorSpace = THREE.NoColorSpace;
   texture.minFilter = texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
   texture.needsUpdate = true;
   let seq = 0, alive = true, size = [16, 9], fails = 0;
-  const src = add({ id: uid(), kind: 'ndi', label: name.slice(0, 60), texture, live: true, size: () => size,
+  const src = add({ id: uid(), kind, label: name.slice(0, 60), texture, live: true, fmt: 0, size: () => size,
     stop() { alive = false; desk.ndiDisconnect(rid).catch(() => {}); texture.dispose(); } });
+  // 프레임 요청 하나가 끝내 돌아오지 않으면(앱 쪽 IPC가 막히는 경우) 펌프가 멈춘 채 영상이 정지한다.
+  // 요청마다 번호를 매기고, 1.5초 안에 답이 없으면 그 요청은 버리고 새로 시작한다.
+  let ticket = 0;
   const pump = async () => {
     if (!alive) return;
+    const my = ++ticket;
+    const watchdog = setTimeout(() => { if (alive && my === ticket) pump(); }, 1500);
     try {
-      const buf = new Uint8Array(await desk.ndiFrame(rid, seq));
-      const dv = new DataView(buf.buffer, buf.byteOffset, 12);
-      const w = dv.getUint32(0, true), h = dv.getUint32(4, true);
+      const raw = await desk.ndiFrame(rid, seq);
+      if (my !== ticket || !alive) return;   // 늦게 온 답: 이미 다음 요청이 돌고 있다
+      const buf = new Uint8Array(raw);
+      const dv = new DataView(buf.buffer, buf.byteOffset, 16);
+      const w = dv.getUint32(0, true), h = dv.getUint32(4, true), fmt = dv.getUint32(12, true);
       seq = dv.getUint32(8, true);
-      if (w && h && buf.length >= 12 + w * h * 4) {
-        const data = buf.subarray(12, 12 + w * h * 4);
-        if (texture.image.width !== w || texture.image.height !== h) { texture.dispose(); texture.image = { data, width: w, height: h }; } else texture.image.data = data;
+      const tw = fmt === 1 ? w / 2 : w;   // UYVY는 텍셀 하나에 두 픽셀
+      if (w && h && Number.isInteger(tw) && buf.length >= 16 + tw * h * 4) {
+        const data = buf.subarray(16, 16 + tw * h * 4);
+        if (texture.image.width !== tw || texture.image.height !== h) { texture.dispose(); texture.image = { data, width: tw, height: h }; } else texture.image.data = data;
+        // UYVY는 짝·홀 픽셀을 셰이더에서 골라야 해 가까운 텍셀만 읽는다
+        const filter = fmt === 1 ? THREE.NearestFilter : THREE.LinearFilter;
+        if (texture.minFilter !== filter) texture.minFilter = texture.magFilter = filter;
         texture.needsUpdate = true;
         size = [w, h];
+        src.fmt = fmt;
       }
       fails = 0;
-    } catch (err) { if (String(err).includes('closed') || ++fails > 20) { closeSource(src.id); return; } }   // 송출이 끊기면 소스를 닫는다
-    setTimeout(pump, 33);
+    } catch (err) {
+      if (my !== ticket) return;
+      if (String(err).includes('closed') || ++fails > 20) { clearTimeout(watchdog); closeSource(src.id); return; }   // 송출이 끊기면 소스를 닫는다
+    } finally { if (my === ticket) clearTimeout(watchdog); }
+    if (my === ticket) setTimeout(pump, 16);
   };
   pump();
   return src;
 }
 
 // ── 입력 화질 (기기별 설정) ─────────────────────────────
-// 프로젝터 한 대에 들어가는 영상의 최대 가로 픽셀. 720p / 1080p(기본) / 4K
-export const INPUT_QUALITIES = [[1280, '720p (가벼움)'], [1920, '1080p'], [3840, '4K (무거움)']];
+// 프로젝터 한 대에 들어가는 영상의 최대 크기 [가로, 세로]. 소스가 더 크면 비율을 지키며 이 안에 들어가게 줄인다.
+// LED처럼 비율이 특이한 화면은 직접 입력(가로·세로 픽셀)으로 맞춘다.
+export const INPUT_QUALITIES = [[1280, 720, '720p (가벼움)'], [1920, 1080, '1080p'], [1920, 1200, '1920×1200 (WUXGA)'], [2560, 1600, '2560×1600'], [3840, 2160, '4K (무거움)']];
+export const INPUT_SIDE = [160, 7680];   // 직접 입력할 때 한 변의 범위
 const Q_KEY = 'onesim.inputQuality';
+const clampSide = (v) => Math.round(Math.min(INPUT_SIDE[1], Math.max(INPUT_SIDE[0], +v || 0)));
+/** 저장된 값 → [가로, 세로]. 예전 버전은 가로 픽셀 숫자 하나(16:9)로 저장했다 */
 export function inputQuality() {
-  let v = 1920;
-  try { v = +localStorage.getItem(Q_KEY) || 1920; } catch { /* 저장소 사용 불가 */ }
-  return INPUT_QUALITIES.some(([w]) => w === v) ? v : 1920;
+  let raw = null;
+  try { raw = localStorage.getItem(Q_KEY); } catch { /* 저장소 사용 불가 */ }
+  const m = /^(\d+)x(\d+)$/.exec(raw || '');
+  if (m) return [clampSide(m[1]), clampSide(m[2])];
+  const w = +raw;
+  const old = INPUT_QUALITIES.find(([qw, qh]) => qw === w && qh === Math.round(w * 9 / 16));
+  return old ? [old[0], old[1]] : [1920, 1080];
 }
-export function setInputQuality(w) {
-  try { localStorage.setItem(Q_KEY, String(w)); } catch { /* 무시 */ }
-  if (DESKTOP) desk.ndiQuality(w).catch(() => {});
+export const isPresetQuality = ([w, h]) => INPUT_QUALITIES.some(([qw, qh]) => qw === w && qh === h);
+export function setInputQuality(w, h) {
+  w = clampSide(w); h = clampSide(h);
+  try { localStorage.setItem(Q_KEY, `${w}x${h}`); } catch { /* 무시 */ }
+  if (DESKTOP) desk.ndiQuality(w, h).catch(() => {});
+  return [w, h];
 }
-if (DESKTOP) desk.ndiQuality(inputQuality()).catch(() => {});
+if (DESKTOP) { const [w, h] = inputQuality(); desk.ndiQuality(w, h).catch(() => {}); }

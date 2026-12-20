@@ -6,3 +6,4 @@ dist-desktop
 ios/web
 ios/build
 xcuserdata
+src-tauri/Syphon.framework
