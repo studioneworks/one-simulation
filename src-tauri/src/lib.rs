@@ -3,6 +3,7 @@
 //! 웹뷰에는 파일 시스템 권한을 주지 않고, 아래 명령으로만 그 폴더를 읽고 쓴다.
 
 mod ndi;
+mod syphon;
 
 use std::{
     collections::HashMap,
@@ -450,7 +451,9 @@ pub fn run() {
             ndi::ndi_frame,
             ndi::ndi_quality,
             ndi::ndi_disconnect,
-            ndi::ndi_reset
+            ndi::ndi_reset,
+            syphon::syphon_sources,
+            syphon::syphon_connect
         ])
         .build(tauri::generate_context!())
         .expect("failed to start One Simulation")

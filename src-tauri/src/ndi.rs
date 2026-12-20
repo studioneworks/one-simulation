@@ -1,5 +1,6 @@
 //! NDI 수신(실험적). NDI 런타임(libndi)은 앱에 넣지 않고, 사용자가 설치한 것을 실행 중에 불러온다.
-//! 받은 프레임은 RGBA로 줄여(가로 최대 MAX_W, 기본 1920) 최신 한 장만 들고 있다가 웹뷰가 가져간다.
+//! 받은 프레임은 RGBA로 줄여(최대 MAX_W×MAX_H, 기본 1920×1080 안에 맞춤) 최신 한 장만 들고 있다가 웹뷰가 가져간다.
+//! 프레임 명령은 메인 스레드가 아니라 작업 스레드에서 돈다(메인 스레드는 마우스·키보드 입력을 받아야 한다).
 
 use std::{
     collections::HashMap,
@@ -13,9 +14,20 @@ use std::{
 
 use libloading::Library;
 
-/// 웹뷰로 넘기는 프레임의 최대 가로 픽셀(입력 화질 설정). 넘는 소스는 정수 배로 줄인다.
+/// 웹뷰로 넘기는 프레임의 최대 크기(입력 화질 설정). 넘는 소스는 비율을 지키며 이 안에 들어가게 줄인다.
 static MAX_W: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1920);
-const RECV_COLOR_RGBX_RGBA: i32 = 2;
+static MAX_H: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1080);
+/// 프레임 앞 머리글: [w u32][h u32][seq u32][형식 u32: 0 = RGBA, 1 = UYVY]
+const HEAD: usize = 16;
+/// UYVY_RGBA: 알파 없는 프레임은 압축을 푼 그대로의 UYVY(픽셀당 2바이트), 알파가 있으면 RGBA.
+/// UYVY는 RGB 변환을 건너뛰고 웹뷰로 넘기는 양도 절반이다. RGB 변환은 GPU(아틀라스 셰이더)에서 한다.
+const RECV_COLOR_UYVY_RGBA: i32 = 3;
+const fn fourcc(a: u8, b: u8, c: u8, d: u8) -> i32 {
+    (a as u32 | (b as u32) << 8 | (c as u32) << 16 | (d as u32) << 24) as i32
+}
+const FOURCC_UYVY: i32 = fourcc(b'U', b'Y', b'V', b'Y');
+const FOURCC_RGBA: i32 = fourcc(b'R', b'G', b'B', b'A');
+const FOURCC_RGBX: i32 = fourcc(b'R', b'G', b'B', b'X');
 const RECV_BANDWIDTH_HIGHEST: i32 = 100;
 const FRAME_TYPE_VIDEO: i32 = 1;
 const FRAME_TYPE_ERROR: i32 = 4;
@@ -76,18 +88,42 @@ struct Finder(*mut c_void);
 unsafe impl Send for Finder {}
 
 #[derive(Default)]
-struct Frame {
-    w: u32,
-    h: u32,
+pub(crate) struct Frame {
     seq: u32,
+    /// 머리글(HEAD 바이트) + RGBA. 웹뷰가 가져가면 비워진다(복사 없이 넘기려고)
     data: Vec<u8>,
 }
 
-struct Receiver {
-    stop: Arc<AtomicBool>,
+/// 입력 하나(NDI 수신기 또는 Syphon 클라이언트). 프레임 명령(ndi_frame)은 둘 다 같이 쓴다
+pub(crate) struct Receiver {
+    pub(crate) stop: Arc<AtomicBool>,
     /// 수신 스레드가 끝났는지(연결 실패·오류)
-    dead: Arc<AtomicBool>,
-    frame: Arc<Mutex<Frame>>,
+    pub(crate) dead: Arc<AtomicBool>,
+    pub(crate) frame: Arc<Mutex<Frame>>,
+    /// 닫을 때 할 일(Syphon 클라이언트 정지)
+    pub(crate) on_close: Option<Box<dyn FnOnce() + Send>>,
+}
+
+impl Receiver {
+    fn close(mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(f) = self.on_close.take() {
+            f();
+        }
+    }
+}
+
+/// 새 입력을 등록하고 id를 돌려준다(NDI·Syphon 합쳐 최대 8개)
+pub(crate) fn register(r: Receiver) -> Result<u32, String> {
+    let mut map = receivers().lock().map_err(|e| e.to_string())?;
+    if map.len() >= 8 {
+        drop(map);
+        r.close();
+        return Err("입력 영상은 NDI·Syphon 합쳐 최대 8개까지 열 수 있습니다.".into());
+    }
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    map.insert(id, r);
+    Ok(id)
 }
 
 static API: OnceLock<Result<Api, String>> = OnceLock::new();
@@ -233,60 +269,120 @@ pub async fn ndi_sources() -> Result<Vec<String>, String> {
     Ok(names)
 }
 
-/// RGBA 프레임을 가로 MAX_W 이하로 줄이면서 위아래를 뒤집어(텍스처 좌표계) 담는다.
-unsafe fn store(frame: &Mutex<Frame>, v: &VideoFrameV2) {
-    let (w, h, stride) = (v.xres as usize, v.yres as usize, v.line_stride_in_bytes as usize);
-    if v.p_data.is_null() || v.xres <= 0 || v.yres <= 0 || v.line_stride_in_bytes <= 0 || w > 16384 || h > 16384 || stride < w * 4 || stride > w * 8 {
-        return;
+/// 웹뷰로 넘기는 픽셀 형식(머리글 네 번째 값). 셰이더가 RGB로 바꾼다.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Fmt {
+    Rgba = 0,
+    Uyvy = 1,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Bgra = 2,
+}
+
+/// 프레임을 MAX_W×MAX_H 안으로 줄이면서 위아래를 뒤집어(텍스처 좌표계) 머리글과 함께 담는다.
+/// 줄일 때는 가장 가까운 픽셀을 고른다(정수 배로만 줄이면 1920×1200을 1080 안에 넣을 때 960×600이 되어 버린다).
+/// UYVY는 두 픽셀(U Y0 V Y1) 묶음 단위로 고른다. 알파는 버린다(255).
+pub(crate) fn pack(src: &[u8], w: usize, h: usize, stride: usize, fmt: Fmt) -> Option<Vec<u8>> {
+    let yuv = fmt == Fmt::Uyvy;
+    let bpp = if yuv { 2 } else { 4 };
+    if w == 0 || h == 0 || w > 16384 || h > 16384 || stride < w * bpp || stride > w * 8 || (yuv && w < 2) || src.len() < stride * (h - 1) + w * bpp {
+        return None;
     }
-    let step = w.div_ceil(MAX_W.load(std::sync::atomic::Ordering::Relaxed)).max(1);
-    let (ow, oh) = (w / step, h / step);
-    if ow == 0 || oh == 0 {
-        return;
+    let (mw, mh) = (MAX_W.load(Ordering::Relaxed).max(16), MAX_H.load(Ordering::Relaxed).max(16));
+    let scale = (mw as f64 / w as f64).min(mh as f64 / h as f64).min(1.0);
+    let mut ow = ((w as f64 * scale).round() as usize).clamp(1, w);
+    if yuv {
+        ow = (ow & !1).max(2);
     }
-    let src = std::slice::from_raw_parts(v.p_data, stride * h);
-    let mut out = vec![0u8; ow * oh * 4];
-    for oy in 0..oh {
-        let row = &src[(oy * step) * stride..];
-        let dst = &mut out[(oh - 1 - oy) * ow * 4..(oh - oy) * ow * 4];
-        for ox in 0..ow {
-            let s = ox * step * 4;
-            dst[ox * 4..ox * 4 + 3].copy_from_slice(&row[s..s + 3]);
-            dst[ox * 4 + 3] = 255;
+    let oh = ((h as f64 * scale).round() as usize).clamp(1, h);
+    let row_bytes = ow * bpp;
+    let mut out = vec![0u8; HEAD + row_bytes * oh];
+    out[0..4].copy_from_slice(&(ow as u32).to_le_bytes());
+    out[4..8].copy_from_slice(&(oh as u32).to_le_bytes());
+    out[12..16].copy_from_slice(&(fmt as u32).to_le_bytes());
+    let body = &mut out[HEAD..];
+    let rows = |oy: usize| (oh - 1 - oy) * row_bytes..(oh - oy) * row_bytes;
+    if ow == w {
+        for oy in 0..oh {
+            let sy = oy * h / oh;
+            body[rows(oy)].copy_from_slice(&src[sy * stride..sy * stride + w * bpp]);
+        }
+        if !yuv {
+            for px in body.chunks_exact_mut(4) {
+                px[3] = 255;
+            }
+        }
+    } else if yuv {
+        // 묶음(4바이트 = 2픽셀) 단위로 가장 가까운 묶음을 고른다
+        let xs: Vec<usize> = (0..ow / 2).map(|m| ((2 * m * w / ow) / 2).min(w / 2 - 1) * 4).collect();
+        for oy in 0..oh {
+            let sy = oy * h / oh;
+            let row = &src[sy * stride..];
+            let dst = &mut body[rows(oy)];
+            for (m, &s) in xs.iter().enumerate() {
+                dst[m * 4..m * 4 + 4].copy_from_slice(&row[s..s + 4]);
+            }
+        }
+    } else {
+        let xs: Vec<usize> = (0..ow).map(|ox| (ox * w / ow) * 4).collect();
+        for oy in 0..oh {
+            let sy = oy * h / oh;
+            let row = &src[sy * stride..];
+            let dst = &mut body[rows(oy)];
+            for (ox, &s) in xs.iter().enumerate() {
+                dst[ox * 4..ox * 4 + 3].copy_from_slice(&row[s..s + 3]);
+                dst[ox * 4 + 3] = 255;
+            }
         }
     }
+    Some(out)
+}
+
+/// 새 프레임을 최신 한 장으로 넣는다(가져가지 않은 이전 프레임은 버린다)
+pub(crate) fn put(frame: &Mutex<Frame>, out: Vec<u8>) {
     if let Ok(mut f) = frame.lock() {
-        f.w = ow as u32;
-        f.h = oh as u32;
         f.seq = f.seq.wrapping_add(1).max(1);
         f.data = out;
     }
 }
 
+unsafe fn store(frame: &Mutex<Frame>, v: &VideoFrameV2) {
+    let fmt = match v.fourcc {
+        FOURCC_UYVY => Fmt::Uyvy,
+        FOURCC_RGBA | FOURCC_RGBX => Fmt::Rgba,
+        _ => return,
+    };
+    if v.p_data.is_null() || v.xres <= 0 || v.yres <= 0 || v.line_stride_in_bytes <= 0 || v.xres > 16384 || v.yres > 16384 {
+        return;
+    }
+    let (w, h, stride) = (v.xres as usize, v.yres as usize, v.line_stride_in_bytes as usize);
+    let src = std::slice::from_raw_parts(v.p_data, stride * h);
+    if let Some(out) = pack(src, w, h, stride, fmt) {
+        put(frame, out);
+    }
+}
+
 /// 소스에 연결하고 수신 스레드를 띄운다. 반환값은 수신기 id
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ndi_connect(name: String) -> Result<u32, String> {
     let api = api()?;
     if name.len() > 256 {
         return Err("bad source name".into());
     }
     let cname = CString::new(name).map_err(|e| e.to_string())?;
-    let mut map = receivers().lock().map_err(|e| e.to_string())?;
-    if map.len() >= 8 {
-        return Err("NDI 입력은 최대 8개까지 열 수 있습니다.".into());
+    if receivers().lock().map_err(|e| e.to_string())?.len() >= 8 {
+        return Err("입력 영상은 NDI·Syphon 합쳐 최대 8개까지 열 수 있습니다.".into());
     }
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let stop = Arc::new(AtomicBool::new(false));
     let frame = Arc::new(Mutex::new(Frame::default()));
     let dead = Arc::new(AtomicBool::new(false));
     let (stop2, frame2, dead2) = (stop.clone(), frame.clone(), dead.clone());
     thread::Builder::new()
-        .name(format!("ndi-recv-{id}"))
+        .name("ndi-recv".into())
         .spawn(move || unsafe {
             let recv_name = CString::new("One Simulation").unwrap();
             let cfg = RecvCreateV3 {
                 source_to_connect_to: Source { p_ndi_name: cname.as_ptr(), p_url_address: std::ptr::null() },
-                color_format: RECV_COLOR_RGBX_RGBA,
+                color_format: RECV_COLOR_UYVY_RGBA,
                 bandwidth: RECV_BANDWIDTH_HIGHEST,
                 allow_video_fields: false,
                 p_ndi_recv_name: recv_name.as_ptr(),
@@ -311,48 +407,54 @@ pub fn ndi_connect(name: String) -> Result<u32, String> {
             dead2.store(true, Ordering::Relaxed);
         })
         .map_err(|e| e.to_string())?;
-    map.insert(id, Receiver { stop, dead, frame });
-    Ok(id)
+    register(Receiver { stop, dead, frame, on_close: None })
 }
 
-/// 최신 프레임: [w u32][h u32][seq u32] + RGBA. `since`와 같은 프레임이면 헤더만(w = 0) 돌려준다.
-#[tauri::command]
-pub fn ndi_quality(max_w: u32) {
-    MAX_W.store((max_w as usize).clamp(640, 3840), std::sync::atomic::Ordering::Relaxed);
+/// 입력 화질: 웹뷰로 넘기는 프레임의 최대 가로·세로
+#[tauri::command(async)]
+pub fn ndi_quality(max_w: u32, max_h: Option<u32>) {
+    MAX_W.store((max_w as usize).clamp(320, 7680), Ordering::Relaxed);
+    MAX_H.store((max_h.unwrap_or(max_w * 9 / 16) as usize).clamp(180, 7680), Ordering::Relaxed);
 }
 
-#[tauri::command]
+/// 최신 프레임(NDI·Syphon 공통): [w u32][h u32][seq u32][형식 u32] + 픽셀(RGBA·UYVY·BGRA). `since`와 같은 프레임이면(또는 이미 가져갔으면) 헤더만(w = 0) 돌려준다.
+/// 작업 스레드에서 돌고(async), 프레임은 복사하지 않고 넘긴다.
+#[tauri::command(async)]
 pub fn ndi_frame(id: u32, since: u32) -> Result<tauri::ipc::Response, String> {
-    let mut map = receivers().lock().map_err(|e| e.to_string())?;
-    if map.get(&id).map(|r| r.dead.load(Ordering::Relaxed)).unwrap_or(false) {
-        map.remove(&id);
-    }
-    let r = map.get(&id).ok_or("closed")?;
-    let f = r.frame.lock().map_err(|e| e.to_string())?;
-    let fresh = f.seq != since && f.seq != 0;
-    let mut out = Vec::with_capacity(12 + if fresh { f.data.len() } else { 0 });
-    out.extend_from_slice(&(if fresh { f.w } else { 0 }).to_le_bytes());
-    out.extend_from_slice(&(if fresh { f.h } else { 0 }).to_le_bytes());
-    out.extend_from_slice(&f.seq.to_le_bytes());
-    if fresh {
-        out.extend_from_slice(&f.data);
-    }
+    let frame = {
+        let mut map = receivers().lock().map_err(|e| e.to_string())?;
+        if map.get(&id).map(|r| r.dead.load(Ordering::Relaxed)).unwrap_or(false) {
+            if let Some(r) = map.remove(&id) {
+                drop(map);
+                r.close();
+            }
+            return Err("closed".into());
+        }
+        map.get(&id).ok_or("closed")?.frame.clone()
+    };
+    let mut f = frame.lock().map_err(|e| e.to_string())?;
+    let seq = f.seq;
+    let mut out = if seq != since && seq != 0 && f.data.len() > HEAD { std::mem::take(&mut f.data) } else { vec![0u8; HEAD] };
+    drop(f);
+    out[8..12].copy_from_slice(&seq.to_le_bytes());
     Ok(tauri::ipc::Response::new(out))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ndi_disconnect(id: u32) -> Result<(), String> {
-    if let Some(r) = receivers().lock().map_err(|e| e.to_string())?.remove(&id) {
-        r.stop.store(true, Ordering::Relaxed);
+    let r = receivers().lock().map_err(|e| e.to_string())?.remove(&id);
+    if let Some(r) = r {
+        r.close();
     }
     Ok(())
 }
 
 /// 열려 있는 수신기를 모두 닫는다(웹뷰가 새로 고쳐졌을 때)
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ndi_reset() -> Result<(), String> {
-    for (_, r) in receivers().lock().map_err(|e| e.to_string())?.drain() {
-        r.stop.store(true, Ordering::Relaxed);
+    let all: Vec<Receiver> = receivers().lock().map_err(|e| e.to_string())?.drain().map(|(_, r)| r).collect();
+    for r in all {
+        r.close();
     }
     Ok(())
 }

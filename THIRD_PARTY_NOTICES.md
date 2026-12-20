@@ -21,6 +21,42 @@ Vite (MIT), vite-plugin-singlefile (MIT), @tauri-apps/cli (Apache-2.0 OR MIT)
 라이선스 분포는 MIT, Apache-2.0, BSD-3-Clause, ISC, Zlib, Unicode-3.0, MPL-2.0(cssparser, selectors, dtoa-short, option-ext — 수정 없이 사용)이며 GPL 계열은 없습니다.
 전체 목록은 `src-tauri/Cargo.lock`에서 확인할 수 있고, `cargo metadata`로 크레이트별 라이선스를 볼 수 있습니다.
 
+### Syphon.framework
+
+맥 앱 안(`Contents/Frameworks/Syphon.framework`)에 [Syphon Framework](https://github.com/Syphon/Syphon-Framework)를 수정 없이 빌드해 넣습니다(Syphon 입력용, 빌드는 `.github/workflows/desktop.yml`).
+
+```
+Syphon Framework License:
+
+Copyright 2010 bangnoise (Tom Butterworth) & vade (Anton Marini).
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+* Neither the name of the Syphon Project nor the names of its contributors
+may be used to endorse or promote products derived from this software
+without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS BE LIABLE FOR ANY
+DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
 ## 상표와 데이터
 
 - Epson, Panasonic 및 각 제품명은 해당 회사의 상표입니다. 이 프로젝트는 두 회사와 무관하며, 로고나 제품 이미지를 포함하지 않습니다. 프로젝터 사양은 제조사가 공개한 자료의 수치를 옮긴 것으로, 출처 링크는 `src/data/projectors.js`에 있습니다.

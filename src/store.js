@@ -1,5 +1,5 @@
 // 프로젝트 저장소: 메타/본문은 localStorage, 가져온 3D 모델 파일은 IndexedDB
-import { MODELS, getModel, getLens, shiftRange, setCustomModels, getCustomSpecs } from './data/projectors.js';
+import { MODELS, getModel, getLens, shiftRange, setCustomModels, getCustomSpecs, PIC_MODES, PIC_MODE_DEFAULT, EDGE_DEFAULT } from './data/projectors.js';
 import { DESKTOP, desk } from './desktop.js';
 import { VENUES } from './scene/venues.js';
 import { MATERIALS } from './scene/materials.js';
@@ -78,6 +78,7 @@ export function newProjector(project, patch = {}) {
     shiftV: fit(0, sr.v), shiftH: fit(0, sr.h),
     pos: [0, 1.5, 22], rot: [0, 0, 0], // rot: [틸트(x), 팬(y), 롤(z)] 도 단위
     brightness: 100,
+    edge: EDGE_DEFAULT, picMode: PIC_MODE_DEFAULT, hours: 0,   // 실제 광량 손실: 주변부 밝기, 화질 모드, 광원 사용 시간
     color: PROJECTOR_COLORS[n % PROJECTOR_COLORS.length],
     visible: true,
     ...patch,
@@ -316,7 +317,9 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
       shiftH: num(p.shiftH, Math.min(sr.h[1], Math.max(sr.h[0], 0)), sr.h[0], sr.h[1]),
       pos: vec(p.pos, 3, [0, 1.5, 22], -1e4, 1e4), rot: vec(p.rot, 3, [0, 0, 0], -3600, 3600),
       brightness: num(p.brightness, 100, 10, 100),
-      edge: num(p.edge, 100, 30, 100),
+      edge: num(p.edge, EDGE_DEFAULT, 30, 100),
+      picMode: PIC_MODES[p.picMode] ? p.picMode : PIC_MODE_DEFAULT,
+      hours: num(p.hours, 0, 0, 100000),
       color: color(p.color, PROJECTOR_COLORS[into.length % PROJECTOR_COLORS.length]),
       visible: p.visible !== false,
     };
@@ -390,8 +393,17 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
     }
     scenes.push({
       id: idOk(sc.id) && !scenes.some((x) => x.id === sc.id) ? sc.id : uid(), name: str(sc.name, `씬 ${scenes.length + 1}`, 60),
-      move: num(sc.move, 3, 0, 600), hold: num(sc.hold, 5, 0, 3600), ease: sc.ease === 'linear' ? 'linear' : 'smooth', keys,
+      move: num(sc.move, 3, 0, 600), hold: num(sc.hold, 5, 0, 3600), ease: ['linear', 'in', 'out'].includes(sc.ease) ? sc.ease : 'smooth', keys,
     });
+    // 요소별 전환 시간(출발 지연·이동 시간). 키가 있는 요소만
+    const timing = {};
+    for (const [id, t] of Object.entries(sc.timing && typeof sc.timing === 'object' ? sc.timing : {})) {
+      if (keys[id] && t && typeof t === 'object') {
+        timing[id] = { delay: num(t.delay, 0, 0, 600), dur: num(t.dur, 3, 0, 600) };
+        if (['smooth', 'in', 'out', 'linear'].includes(t.ease)) timing[id].ease = t.ease;
+      }
+    }
+    if (Object.keys(timing).length) scenes[scenes.length - 1].timing = timing;
   }
   if (scenes.length) { out.scenes = scenes; out.scene = scenes.some((x) => x.id === raw.scene) ? raw.scene : scenes[0].id; }
   // 줄자 치수
