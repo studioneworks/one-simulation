@@ -17,11 +17,20 @@ function add(src) { SOURCES.push(src); changed(); return src; }
 function videoSource(kind, label, video, cleanup) {
   const texture = new THREE.VideoTexture(video);
   texture.colorSpace = THREE.SRGBColorSpace;
-  return add({
+  // frame: 새 영상 프레임이 들어올 때마다 1씩 늘어난다. 엔진은 이 값이 바뀔 때만 화면을 다시 그린다
+  // (영상이 멈춰 있거나 30fps면 3D 화면도 그만큼만 그림). 이 기능이 없는 브라우저는 frame을 두지 않아 매 프레임 그린다
+  const src = add({
     id: uid(), kind, label, texture, live: true, video,
     size: () => [video.videoWidth || 16, video.videoHeight || 9],
-    stop() { try { video.pause(); } catch { /* noop */ } cleanup?.(); texture.dispose(); },
+    stop() { alive = false; try { video.pause(); } catch { /* noop */ } cleanup?.(); texture.dispose(); },
   });
+  let alive = true;
+  if (video.requestVideoFrameCallback) {
+    src.frame = 0;
+    const onFrame = () => { if (!alive) return; src.frame++; video.requestVideoFrameCallback(onFrame); };
+    video.requestVideoFrameCallback(onFrame);
+  }
+  return src;
 }
 
 async function startVideo(video) {
@@ -123,7 +132,7 @@ function nativeSource(kind, name, rid) {
   texture.generateMipmaps = false;
   texture.needsUpdate = true;
   let seq = 0, alive = true, size = [16, 9], fails = 0;
-  const src = add({ id: uid(), kind, label: name.slice(0, 60), texture, live: true, fmt: 0, size: () => size,
+  const src = add({ id: uid(), kind, label: name.slice(0, 60), texture, live: true, fmt: 0, frame: 0, size: () => size,
     stop() { alive = false; NDI.disconnect(rid).catch(() => {}); texture.dispose(); } });
   // 프레임 요청 하나가 끝내 돌아오지 않으면(앱 쪽 IPC가 막히는 경우) 펌프가 멈춘 채 영상이 정지한다.
   // 요청마다 번호를 매기고, 1.5초 안에 답이 없으면 그 요청은 버리고 새로 시작한다.
@@ -149,13 +158,15 @@ function nativeSource(kind, name, rid) {
         texture.needsUpdate = true;
         size = [w, h];
         src.fmt = fmt;
+        src.frame++;
       }
       fails = 0;
     } catch (err) {
       if (my !== ticket) return;
       if (String(err).includes('closed') || ++fails > 20) { clearTimeout(watchdog); closeSource(src.id); return; }   // 송출이 끊기면 소스를 닫는다
     } finally { if (my === ticket) clearTimeout(watchdog); }
-    if (my === ticket) setTimeout(pump, 16);
+    // 창이 가려져 있으면 아무도 안 보므로 큰 프레임 복사를 1초에 두 번으로 줄인다(연결은 유지)
+    if (my === ticket) setTimeout(pump, document.hidden ? 500 : 16);
   };
   pump();
   return src;

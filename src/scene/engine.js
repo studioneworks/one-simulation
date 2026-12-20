@@ -30,6 +30,8 @@ THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 const NEAR = 0.1, FAR = 400, DEPTH_SIZE = 2048, SCRIM_SIZE = 1024;
 const D2R = Math.PI / 180;
+// 렌더 주기: 최대 60fps(앱이 뒤에 있으면 30fps), 입력 영상은 새 프레임이 왔을 때만(앱이 뒤에 있으면 최대 30fps), 아무 변화가 없을 때는 1초에 한 번 확인만
+const FRAME_MS = 1000 / 60, LIVE_FPS = 30, IDLE_MS = 1000, BOUNCE_MS = 130;
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _m = new THREE.Matrix4(), _n3 = new THREE.Matrix3();
 
 /** 13점 측정 위치(화면 정규좌표, v는 위쪽이 1): 3×3 구역 중심 9점 + 모서리 4점 */
@@ -120,7 +122,9 @@ export class Engine {
     this.statsTimer = null;
     this.aimPick = false;
 
-    const renderer = (this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }));
+    // preserveDrawingBuffer는 끈다: 맥(애플 GPU)에서 매 프레임 화면 버퍼를 통째로 복사하게 만든다.
+    // 스크린샷·썸네일은 _render() 바로 뒤 같은 작업 안에서 캔버스를 읽으므로 없어도 된다.
+    const renderer = (this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }));
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.autoClear = false;
     this.gfx = 'off';
@@ -203,6 +207,7 @@ export class Engine {
     this._ro = new ResizeObserver(() => this.resize());
     this._ro.observe(container);
     this.resize();
+    this._bindWake();
     this._raf = requestAnimationFrame(this._tick);
   }
 
@@ -231,6 +236,7 @@ export class Engine {
     this.shared.uPbr.value = g.pbr; this.shared.uTaps.value = g.taps; this.shared.uSoftR.value = g.soft;
     if (!g.post) { this.post?.dispose(); }
     else if (!this.post) this.post = new Post(this.renderer, this.scene, this.camera, () => [this.helperRoot, this.beamRoot, this.gizmoHelper]);
+    this.resize();
     this.invalidate();
   }
   /** 본 화면 그리기. 사실적 화면은 배치·투사 화면·무대 뷰에만 쓰고 측정 화면(히트맵 등)은 항상 그대로 그린다 */
@@ -638,6 +644,7 @@ export class Engine {
   }
 
   applySettings() {
+    this.requestRender();
     const s = this.project.settings;
     this.shared.uLit.value = s.lighting === false ? 0 : 1;
     this.shared.uWork.value = (s.work ?? 100) / 100;
@@ -671,6 +678,9 @@ export class Engine {
     this.shared.uMaxLux.value = this.scale.max;
     this.shared.uTarget.value = this.scale.target;
   }
+
+  /** 화면이 바뀌었으니 다음 프레임(들)을 그려 달라는 요청. 아무 요청이 없으면 렌더링을 쉰다 */
+  requestRender(frames = 2) { this._want = Math.max(this._want || 0, frames); }
 
   invalidate() {
     this.dirty = true;
@@ -840,6 +850,7 @@ export class Engine {
     this._updateBounce();
     this._rebuildLabels();
     this.cb.onStats?.(this.stats, this.scale);
+    this.requestRender();   // 히트맵 눈금·라벨이 바뀌었으니 한 번 더 그린다
   }
 
   // ── 스크린 빛 번짐 ────────────────────────────────────
@@ -924,7 +935,7 @@ export class Engine {
   /** 아틀라스를 칸마다 8×8로 줄여 읽고 조각별 평균색을 구한다. 입력 영상이 움직이면 1초에 몇 번만 읽고 부드럽게 따라간다 */
   _readBounce(now) {
     if (!this.bounce?.length) { this._bounceWant = false; return; }
-    if (now - (this._bounceAt || 0) < 130) return;
+    if (now - (this._bounceAt || 0) < BOUNCE_MS) return;
     this._bounceAt = now; this._bounceWant = false;
     const r = this.renderer, B = 8;
     if (!this.bounceRT) {
@@ -978,6 +989,7 @@ export class Engine {
 
   // ── 선택 · 기즈모 ─────────────────────────────────────
   select(sel, silent) {
+    this.requestRender();
     this.selection = sel;
     if (this.gizmo) {
       const target = sel ? (sel.kind === 'projector' ? this.rigs.get(sel.id)?.group : sel.kind === 'light' ? this.lamps.get(sel.id)?.group : this.objs.get(sel.id)) : null;
@@ -987,7 +999,7 @@ export class Engine {
     if (!silent) this.cb.onSelect?.(sel);
   }
 
-  setGizmoMode(mode) { this.gizmo?.setMode(mode); }
+  setGizmoMode(mode) { this.gizmo?.setMode(mode); this.requestRender(); }
 
   _gizmoChanged() {
     const sel = this.selection;
@@ -1313,7 +1325,7 @@ export class Engine {
   }
 
   // ── 렌더 ──────────────────────────────────────────────
-  setLensView(id, expanded = false) { this.lens = { id, expanded: !!id && expanded }; this._syncNav(); }
+  setLensView(id, expanded = false) { this.lens = { id, expanded: !!id && expanded }; this._syncNav(); this.requestRender(); }
 
   /** 'orbit'(기본 오빗) | 'unreal'(언리얼식 비행) */
   setNavMode(mode) { this.navMode = mode === 'unreal' ? 'unreal' : 'orbit'; this._syncNav(); this._lookAtTarget(); }
@@ -1326,7 +1338,11 @@ export class Engine {
 
   resize() {
     const w = this.container.clientWidth || 1, h = this.container.clientHeight || 1;
+    // 레티나에서 픽셀 배율 상한: 화질 단계마다 다르게(GFX.pr). 창을 다른 모니터로 옮길 때도 여기서 다시 맞춘다
+    const pr = Math.min(window.devicePixelRatio || 1, GFX[this.gfx]?.pr ?? 2);
+    if (this.renderer.getPixelRatio() !== pr) this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h);
+    this.requestRender();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -1409,17 +1425,70 @@ export class Engine {
     this.activeIds = rigs.map((x) => x.id);
   }
 
-  _tick = () => {
+  /**
+   * 입력이 있을 때만 다시 그리도록 깨우는 이벤트들. 화면을 바꾸는 일은 거의 다 마우스·키보드·입력칸에서 시작하므로
+   * 여기서 몇 프레임을 요청해 두고, 그 밖의 경로(파일 로딩 등)는 _tick의 1초 간격 확인 렌더가 받아 준다.
+   */
+  _bindWake() {
+    const wake = () => this.requestRender(3);
+    const opt = { capture: true, passive: true };
+    const ev = ['pointerdown', 'pointerup', 'wheel', 'keydown', 'keyup', 'input', 'change', 'click', 'dragend', 'drop'];
+    const moveAny = (e) => { if (e.buttons) wake(); };   // 슬라이더·숫자 끌기
+    for (const t of ev) window.addEventListener(t, wake, opt);
+    window.addEventListener('pointermove', moveAny, opt);
+    this.container.addEventListener('pointermove', wake, opt);   // 3D 화면 위에서는 호버 표시 때문에 항상
+    const vis = () => { if (!document.hidden) { this._clock = performance.now(); this.requestRender(3); } };
+    document.addEventListener('visibilitychange', vis);
+    this.orbit.addEventListener('change', wake);
+    this._unwake = () => {
+      for (const t of ev) window.removeEventListener(t, wake, opt);
+      window.removeEventListener('pointermove', moveAny, opt);
+      document.removeEventListener('visibilitychange', vis);
+    };
+  }
+
+  _tick = (t = performance.now()) => {
     this._raf = requestAnimationFrame(this._tick);
-    if (!this.project) return;
+    if (!this.project || document.hidden) return;   // 창이 가려지거나 최소화되면 아무것도 하지 않는다
+    // 프레임 상한 60fps: 120Hz(ProMotion) 화면에서도 두 번에 한 번만 그린다
+    // 다른 앱(애프터 이펙트 등)이 앞에 있으면 30fps로 더 낮춘다
+    const focused = document.hasFocus(), step = focused ? FRAME_MS : FRAME_MS * 2;
+    const gap = t - (this._frameAt || 0);
+    if (gap < step - 1.5) return;
+    this._frameAt = t - (gap < step * 2 ? gap % step : 0);
     const now = performance.now(), dt = (now - this._clock) / 1000;
     this._clock = now;
     if (this.navMode === 'orbit') this.orbit.update(); else this.fly.update(dt);
-    if (this.dirty) { this._updateDepth(); this.dirty = false; this.atlasDirty = true; }
-    if (this.atlasDirty || this.atlasLive) { this._updateAtlas(); this._bounceWant = true; }
-    if (this._bounceWant && GFX[this.gfx]?.pbr) this._readBounce(now);
+    let draw = this._want > 0 || this.dragging || this.fly.flying;
+    if (this.dirty) { this._updateDepth(); this.dirty = false; this.atlasDirty = true; draw = true; }
+    // 입력 영상: 새 프레임이 들어온 때만 아틀라스를 다시 굽는다. 다른 이유 없이 영상만 바뀌면 최대 LIVE_FPS로
+    let liveNew = false;
+    if (this.atlasLive && !this.atlasDirty) {
+      let sig = 0;
+      for (const src of this.contents.values()) if (src.live) sig += src.frame ?? now;   // frame이 없으면 늘 새 프레임으로 본다
+      liveNew = sig !== this._liveSig && now - (this._liveAt || 0) >= 1000 / (focused ? 60 : LIVE_FPS) - 2;
+      if (liveNew) { this._liveSig = sig; this._liveAt = now; }
+    }
+    if (this.atlasDirty || liveNew) { this._updateAtlas(); this._bounceWant = true; draw = true; }
+    if (this._bounceWant && GFX[this.gfx]?.pbr && now - (this._bounceAt || 0) >= BOUNCE_MS) { this._readBounce(now); draw = true; }
     const sel = this.selection?.kind === 'projector' ? (this.activeIds || []).indexOf(this.selection.id) : -1;
-    this.shared.uSelected.value = sel;
+    if (this.shared.uSelected.value !== sel) { this.shared.uSelected.value = sel; draw = true; }
+    // 카메라가 코드로 옮겨진 경우(시점 불러오기·맞추기 등)도 잡는다
+    const cam = this.camera;
+    cam.updateMatrixWorld();
+    const key = this._camKey || (this._camKey = new Float64Array(33));
+    const me = cam.matrixWorld.elements, pe = cam.projectionMatrix.elements;
+    let camMoved = false;
+    for (let i = 0; i < 16; i++) {
+      if (key[i] !== me[i]) { key[i] = me[i]; camMoved = true; }
+      if (key[16 + i] !== pe[i]) { key[16 + i] = pe[i]; camMoved = true; }
+    }
+    const W = this.container.clientWidth;
+    if (key[32] !== W) { key[32] = W; camMoved = true; }
+    if (camMoved) draw = true;
+    if (!draw && now - (this._drawnAt || 0) < IDLE_MS) return;   // 바뀐 게 없으면 쉰다(1초에 한 번만 확인 삼아 그림)
+    if (this._want > 0) this._want--;
+    this._drawnAt = now;
     this._render();
   };
 
@@ -1687,6 +1756,7 @@ export class Engine {
 
   dispose() {
     cancelAnimationFrame(this._raf);
+    this._unwake?.();
     clearTimeout(this.statsTimer);
     this._ro.disconnect();
     this.gizmo?.dispose();
