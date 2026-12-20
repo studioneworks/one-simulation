@@ -46,7 +46,9 @@ jobs:
           SDK="$(find "$W/payload" -maxdepth 3 -type d -name 'NDI SDK for Apple' | head -1)"
           ls "$SDK" "$SDK/lib" "$SDK/lib/iOS"
           lipo -info "$SDK/lib/iOS/libndi_ios.a"
-          echo "NDI_SDK_DIR=$SDK" >> "$GITHUB_ENV"
+          # Xcode 검색 경로는 공백에서 끊기므로 공백 없는 곳으로 옮긴다
+          mv "$SDK" "$RUNNER_TEMP/ndisdk"
+          echo "NDI_SDK_DIR=$RUNNER_TEMP/ndisdk" >> "$GITHUB_ENV"
       - name: Build for iPad (unsigned)
         run: |
           xcodebuild -version
