@@ -24,7 +24,7 @@ Mac에서 One Simulation 을 켜 두면 씬 재생·입력 영상을 그리느�
 
 NDI 는 빌드 때 NDI SDK for Apple(무료)을 받아 앱에 넣습니다(`ios.yml`). Xcode 로 직접 빌드할 때 NDI 를 넣으려면 SDK 를 설치하고
 터미널에서 `ln -s "/Library/NDI SDK for Apple" ~/NDISDK` 로 공백 없는 경로를 만든 뒤(Xcode 검색 경로는 공백에서 끊깁니다)
-Build Settings 의 `NDI_SDK_DIR` 에 `$(HOME)/NDISDK`, `NDI_LDFLAGS` 에 `-lndi_ios -lc++ -framework Accelerate -framework VideoToolbox -framework CoreMedia -framework CoreVideo` 를 넣습니다. 비워 두면 NDI 없이 빌드됩니다.
+Build Settings 의 `NDI_SDK_DIR` 에 `$(HOME)/NDISDK`, `NDI_LDFLAGS` 에 `-lndi_ios -lc++ -framework Accelerate -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework AudioToolbox` 를 넣습니다. 비워 두면 NDI 없이 빌드됩니다.
 
 ## 아이패드에 설치하기
 

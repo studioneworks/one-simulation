@@ -54,7 +54,7 @@ jobs:
           xcodebuild -version
           xcodebuild -project ios/OneSimulation.xcodeproj -target OneSimulation -configuration Release \
             -sdk iphoneos SYMROOT="$PWD/ios/build" \
-            NDI_SDK_DIR="$NDI_SDK_DIR" NDI_LDFLAGS="-lndi_ios -lc++ -framework Accelerate -framework VideoToolbox -framework CoreMedia -framework CoreVideo" \
+            NDI_SDK_DIR="$NDI_SDK_DIR" NDI_LDFLAGS="-lndi_ios -lc++ -framework Accelerate -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework AudioToolbox" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
           # NDI가 실제로 들어갔는지 확인(라이브러리 안의 문자열)
           strings ios/build/Release-iphoneos/OneSimulation.app/OneSimulation | grep -m3 -i "ndi" 
