@@ -30,8 +30,11 @@ THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 const NEAR = 0.1, FAR = 400, DEPTH_SIZE = 2048, SCRIM_SIZE = 1024;
 const D2R = Math.PI / 180;
-// 렌더 주기: 최대 60fps(앱이 뒤에 있으면 30fps), 입력 영상은 새 프레임이 왔을 때만(앱이 뒤에 있으면 최대 30fps), 아무 변화가 없을 때는 1초에 한 번 확인만
-const FRAME_MS = 1000 / 60, LIVE_FPS = 30, IDLE_MS = 1000, BOUNCE_MS = 130;
+// 렌더 주기: 최대 60fps(앱이 뒤에 있으면 30fps), 입력 영상은 새 프레임이 왔을 때만(앱이 뒤에 있으면 최대 30fps), 아무 변화가 없으면 멈춤
+const FRAME_MS = 1000 / 60, LIVE_FPS = 30, BOUNCE_MS = 130;
+// 아무 변화가 없으면 rAF 자체를 멈추고(잠듦) 1/4초마다 가볍게 확인만 한다. 마지막 변화 뒤 SETTLE_MS 동안은
+// 비동기로 늦게 끝나는 일(텍스처·모형 로딩 등)을 받아 주려고 1초에 한 번 확인 삼아 그린다
+const SETTLE_MS = 8000, SAFETY_MS = 1000, POLL_MS = 250;
 const ATLAS_ASPECT = 9 / 16;
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _m = new THREE.Matrix4(), _n3 = new THREE.Matrix3();
 
@@ -645,10 +648,30 @@ export class Engine {
   }
 
   /** 화면이 바뀌었으니 다음 프레임(들)을 그려 달라는 요청. 아무 요청이 없으면 렌더링을 쉰다 */
-  requestRender(frames = 2) { this._want = Math.max(this._want || 0, frames); }
+  requestRender(frames = 2) { this._want = Math.max(this._want || 0, frames); this._wake(); }
+
+  /** 잠든 렌더 루프를 다시 돌린다 */
+  _wake() {
+    if (!this._sleeping) return;
+    this._sleeping = false;
+    clearTimeout(this._pollTimer);
+    this._raf = requestAnimationFrame(this._tick);
+  }
+  /** 잠든 동안 1/4초마다: 코드가 직접 바꾼 값(카메라·아틀라스 등)이 있으면 깨운다 */
+  _poll = () => {
+    if (!this._sleeping) return;
+    const cam = this.camera, key = this._camKey;
+    cam.updateMatrixWorld();
+    let moved = !key || key[32] !== this.container.clientWidth;
+    for (let i = 0; !moved && i < 16; i++) moved = key[i] !== cam.matrixWorld.elements[i] || key[16 + i] !== cam.projectionMatrix.elements[i];
+    const sel = this.selection?.kind === 'projector' ? (this.activeIds || []).indexOf(this.selection.id) : -1;
+    if (moved || this.dirty || this.atlasDirty || this.atlasLive || this._want > 0 || this.dragging || this.fly.flying || sel !== this.shared.uSelected.value) this._wake();
+    else this._pollTimer = setTimeout(this._poll, POLL_MS);
+  };
 
   invalidate() {
     this.dirty = true;
+    this._wake();
     clearTimeout(this.statsTimer);
     this.statsTimer = setTimeout(() => this._computeStats(), this.dragging ? 30 : 80);
   }
@@ -893,7 +916,7 @@ export class Engine {
   /** 아틀라스를 칸마다 8×8로 줄여 읽고 조각별 평균색을 구한다. 입력 영상이 움직이면 1초에 몇 번만 읽고 부드럽게 따라간다 */
   _readBounce(now) {
     if (!this.bounce?.length) { this._bounceWant = false; return; }
-    if (now - (this._bounceAt || 0) < BOUNCE_MS) return;
+    if (this._bounceBusy || now - (this._bounceAt || 0) < BOUNCE_MS) return;
     this._bounceAt = now; this._bounceWant = false;
     const r = this.renderer, B = 8;
     if (!this.bounceRT) {
@@ -919,9 +942,17 @@ export class Engine {
     r.setViewport(0, 0, B * 4, B * 2);
     r.setScissorTest(false);
     r.render(this.bounceScene, this.bounceCam);
-    r.readRenderTargetPixels(this.bounceRT, 0, 0, B * 4, B * 2, this.bounceBuf);
     r.setRenderTarget(null);
     r.toneMapping = tm;
+    // GPU가 다 그릴 때까지 기다리지 않고(readPixels는 맥에서 파이프라인을 통째로 멈춘다) 다 되면 받아서 반영한다
+    this._bounceBusy = true;
+    r.readRenderTargetPixelsAsync(this.bounceRT, 0, 0, B * 4, B * 2, this.bounceBuf)
+      .then(() => { if (this.bounce?.length) { this._applyBounce(B); this.requestRender(1); } })
+      .catch(() => {})
+      .finally(() => { this._bounceBusy = false; });
+  }
+
+  _applyBounce(B) {
     const buf = this.bounceBuf, col = this.shared.uBCol.value, ease = this.atlasLive ? 0.45 : 1;
     this.bounce.forEach((p, n) => {
       const [gx, gy] = p.grid, w = B / gx, hh = B / gy, x0 = (p.rig % 4) * B + p.cell[0] * w, y0 = Math.floor(p.rig / 4) * B + p.cell[1] * hh;
@@ -1343,14 +1374,16 @@ export class Engine {
   }
 
   _tick = (t = performance.now()) => {
+    if (this._sleeping) return;
     this._raf = requestAnimationFrame(this._tick);
     if (!this.project || document.hidden) return;   // 창이 가려지거나 최소화되면 아무것도 하지 않는다
     // 프레임 상한 60fps: 120Hz(ProMotion) 화면에서도 두 번에 한 번만 그린다
     // 다른 앱(애프터 이펙트 등)이 앞에 있으면 30fps로 더 낮춘다
     const focused = document.hasFocus(), step = focused ? FRAME_MS : FRAME_MS * 2;
-    const gap = t - (this._frameAt || 0);
-    if (gap < step - 1.5) return;
-    this._frameAt = t - (gap < step * 2 ? gap % step : 0);
+    // 문턱을 한 프레임의 3/4로 둔다: rAF 간격이 조금씩 흔들려도(부하가 걸린 60Hz에서 14~19ms) 프레임을 건너뛰지 않고,
+    // 120Hz(8.3ms 간격)에서는 정확히 두 번에 한 번만 그린다
+    if (t - (this._frameAt || 0) < step * 0.75) return;
+    this._frameAt = t;
     const now = performance.now(), dt = (now - this._clock) / 1000;
     this._clock = now;
     if (this.navMode === 'orbit') this.orbit.update(); else this.fly.update(dt);
@@ -1361,11 +1394,11 @@ export class Engine {
     if (this.atlasLive && !this.atlasDirty) {
       let sig = 0;
       for (const src of this.contents.values()) if (src.live) sig += src.frame ?? now;   // frame이 없으면 늘 새 프레임으로 본다
-      liveNew = sig !== this._liveSig && now - (this._liveAt || 0) >= 1000 / (focused ? 60 : LIVE_FPS) - 2;
+      liveNew = sig !== this._liveSig && now - (this._liveAt || 0) >= (1000 / (focused ? 60 : LIVE_FPS)) * 0.75;
       if (liveNew) { this._liveSig = sig; this._liveAt = now; }
     }
     if (this.atlasDirty || liveNew) { this._updateAtlas(); this._bounceWant = true; draw = true; }
-    if (this._bounceWant && GFX[this.gfx]?.pbr && now - (this._bounceAt || 0) >= BOUNCE_MS) { this._readBounce(now); draw = true; }
+    if (this._bounceWant && GFX[this.gfx]?.pbr && now - (this._bounceAt || 0) >= BOUNCE_MS) this._readBounce(now);
     const sel = this.selection?.kind === 'projector' ? (this.activeIds || []).indexOf(this.selection.id) : -1;
     if (this.shared.uSelected.value !== sel) { this.shared.uSelected.value = sel; draw = true; }
     // 카메라가 코드로 옮겨진 경우(시점 불러오기·맞추기 등)도 잡는다
@@ -1381,7 +1414,16 @@ export class Engine {
     const W = this.container.clientWidth;
     if (key[32] !== W) { key[32] = W; camMoved = true; }
     if (camMoved) draw = true;
-    if (!draw && now - (this._drawnAt || 0) < IDLE_MS) return;   // 바뀐 게 없으면 쉰다(1초에 한 번만 확인 삼아 그림)
+    if (draw) this._activeAt = now;
+    else if (this.atlasLive || this._bounceBusy || now - (this._activeAt || 0) < SETTLE_MS) {
+      if (now - (this._drawnAt || 0) < SAFETY_MS) return;   // 바뀐 게 없으면 쉰다(변화 직후 몇 초는 1초에 한 번 확인 삼아 그림)
+    } else {
+      // 한동안 아무 변화가 없으면 rAF를 멈춘다: 다른 앱(애프터 이펙트 등)과 같이 켜 두었을 때 프레임마다 깨어나는 비용까지 없앤다
+      cancelAnimationFrame(this._raf);
+      this._sleeping = true;
+      this._pollTimer = setTimeout(this._poll, POLL_MS);
+      return;
+    }
     if (this._want > 0) this._want--;
     this._drawnAt = now;
     this._render();
@@ -1648,6 +1690,7 @@ export class Engine {
 
   dispose() {
     cancelAnimationFrame(this._raf);
+    clearTimeout(this._pollTimer); this._sleeping = false;
     this._unwake?.();
     clearTimeout(this.statsTimer);
     this._ro.disconnect();
