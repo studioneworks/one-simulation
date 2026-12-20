@@ -217,6 +217,7 @@ export class Engine {
   // ── 프로젝트 → 씬 ──────────────────────────────────────
   async setProject(project) {
     this.project = project;
+    this._forgetShadows();
     setCustomModels(project.customModels);
     for (const g of this.objs.values()) this._disposeObj(g);
     for (const r of this.rigs.values()) { this.rigRoot.remove(r.group); if (r.hang) this.rigRoot.remove(r.hang); }
@@ -232,6 +233,9 @@ export class Engine {
 
   mat = (color, map, opt) => createSurfaceMaterial(this.shared, color, map, opt);
 
+  /** 프레임 상한(60 또는 30). 30이면 시점 이동·씬 재생·입력 영상 모두 1초에 30번까지만 그린다(화질은 그대로) */
+  setFpsCap(n) { this.fpsCap = n === 30 ? 30 : 60; this.requestRender(); }
+
   /** 화질: off(예전 화면) · low · mid · high */
   setGfx(k) {
     const q = GFX[k] ? k : 'off', g = GFX[q];
@@ -239,6 +243,7 @@ export class Engine {
     this.shared.uPbr.value = g.pbr; this.shared.uTaps.value = g.taps; this.shared.uSoftR.value = g.soft;
     if (!g.post) { this.post?.dispose(); }
     else if (!this.post) this.post = new Post(this.renderer, this.scene, this.camera, () => [this.helperRoot, this.beamRoot, this.gizmoHelper]);
+    this._forgetShadows();
     this.resize();
     this.invalidate();
   }
@@ -271,6 +276,7 @@ export class Engine {
       this.surfaceRoot.add(g);
       await this._buildObject(o, g);
       g.traverse((m) => { if (m.isMesh) { m.geometry.computeBoundsTree(); m.userData.objId = id; } });
+      this._geoVer = (this._geoVer || 0) + 1;   // 새로 만든 메시: 깊이·그림자 지도를 다시 그려야 한다
       // 크기 변경 등으로 다시 만든 경우 기즈모를 새 그룹에 다시 붙인다
       if (reattach && this.selection?.kind === 'object' && this.selection.id === id && this.objs.get(id) === g) this.gizmo.attach(g);
     }
@@ -561,18 +567,20 @@ export class Engine {
     return (this.project.lights || []).filter((l) => l.visible !== false && l.intensity > 0).slice(0, MAX_LIGHTS).map((l) => ({ l, lamp: this.lamps.get(l.id) })).filter((x) => x.lamp);
   }
   /** 조명 유니폼과 그림자 지도를 다시 만든다(_updateDepth 안에서, 표면만 보이는 상태로 부른다) */
-  _updateLights() {
+  _updateLights(geo = this._geoKey()) {
     const sh = this.shared, r = this.renderer, list = this.activeLamps();
+    this._lightKeys ||= [];
     const heat = !this.stage && !['layout', 'pattern'].includes(this.project.settings.mode);
     for (const lamp of this.lamps.values()) lamp.beam.visible = false;
     if (list.some((x) => x.l.shadow) && !this.lightTarget) {
       this.lightTarget = new THREE.WebGLRenderTarget(LIGHT_SHADOW * 4, LIGHT_SHADOW * LIGHT_ROWS, { depthBuffer: true });
       this.lightTarget.depthTexture = new THREE.DepthTexture(LIGHT_SHADOW * 4, LIGHT_SHADOW * LIGHT_ROWS, THREE.UnsignedIntType);
       this.lightTarget.depthTexture.minFilter = this.lightTarget.depthTexture.magFilter = THREE.NearestFilter;
+      this._lightKeys = [];
     }
     // 렌더 타깃의 칸은 타깃 자체의 viewport로 잡는다(renderer.setViewport는 화면 배율을 곱하므로 레티나에서 칸이 어긋난다)
     const lt = this.lightTarget;
-    if (lt) { lt.viewport.set(0, 0, LIGHT_SHADOW * 4, LIGHT_SHADOW * LIGHT_ROWS); lt.scissorTest = false; r.setRenderTarget(lt); r.clear(); }
+    // 칸마다 따로 지우고 그린다: 그 조명이나 표면이 움직이지 않았으면 칸을 그대로 둔다(밝기·색만 바꿀 때 그림자 지도를 다시 그리지 않음)
     const expo = this.project.settings.exposure || EXPOSURE;
     list.forEach(({ l, lamp }, i) => {
       const cam = lamp.cam;
@@ -585,12 +593,15 @@ export class Engine {
       lamp.group.updateMatrixWorld(true);
       cam.updateMatrixWorld(true);
       cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
-      if (l.shadow) {
+      const lk = l.shadow ? Engine._camKey(cam, geo) : null;
+      if (lk && !Engine._same(lk, this._lightKeys[i])) {
         const x = (i % 4) * LIGHT_SHADOW, y = Math.floor(i / 4) * LIGHT_SHADOW;
         lt.viewport.set(x, y, LIGHT_SHADOW, LIGHT_SHADOW); lt.scissor.set(x, y, LIGHT_SHADOW, LIGHT_SHADOW); lt.scissorTest = true;
         r.setRenderTarget(lt);
+        r.clear();
         r.render(this.scene, cam);
       }
+      this._lightKeys[i] = lk;
       sh.uLPV.value[i].multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
       lamp.group.getWorldPosition(sh.uLPos.value[i]);
       const dir = sh.uLDir.value[i].set(0, 0, -1).transformDirection(lamp.group.matrixWorld);
@@ -618,12 +629,15 @@ export class Engine {
   }
 
   /** 작업등 그림자 지도(사실적 화면에서만). 표면 전체를 덮는 직교 카메라로 한 장 그린다 */
-  _updateSun() {
+  _updateSun(geo = this._geoKey()) {
     const sh = this.shared, r = this.renderer;
-    if (!GFX[this.gfx].pbr) { sh.uSunOn.value = 0; return; }
+    if (!GFX[this.gfx].pbr) { sh.uSunOn.value = 0; this._sunKey = null; return; }
+    const key = [GFX[this.gfx].sun, ...geo];
+    if (Engine._same(key, this._sunKey)) return;   // 표면이 그대로면 작업등 그림자 지도도 그대로
+    this._sunKey = key;
     const box = new THREE.Box3();
     this.surfaceRoot.traverse((m) => { if (m.isMesh && m.visible && !m.userData.ground) box.expandByObject(m); });
-    if (box.isEmpty()) { sh.uSunOn.value = 0; return; }
+    if (box.isEmpty()) { sh.uSunOn.value = 0; this._sunKey = null; return; }
     const sp = box.getBoundingSphere(new THREE.Sphere()), rad = Math.min(Math.max(sp.radius, 2) * 1.05, 90);
     const S = GFX[this.gfx].sun;
     if (!this.sunTarget || this.sunTarget.width !== S) {
@@ -1378,8 +1392,34 @@ export class Engine {
     this.camera.updateProjectionMatrix();
   }
 
+  /**
+   * 깊이·그림자 지도가 달라지는 것만 모은 값: 표면 오브젝트의 위치·회전·크기, 표시 여부, 스크린 종류, 다시 만든 횟수.
+   * 프로젝터 밝기·색, 조명 밝기·색, 선택처럼 그림자 모양과 상관없는 변경에는 이 값이 그대로라 깊이 지도를 다시 그리지 않는다
+   */
+  _geoKey() {
+    const k = [this._geoVer || 0, this.objs.size];
+    for (const g of this.objs.values()) {
+      g.updateMatrixWorld();
+      let n = 0;
+      g.traverse((m) => { if (m.isMesh && m.visible) n++; });
+      k.push(g.id, g.visible ? 1 : 0, g.userData.pass || 0, g.userData.see || 0, n, ...g.matrixWorld.elements);
+    }
+    return k;
+  }
+  /** 카메라 하나의 깊이 지도 열쇠: 그 카메라의 위치·방향·투사 행렬 + 표면 열쇠 */
+  static _camKey(cam, extra) { return [...cam.matrixWorld.elements, ...cam.projectionMatrix.elements, ...extra]; }
+  static _same(a, b) {
+    if (!a || !b || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
+  /** 깊이·그림자 지도를 다음 갱신 때 무조건 다시 그리게 한다(화질 변경·렌더 타깃 교체 등) */
+  _forgetShadows() { this._depthKeys = []; this._scrimKey = null; this._lightKeys = []; this._sunKey = null; }
+
   _updateDepth() {
     const rigs = this.activeRigs();
+    const geo = this._geoKey();
+    this._depthKeys ||= []; this._lightKeys ||= [];
     const r = this.renderer;
     this.scene.updateMatrixWorld(true);
     this.helperRoot.visible = false; this.rigRoot.visible = false; this.lightRoot.visible = false; this.beamRoot.visible = false;
@@ -1402,9 +1442,13 @@ export class Engine {
       }
       rig.cam.updateMatrixWorld(true);
       rig.cam.matrixWorldInverse.copy(rig.cam.matrixWorld).invert();
-      r.setRenderTarget(this.depthTargets[i]);
-      r.clear();
-      r.render(this.scene, rig.cam);
+      const dk = Engine._camKey(rig.cam, geo);
+      if (!Engine._same(dk, this._depthKeys[i])) {   // 프로젝터나 표면이 움직였을 때만 다시 그린다
+        this._depthKeys[i] = dk;
+        r.setRenderTarget(this.depthTargets[i]);
+        r.clear();
+        r.render(this.scene, rig.cam);
+      }
       sh.uPV.value[i].multiplyMatrices(rig.cam.projectionMatrix, rig.cam.matrixWorldInverse);
       rig.group.getWorldPosition(sh.uPPos.value[i]);
       sh.uPInfo.value[i].set(rig.o.flux, rig.o.W * rig.o.H, NEAR, FAR);
@@ -1416,7 +1460,10 @@ export class Engine {
     });
     for (let i = rigs.length; i < MAX_PROJECTORS; i++) sh.uDepth.value[i] = sh._blankDepth;
     sh.uCount.value = rigs.length;
-    if (thru.length && rigs.length) {
+    const scrimKey = thru.length && rigs.length ? [...this._depthKeys.slice(0, rigs.length).flat(), ...thru.map((g) => g.id)] : null;
+    if (scrimKey && Engine._same(scrimKey, this._scrimKey)) { sh.uScrim.value = this.scrimTarget.texture; sh.uScrimOn.value = 1; }
+    else if (scrimKey) {
+      this._scrimKey = scrimKey;
       if (!this.scrimTarget) {
         this.scrimTarget = new THREE.WebGLRenderTarget(SCRIM_SIZE * 4, SCRIM_SIZE * 2, { depthBuffer: true, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
         this.scrimTarget.texture.colorSpace = THREE.NoColorSpace;
@@ -1442,11 +1489,11 @@ export class Engine {
       r.autoClear = auto; r.setClearColor(cc, ca);
       this.scene.overrideMaterial = this.depthMat;
       sh.uScrim.value = st.texture; sh.uScrimOn.value = 1;
-    } else sh.uScrimOn.value = 0;
+    } else { sh.uScrimOn.value = 0; this._scrimKey = null; }
     // 조명과 작업등: 샤막(비쳐 보이는 면)은 빛을 막지 않는 것으로, 천과 판은 막는 것으로 본다
     groups.forEach((g, k) => { g.visible = vis[k] && !(g.userData.see > 0); });
-    this._updateLights();
-    this._updateSun();
+    this._updateLights(geo);
+    this._updateSun(geo);
     groups.forEach((g, k) => { g.visible = vis[k]; });
     r.setRenderTarget(null);
     this.scene.overrideMaterial = null;
@@ -1484,7 +1531,9 @@ export class Engine {
     if (!this.project || document.hidden) return;   // 창이 가려지거나 최소화되면 아무것도 하지 않는다
     // 프레임 상한 60fps: 120Hz(ProMotion) 화면에서도 두 번에 한 번만 그린다
     // 다른 앱(애프터 이펙트 등)이 앞에 있으면 30fps로 더 낮춘다
-    const focused = document.hasFocus(), step = focused ? FRAME_MS : FRAME_MS * 2;
+    // 사용자가 고른 프레임 상한(60 또는 30)이 있으면 그보다 빨리 그리지 않는다
+    const cap = 1000 / (this.fpsCap || 60);
+    const focused = document.hasFocus(), step = Math.max(cap, focused ? FRAME_MS : FRAME_MS * 2);
     // 문턱을 한 프레임의 3/4로 둔다: rAF 간격이 조금씩 흔들려도(부하가 걸린 60Hz에서 14~19ms) 프레임을 건너뛰지 않고,
     // 120Hz(8.3ms 간격)에서는 정확히 두 번에 한 번만 그린다
     if (t - (this._frameAt || 0) < step * 0.75) return;
@@ -1499,7 +1548,7 @@ export class Engine {
     if (this.atlasLive && !this.atlasDirty) {
       let sig = 0;
       for (const src of this.contents.values()) if (src.live) sig += src.frame ?? now;   // frame이 없으면 늘 새 프레임으로 본다
-      liveNew = sig !== this._liveSig && now - (this._liveAt || 0) >= (1000 / (focused ? 60 : LIVE_FPS)) * 0.75;
+      liveNew = sig !== this._liveSig && now - (this._liveAt || 0) >= Math.max(cap, 1000 / (focused ? 60 : LIVE_FPS)) * 0.75;
       if (liveNew) { this._liveSig = sig; this._liveAt = now; }
     }
     if (this.atlasDirty || liveNew) { this._updateAtlas(); this._bounceWant = true; draw = true; }

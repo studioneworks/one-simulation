@@ -17,7 +17,7 @@ import { saveProject, newProjector, uid, idbPut, idbDel, encodeShare, exportBund
 import { go } from '../main.js';
 import { DESKTOP, desk } from '../desktop.js';
 import { NDI, IOS_NDI } from '../nativeVideo.js';
-import { SOURCES as INPUTS, getSource, openSource, openNdi, openSyphon, closeSource, onSourcesChange, INPUT_QUALITIES, INPUT_SIDE, isPresetQuality, inputQuality, setInputQuality } from '../scene/sources.js';
+import { SOURCES as INPUTS, getSource, openSource, openNdi, openSyphon, closeSource, onSourcesChange, INPUT_QUALITIES, INPUT_SIDE, isPresetQuality, inputQuality, setInputQuality, setLiveFps } from '../scene/sources.js';
 import { LOGO } from './home.js';
 import { openReport } from './report.js';
 
@@ -98,6 +98,16 @@ export async function openEditor(app, project, { readOnly = false }) {
   } });
   function drawGfx() { fill(elGfx, '화질 ', h('b', GFX[ui.gfx].name)); elGfx.classList.toggle('on', ui.gfx !== 'off'); }
   drawGfx();
+  // 프레임 상한: 60 또는 30. 애프터 이펙트 같은 무거운 앱과 같이 켤 때 30으로 두면 그리는 횟수가 절반이 된다. 화질은 그대로이고 이 기기에 저장한다
+  try { ui.fps = +localStorage.getItem('onesim.fps') === 30 ? 30 : 60; } catch { ui.fps = 60; }
+  engine.setFpsCap(ui.fps); setLiveFps(ui.fps);
+  const elFps = h('button.navchip', { title: '1초에 최대 몇 번 그릴지 고릅니다. 30으로 두면 시점 이동·씬 재생·입력 영상이 1초에 30번까지만 그려져 다른 앱(애프터 이펙트 등)과 같이 켤 때 가벼워집니다. 화질은 바뀌지 않습니다', onclick: () => {
+    ui.fps = ui.fps === 30 ? 60 : 30;
+    try { localStorage.setItem('onesim.fps', String(ui.fps)); } catch { /* noop */ }
+    engine.setFpsCap(ui.fps); setLiveFps(ui.fps); drawFps();
+  } });
+  function drawFps() { fill(elFps, '프레임 ', h('b', String(ui.fps))); elFps.classList.toggle('on', ui.fps === 30); }
+  drawFps();
   const elSnap = h('button.navchip', { title: '기즈모로 옮길 때 일정 간격으로 맞춥니다 (이동 간격 · 회전 5°)', onclick: () => {
     const steps = [0, 0.1, 0.5, 1];
     ui.snap = steps[(steps.indexOf(ui.snap) + 1) % steps.length];
@@ -143,7 +153,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     const on = ui.stage ? ui.stageEdges : project.settings.showEdges !== false;
     fill(elEdges, '테두리 선 ', h('b', on ? '켬' : '끔'));
   }
-  const elChips = h('div.chips', elStageBtn, elEdges, elFull, elNav, elGfx);
+  const elChips = h('div.chips', elStageBtn, elEdges, elFull, elNav, elGfx, elFps);
   elStage.append(elChips);
   const elFall = h('button.navchip.fall', { title: '배치·테스트 패턴 화면에 거리와 입사각에 따른 밝기 감소를 반영합니다 (히트맵 수치는 항상 반영)', onclick: () => setSettings({ falloff: project.settings.falloff === false }) });
   elChips.append(elFall);

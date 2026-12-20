@@ -125,6 +125,10 @@ export async function openSyphon(id, label) {
  * 프레임: [w][h][seq][형식] (u32 넷) + 픽셀. 형식 0 = RGBA, 1 = UYVY(2픽셀당 4바이트), 2 = BGRA.
  * 픽셀은 손대지 않고 그대로 올리고, RGB 변환·sRGB 해석은 아틀라스 셰이더(engine)가 한다(src.fmt).
  */
+/** 화면 프레임 상한(60·30). 네이티브 입력은 그보다 자주 가져오지 않는다 */
+let liveFps = 60;
+export function setLiveFps(n) { liveFps = n === 30 ? 30 : 60; }
+
 function nativeSource(kind, name, rid) {
   const texture = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
   texture.colorSpace = THREE.NoColorSpace;
@@ -165,8 +169,9 @@ function nativeSource(kind, name, rid) {
       if (my !== ticket) return;
       if (String(err).includes('closed') || ++fails > 20) { clearTimeout(watchdog); closeSource(src.id); return; }   // 송출이 끊기면 소스를 닫는다
     } finally { if (my === ticket) clearTimeout(watchdog); }
-    // 창이 가려져 있으면 아무도 안 보므로 큰 프레임 복사를 1초에 두 번으로 줄인다(연결은 유지)
-    if (my === ticket) setTimeout(pump, document.hidden ? 500 : 16);
+    // 창이 가려져 있으면 아무도 안 보므로 큰 프레임 복사를 1초에 두 번으로 줄인다(연결은 유지).
+    // 화면이 1초에 30번까지만 그려질 때(프레임 30을 골랐거나 다른 앱이 앞에 있을 때)는 그보다 자주 가져와도 버려지므로 33ms 간격으로
+    if (my === ticket) setTimeout(pump, document.hidden ? 500 : liveFps === 30 || !document.hasFocus() ? 33 : 16);
   };
   pump();
   return src;
