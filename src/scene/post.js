@@ -23,11 +23,12 @@ export const TONE = THREE.CustomToneMapping;
 
 // 화질 단계. off는 예전의 가벼운 화면 그대로, low는 물리 기반 재질·환경광·부드러운 그림자·톤매핑까지,
 // mid·high는 여기에 구석 음영(AO)과 빛 번짐(블룸) 후처리를 더한다.
+// pr: 레티나 화면에서 쓸 픽셀 배율 상한. 끔은 가벼워 2배 그대로, 낮음·중간은 1.5배(픽셀 수 약 44% 감소), 높음은 2배
 export const GFX = {
-  off: { name: '끔', pbr: 0, taps: 4, soft: 1, post: false, sun: 0 },
-  low: { name: '낮음', pbr: 1, taps: 8, soft: 2, post: false, sun: 2048 },
-  mid: { name: '중간', pbr: 1, taps: 12, soft: 2.5, post: true, aoScale: 0.5, aoSamples: 8, msaa: 2, sun: 2048 },
-  high: { name: '높음', pbr: 1, taps: 20, soft: 3, post: true, aoScale: 1, aoSamples: 16, msaa: 4, sun: 4096 },
+  off: { name: '끔', pr: 2, pbr: 0, taps: 4, soft: 1, post: false, sun: 0 },
+  low: { name: '낮음', pr: 1.5, pbr: 1, taps: 8, soft: 2, post: false, sun: 2048 },
+  mid: { name: '중간', pr: 1.5, pbr: 1, taps: 12, soft: 2.5, post: true, aoScale: 0.5, aoSamples: 8, msaa: 2, sun: 2048 },
+  high: { name: '높음', pr: 2, pbr: 1, taps: 20, soft: 3, post: true, aoScale: 1, aoSamples: 16, msaa: 4, sun: 4096 },
 };
 export const GFX_ORDER = ['off', 'low', 'mid', 'high'];
 
