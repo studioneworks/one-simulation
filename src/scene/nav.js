@@ -6,15 +6,18 @@ import * as THREE from 'three';
  *  - 좌클릭 드래그: 전후 이동 + 좌우 회전
  *  - 가운데 버튼(또는 좌+우) 드래그: 팬
  *  - Alt+좌클릭 드래그: 초점 중심 오빗 / Alt+우클릭 드래그: 돌리
- *  - 휠: 앞뒤 이동
+ *  - 휠: 앞뒤 이동 (맥 트랙패드 두 손가락 스크롤: 위아래는 앞뒤, 좌우는 옆으로. 스크롤 양에 비례)
+ *  - 방향키(마우스 없이): 앞뒤·좌우 이동, Shift: 빠르게
  *  아이패드(터치·Apple Pencil):
  *  - 한 손가락/펜슬 드래그: 둘러보기
  *  - 두 손가락 드래그: 팬 / 핀치: 앞뒤 이동
  */
+const ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+
 export class FlyNav {
   constructor(camera, dom, { getTarget, setTarget, canStart, onSpeed }) {
     Object.assign(this, { camera, dom, getTarget, setTarget, canStart, onSpeed });
-    this.enabled = false;
+    this._enabled = false;
     this.speed = 6;               // m/s
     this.keys = new Set();
     this.drag = null;             // { mode, x, y, moved }
@@ -34,6 +37,16 @@ export class FlyNav {
     window.addEventListener('keydown', this._h.kd);
     window.addEventListener('keyup', this._h.ku);
     window.addEventListener('blur', this._h.blur);
+  }
+
+  get enabled() { return this._enabled; }
+  set enabled(v) {
+    v = !!v;
+    if (v === this._enabled) return;
+    this._enabled = v;
+    // 켜고 끌 때 남아 있던 드래그·눌린 키를 버린다(놓친 pointerup 때문에 조작이 막혀 있지 않게)
+    if (this.drag) { try { this.dom.releasePointerCapture(this.drag.id); } catch { /* noop */ } }
+    this.drag = null; this.keys.clear(); this.touches.clear();
   }
 
   get flying() { return this.enabled && this.drag?.mode === 'look'; }
@@ -62,6 +75,10 @@ export class FlyNav {
       if (this.touches.size > 1) return;
     }
     if (!this.canStart(e)) return;
+    // 우클릭은 웹뷰에 키보드 포커스를 주지 않는 경우가 있다(맥 앱). 입력칸에 남은 포커스를 거두고 화면에 준다
+    const ae = document.activeElement;
+    if (ae && ae !== document.body && ae !== this.dom && ae.blur) ae.blur();
+    try { window.focus(); } catch { /* noop */ }
     let mode = null;
     if (e.altKey && e.button === 0) mode = 'orbit';
     else if (e.altKey && e.button === 2) mode = 'dolly';
@@ -142,6 +159,7 @@ export class FlyNav {
       if (this.touches.size) { if (this.drag.mode === 'touch2') this.drag = { ...this.drag, mode: 'none' }; return; }
     }
     if (!this.drag) return;
+    if (e.pointerType !== 'touch' && this.drag.id !== e.pointerId) return;   // 펜 등 다른 포인터의 up이 진행 중인 드래그를 끊지 않게
     try { this.dom.releasePointerCapture(this.drag.id); } catch { /* noop */ }
     this.lastMoved = this.drag.moved;
     this.drag = null;
@@ -156,34 +174,49 @@ export class FlyNav {
       this.onSpeed?.(this.speed);
       return;
     }
-    const dist = this._dist();
+    // 마우스 휠 한 칸(약 100px)이면 예전처럼 거리의 12%. 트랙패드는 작은 값이 자주 오므로 양에 비례해야 한 번 쓸었을 때 날아가 버리지 않는다
+    const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;
+    const zoom = e.ctrlKey ? 4 : 1;   // 맥 트랙패드 핀치는 ctrlKey가 붙은 작은 휠 값으로 온다
+    const dy = THREE.MathUtils.clamp(e.deltaY * unit * zoom, -250, 250), dx = e.ctrlKey ? 0 : THREE.MathUtils.clamp(e.deltaX * unit, -250, 250);
+    const dist = this._dist(), base = Math.max(dist, 2);
     const f = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
-    const step = Math.sign(-e.deltaY) * Math.max(0.15, dist * 0.12);
-    this.camera.position.addScaledVector(f, step);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
+    const step = -dy * base * 0.0012;
+    this.camera.position.addScaledVector(f, step).addScaledVector(right, dx * base * 0.0012);
     this._retarget(Math.max(0.5, dist - step));
   }
 
   _key(e, down) {
-    if (!this.flying) return;
     const k = e.code;
+    if (ARROWS.includes(k) || ((k === 'ShiftLeft' || k === 'ShiftRight') && !this.flying)) {
+      // 방향키: 오른쪽 버튼 없이도 이동(트랙패드). 입력칸에서는 원래 동작을 둔다
+      if (!down) { this.keys.delete(k); return; }
+      if (!this.enabled || e.metaKey || e.ctrlKey || e.altKey || e.target?.closest?.('input, textarea, select, [contenteditable]')) return;
+      if (ARROWS.includes(k)) e.preventDefault();
+      this.keys.add(k);
+      return;
+    }
+    if (!this.flying) return;
     if (!['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight'].includes(k)) return;
     e.preventDefault();
     if (down) this.keys.add(k); else this.keys.delete(k);
   }
 
   update(dt) {
-    if (!this.flying || !this.keys.size) return;
+    if (!this.enabled || !this.keys.size) return;
     const K = (c) => (this.keys.has(c) ? 1 : 0);
-    const v = new THREE.Vector3(K('KeyD') - K('KeyA'), 0, K('KeyS') - K('KeyW'));
-    const vy = K('KeyE') - K('KeyQ');
+    const fly = this.flying;
+    const v = fly ? new THREE.Vector3(K('KeyD') - K('KeyA'), 0, K('KeyS') - K('KeyW')) : new THREE.Vector3();
+    v.x += K('ArrowRight') - K('ArrowLeft'); v.z += K('ArrowDown') - K('ArrowUp');
+    const vy = fly ? K('KeyE') - K('KeyQ') : 0;
     if (!v.lengthSq() && !vy) return;
     v.applyQuaternion(this.camera.quaternion);
     v.y += vy;
     if (v.lengthSq()) v.normalize();
     const boost = K('ShiftLeft') || K('ShiftRight') ? 3 : 1;
     this.camera.position.addScaledVector(v, this.speed * boost * Math.min(dt, 0.1));
-    this.drag.moved = true;
-    this._retarget(this.drag.dist);
+    if (this.drag) this.drag.moved = true;
+    this._retarget(this.drag ? this.drag.dist : this._dist());
   }
 
   dispose() {

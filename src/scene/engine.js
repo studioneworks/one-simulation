@@ -15,7 +15,7 @@ import { buildSampleBuilding } from './sample.js';
 import { buildVenue, buildVenuePeople } from './venues.js';
 import { buildSpider, buildHang, bodyDims } from './mount.js';
 import { FlyNav } from './nav.js';
-import { getModel, getLens, setCustomModels } from '../data/projectors.js';
+import { getModel, getLens, setCustomModels, zoomFactor, ageFactor, PIC_MODES, PIC_MODE_DEFAULT, EDGE_DEFAULT } from '../data/projectors.js';
 import { idbGet } from '../store.js';
 import { inputQuality } from './sources.js';
 import { MATERIALS, materialTexture } from './materials.js';
@@ -32,7 +32,6 @@ const NEAR = 0.1, FAR = 400, DEPTH_SIZE = 2048, SCRIM_SIZE = 1024;
 const D2R = Math.PI / 180;
 // 렌더 주기: 최대 60fps(앱이 뒤에 있으면 30fps), 입력 영상은 새 프레임이 왔을 때만(앱이 뒤에 있으면 최대 30fps), 아무 변화가 없을 때는 1초에 한 번 확인만
 const FRAME_MS = 1000 / 60, LIVE_FPS = 30, IDLE_MS = 1000, BOUNCE_MS = 130;
-const ATLAS_ASPECT = 9 / 16;
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _m = new THREE.Matrix4(), _n3 = new THREE.Matrix3();
 
 /** 13점 측정 위치(화면 정규좌표, v는 위쪽이 1): 3×3 구역 중심 9점 + 모서리 4점 */
@@ -71,7 +70,41 @@ export function optics(p) {
   const aspect = model.res[0] / model.res[1];
   const W = 1 / p.tr, H = W / aspect;               // 1m 거리에서의 화면 폭/높이
   const flip = p.mount?.type === 'ceiling' ? -1 : 1;  // 천장 설치 = 본체 상하 반전 → 시프트·오프셋 방향 반대
-  return { model, lens, aspect, W, H, cx: (p.shiftH / 100) * W, cy: flip * (p.shiftV / 100) * H, flux: model.lumens * (p.brightness / 100) * (lens.digitalZoom ? (lens.tr[0] / p.tr) ** 2 : 1), warp: warpOf(p.qc), edge: (p.edge ?? 100) / 100, wx: (aspect * aspect) / (1 + aspect * aspect) };
+  const loss = { zoom: zoomFactor(lens, p.tr), mode: (PIC_MODES[p.picMode] || PIC_MODES[PIC_MODE_DEFAULT]).k, age: ageFactor(p.hours) };
+  const flux = model.lumens * (p.brightness / 100) * loss.zoom * loss.mode * loss.age;
+  return { model, lens, aspect, W, H, cx: (p.shiftH / 100) * W, cy: flip * (p.shiftV / 100) * H, flux, loss, warp: warpOf(p.qc), edge: (p.edge ?? EDGE_DEFAULT) / 100, wx: (aspect * aspect) / (1 + aspect * aspect) };
+}
+
+/**
+ * 아틀라스에 맥 앱 입력(NDI·Syphon)을 그리는 재질. 앱이 넘긴 픽셀을 그대로 올린 텍스처를 읽어
+ * 형식에 맞게 RGB로 바꾸고 sRGB를 선형으로 풀어 낸다(일반 입력은 MeshBasicMaterial + sRGB 텍스처가 같은 일을 한다).
+ *  fmt 0 RGBA, 1 UYVY(BT.709, 제한 범위 16–235: 텍셀 하나 = U Y0 V Y1), 2 BGRA
+ */
+function nativeInputMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { map: { value: null }, fmt: { value: 0 }, texW: { value: 1 } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform sampler2D map; uniform int fmt; uniform float texW;
+      varying vec2 vUv;
+      vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
+      void main() {
+        vec3 c;
+        if (fmt == 1) {
+          float px = vUv.x * texW * 2.0;                 // 원본 픽셀 좌표
+          float t = floor(px * 0.5);                     // 그 픽셀이 든 텍셀(두 픽셀 묶음)
+          vec4 s = texture2D(map, vec2((t + 0.5) / texW, vUv.y));
+          float y = fract(px * 0.5) < 0.5 ? s.g : s.a;   // U Y0 V Y1
+          float Y = 1.1644 * (y - 0.0627), U = s.r - 0.5, V = s.b - 0.5;
+          c = clamp(vec3(Y + 1.7927 * V, Y - 0.2132 * U - 0.5329 * V, Y + 2.1124 * U), 0.0, 1.0);
+        } else {
+          vec4 s = texture2D(map, vUv);
+          c = fmt == 2 ? s.bgr : s.rgb;
+        }
+        gl_FragColor = vec4(toLinear(c), 1.0);
+      }`,
+    toneMapped: false,
+  });
 }
 
 export class Engine {
@@ -138,6 +171,8 @@ export class Engine {
     this.atlasCam = new THREE.OrthographicCamera(0, 4, 2, 0, -1, 1);
     this.atlasQuads = Array.from({ length: MAX_PROJECTORS }, (_, i) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: this.patternTex, toneMapped: false }));
+      m.userData.basic = m.material;
+      m.userData.native = nativeInputMaterial();
       m.position.set((i % 4) + 0.5, Math.floor(i / 4) + 0.5, 0);
       this.atlasScene.add(m);
       return m;
@@ -670,7 +705,14 @@ export class Engine {
       const src = this.contents.get(rig.id);
       const p = this.project.projectors.find((x) => x.id === rig.id);
       const map = src?.texture || this.patternTex;
-      if (q.material.map !== map) { q.material.map = map; q.material.needsUpdate = true; }
+      if (src && src.fmt !== undefined) {   // 맥 앱 NDI·Syphon: 원본 픽셀(RGBA/UYVY/BGRA)을 셰이더에서 바꾼다
+        const u = q.userData.native.uniforms;
+        u.map.value = map; u.fmt.value = src.fmt; u.texW.value = map.image?.width || 1;
+        q.material = q.userData.native;
+      } else {
+        q.material = q.userData.basic;
+        if (q.material.map !== map) { q.material.map = map; q.material.needsUpdate = true; }
+      }
       let sx = 1, sy = 1, c = [0, 0, 1, 1];
       if (src) {
         live ||= !!src.live;
@@ -1117,6 +1159,69 @@ export class Engine {
     return hit ? hit.point.y : null;
   }
 
+  /**
+   * 지금 시점 안에서 새 요소를 놓을 바닥 자리. 화면 가운데 조금 아래로 쏜 선이 바닥(위를 향한 면)에
+   * 닿으면 그 점, 아니면 시선 앞쪽 바닥. size(m)만큼은 화면에 들어오게 카메라에서 띄운다.
+   * 반환: { pos:[x,y,z], yaw(도, 카메라 쪽을 보게), right:Vector3(화면 오른쪽, 수평) }
+   */
+  viewSpot(size = 1) {
+    this.scene.updateMatrixWorld(true);
+    const cam = this.camera, cp = cam.position;
+    const dir = cam.getWorldDirection(new THREE.Vector3());
+    // 수평 앞 방향(바로 내려다보면 화면 위쪽을 앞으로)
+    const fwd = new THREE.Vector3(dir.x, 0, dir.z);
+    if (fwd.lengthSq() < 1e-4) fwd.copy(new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion)).setY(0);
+    if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1);
+    fwd.normalize();
+    const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+    // 물체 크기가 세로 화각의 절반쯤을 차지하는 거리 이상으로 띄운다
+    const tanH = Math.tan((cam.fov * D2R) / 2);
+    const minD = Math.max(2.5, (size * 1.1) / (2 * tanH * Math.min(1, cam.aspect)));
+    let p = null;
+    this.raycaster.setFromCamera(new THREE.Vector2(0, -0.15), cam);
+    const ray = this.raycaster.ray.direction.clone();
+    const h = this._hit(cp.clone(), ray, 400);
+    if (h?.face && h.distance < 120) {
+      const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+      if (n.y > 0.6) p = h.point.clone();   // 바닥·단 윗면
+    }
+    if (!p) {
+      // 시선이 바닥 높이 평면과 만나는 점(위를 보고 있으면 시선 앞쪽)
+      const fy = this.floorAt(cp.x, cp.z);
+      const y0 = fy != null && fy < cp.y - 0.3 ? fy : Math.min(0, cp.y - 1.5);
+      let t = ray.y < -0.02 ? (y0 - cp.y) / ray.y : Infinity;
+      // 벽·건물에 먼저 막히면 그 앞(카메라 쪽)에 둔다
+      if (h && h.distance < Math.min(t, 120)) t = Math.max(0.5, h.distance - (size * 0.6 + 0.5) / Math.max(0.3, Math.hypot(ray.x, ray.z)));
+      if (t < 120) {
+        p = cp.clone().addScaledVector(ray, t);
+        const fl = this.floorAt(p.x, p.z);
+        p.y = fl != null && fl < cp.y ? fl : y0;
+      }
+      else {
+        const tgt = this.navMode === 'unreal' ? null : this.orbit.target;
+        const d = Math.min(30, Math.max(minD, tgt ? Math.hypot(tgt.x - cp.x, tgt.z - cp.z) : 10));
+        p = cp.clone().addScaledVector(fwd, d);
+        const fl = this.floorAt(p.x, p.z);
+        p.y = fl != null && fl < cp.y ? fl : y0;
+      }
+    }
+    // 너무 가까우면 화면에 다 안 들어오니 시선 방향으로 밀어낸다(화면에서는 위로 올라간다)
+    const flat = Math.hypot(p.x - cp.x, p.z - cp.z);
+    if (flat < minD) {
+      p.addScaledVector(fwd, minD - flat);
+      const fl = this.floorAt(p.x, p.z);
+      if (fl != null && fl < cp.y) p.y = fl;
+    }
+    const yaw = Math.atan2(cp.x - p.x, cp.z - p.z) / D2R;
+    return { pos: p.toArray().map((v) => +v.toFixed(2)), yaw: Math.round(yaw), right };
+  }
+  /** 월드 좌표 점이 지금 화면 안(가장자리 여유 margin, NDC)에 보이는지 */
+  inView(pos, margin = 0.9) {
+    this.camera.updateMatrixWorld();
+    const v = new THREE.Vector3().fromArray(pos).project(this.camera);
+    return v.z > -1 && v.z < 1 && Math.abs(v.x) <= margin && Math.abs(v.y) <= margin;
+  }
+
   startAimPick() { this.aimPick = true; this.container.classList.add('picking'); }
 
   // ── 줄자 ──────────────────────────────────────────────
@@ -1552,11 +1657,14 @@ export class Engine {
   }
 
   /** 아틀라스 한 칸의 가로 픽셀을 정해 렌더 타깃을 만든다(GPU 최대 텍스처 크기에 맞춰 줄임) */
-  _makeAtlas(quality) {
-    const cellW = Math.min(quality, Math.floor(this.renderer.capabilities.maxTextureSize / 4));
-    return new THREE.WebGLRenderTarget(cellW * 4, Math.round(cellW * ATLAS_ASPECT) * 2, { depthBuffer: false });
+  /** 아틀라스: 4×2칸, 한 칸이 입력 화질([가로, 세로]) 크기. GPU 텍스처 한도를 넘으면 비율을 지키며 줄인다 */
+  _makeAtlas([w, h]) {
+    const max = this.renderer.capabilities.maxTextureSize;
+    const k = Math.min(1, Math.floor(max / 4) / w, Math.floor(max / 2) / h);
+    const cw = Math.max(1, Math.floor(w * k)), ch = Math.max(1, Math.floor(h * k));
+    return new THREE.WebGLRenderTarget(cw * 4, ch * 2, { depthBuffer: false });
   }
-  /** 입력 화질을 바꾸면 아틀라스를 새 크기로 다시 만든다 */
+  /** 입력 화질([가로, 세로])을 바꾸면 아틀라스를 새 크기로 다시 만든다 */
   setInputQuality(quality) {
     const next = this._makeAtlas(quality);
     this.atlas.dispose();
@@ -1592,7 +1700,7 @@ export class Engine {
     if (s > 1) { r.setPixelRatio(pr * s); r.setSize(w, h); }
     this._render();
     if (this.gizmoHelper) this.gizmoHelper.visible = prev;
-    // preserveDrawingBuffer라 다음 프레임 전까지 버퍼가 남아 있다. 2D 캔버스로 옮겨 두고 PNG로 굽는다
+    // 방금 그린 버퍼를 같은 작업 안에서 바로 2D 캔버스로 옮겨 PNG로 굽는다(preserveDrawingBuffer 없이도 이 시점엔 남아 있다)
     const src = this.renderer.domElement;
     const c = document.createElement('canvas');
     c.width = src.width; c.height = src.height;

@@ -56,6 +56,15 @@ export function createLighting(c) {
       engine.syncLight(l.id);
       engine.aimAt(l.id, target, 'light');
     } else engine.syncLight(l.id);
+    // 지금 시점 밖에 걸렸으면 시선 앞 바닥 위쪽(카메라 쪽으로 3m, 높이 5m)에 걸고 그 바닥을 비춘다
+    if (!engine.inView(l.pos)) {
+      const s = engine.viewSpot(4);
+      const back = new THREE.Vector3(-s.right.z, 0, s.right.x);   // 카메라 쪽 수평 방향(시선 반대)
+      const t = new THREE.Vector3(s.pos[0], s.pos[1] + 1.2, s.pos[2]);
+      l.pos = t.clone().addScaledVector(back, 3).setY(s.pos[1] + 5).toArray().map((v) => +v.toFixed(2));
+      engine.syncLight(l.id);
+      engine.aimAt(l.id, t, 'light');
+    }
     if (list.length === 1) {
       if ((project.settings.work ?? 100) > 40) { project.settings.work = 30; project.settings.lighting = true; engine.applySettings(); }
       toast('조명을 넣었습니다. 조명이 보이도록 작업등을 30%로 낮췄습니다(조명 설정에서 조절).');

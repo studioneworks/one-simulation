@@ -3,7 +3,7 @@ import { GFX, GFX_ORDER } from '../scene/post.js';
 import { accept, TOUCH, STANDALONE } from '../platform.js';
 import { Engine, optics, fmtLux, fmtLen, SAMPLE_UV, QC_DEFAULT } from '../scene/engine.js';
 import { MAX_PROJECTORS } from '../scene/surfaceMaterial.js';
-import { BRANDS, MODELS, SOURCES, getModel, getLens, lensesFor, shiftRange, clamp, allModels, setCustomModels, CUSTOM_BRAND } from '../data/projectors.js';
+import { BRANDS, MODELS, SOURCES, getModel, getLens, lensesFor, shiftRange, clamp, allModels, setCustomModels, CUSTOM_BRAND, PIC_MODES, PIC_MODE_DEFAULT, EDGE_DEFAULT, LIGHT_LIFE_H } from '../data/projectors.js';
 import { openLensFinder, openCustomModel, openCompare, equipment } from './tools.js';
 import { unzipSync } from 'three/examples/jsm/libs/fflate.module.js';
 import { createLighting } from './lighting.js';
@@ -16,7 +16,8 @@ import { SCREENS } from '../scene/screens.js';
 import { saveProject, newProjector, uid, idbPut, idbDel, encodeShare, exportBundle, requestPersistence, EXTRA_EXT, MAX_EXTRAS, MAX_VARIANTS } from '../store.js';
 import { go } from '../main.js';
 import { DESKTOP, desk } from '../desktop.js';
-import { SOURCES as INPUTS, getSource, openSource, openNdi, closeSource, onSourcesChange, INPUT_QUALITIES, inputQuality, setInputQuality } from '../scene/sources.js';
+import { NDI, IOS_NDI } from '../nativeVideo.js';
+import { SOURCES as INPUTS, getSource, openSource, openNdi, openSyphon, closeSource, onSourcesChange, INPUT_QUALITIES, INPUT_SIDE, isPresetQuality, inputQuality, setInputQuality } from '../scene/sources.js';
 import { LOGO } from './home.js';
 import { openReport } from './report.js';
 
@@ -88,7 +89,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   } });
   // 화질: 끔(예전의 가벼운 화면) → 낮음 → 중간 → 높음. 기기 성능에 따라 고르는 값이라 프로젝트가 아니라 이 기기에 저장한다
   try { ui.gfx = localStorage.getItem('onesim.gfx'); } catch { ui.gfx = null; }
-  if (!GFX[ui.gfx]) ui.gfx = TOUCH ? 'low' : 'mid';
+  if (!GFX[ui.gfx]) ui.gfx = TOUCH && !IOS_APP ? 'low' : 'mid';   // 아이패드 앱은 렌더를 맡는 기기라 중간부터(칩에서 바꿀 수 있음)
   engine.setGfx(ui.gfx);
   const elGfx = h('button.navchip', { title: '사실적 화면(광택·요철·환경광·부드러운 그림자, 중간부터 구석 음영·빛 번짐). 느리면 낮추거나 끄세요. 히트맵 같은 측정 화면에는 적용되지 않습니다', onclick: () => {
     ui.gfx = GFX_ORDER[(GFX_ORDER.indexOf(ui.gfx) + 1) % GFX_ORDER.length];
@@ -214,10 +215,10 @@ export async function openEditor(app, project, { readOnly = false }) {
     if (!ui.viewer) return;
     const sc = project.scenes || [], playing = show.playing();
     vNow = show.locked() && vNow >= 0 ? vNow : show.cur();
-    vChips = sc.map((s, n) => h(`button.vchip${n === vNow ? '.on' : ''}`, { onclick: () => show.go(s.id) }, h('small', String(n + 1)), s.name));
+    vChips = sc.map((s, n) => h(`button.vchip${n === vNow ? '.on' : ''}`, { onclick: () => (n === show.cur() + 1 && !show.locked() ? show.next() : show.go(s.id)) }, h('small', String(n + 1)), s.name));
     fill(elVbar,
       sc.length > 1 && h('div.vrow',
-        h(`button.vplay${playing ? '.on' : ''}`, { title: '씬을 처음부터 끝까지 이어서 봅니다 (스페이스)', onclick: () => show.toggle() }, icon(playing ? I.pause : I.play, 15), playing ? '멈춤' : '재생'),
+        h(`button.vplay${playing ? '.on' : ''}`, { title: '씬을 처음부터 끝까지 이어서 봅니다 (스페이스: 다음 씬으로)', onclick: () => show.toggle() }, icon(playing ? I.pause : I.play, 15), playing ? '멈춤' : '재생'),
         h('div.vlist', vChips)),
       h('div.vrow',
         h('span.vlabel', '시점'),
@@ -235,6 +236,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     try { localStorage.setItem('onesim.ws', ws); } catch { /* noop */ }
     if (ws !== 'proj' && HEAT.includes(project.settings.mode)) setSettings({ mode: ws === 'stage' ? 'layout' : 'pattern' }, false);   // 히트맵은 프로젝터 작업용
     drawAll();
+    if (ws === 'show') show.shoot();
   }
 
   function save() {
@@ -367,6 +369,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     engine.syncProjector(id);
     save();
     if (redraw) { drawLeft(); drawRight(); }
+    else if (elFlux?.isConnected && ui.sel?.id === id) fill(elFlux, fluxNote(p));
   }
   function setObj(id, patch, redraw) {
     Object.assign(O(id), patch);
@@ -388,6 +391,12 @@ export async function openEditor(app, project, { readOnly = false }) {
     if (project.projectors.length >= MAX_PROJECTORS) return toast(`프로젝터는 최대 ${MAX_PROJECTORS}대까지 지원합니다.`);
     const last = project.projectors[project.projectors.length - 1];
     const p = newProjector(project, last ? { modelId: last.modelId, lensId: last.lensId, tr: last.tr, pos: [last.pos[0] + 3, last.pos[1], last.pos[2]], rot: [...last.rot], shiftV: last.shiftV, shiftH: last.shiftH } : {});
+    // 지금 시점 밖에 생기면 시선 앞 바닥 위 1.5m에 시선 방향을 보게 둔다
+    if (!engine.inView(p.pos)) {
+      const s = engine.viewSpot(3);
+      p.pos = [s.pos[0], +(s.pos[1] + 1.5).toFixed(2), s.pos[2]];
+      p.rot = [0, s.yaw, 0];
+    }
     project.projectors.push(p);
     engine.syncProjector(p.id);
     engine.select({ kind: 'projector', id: p.id });
@@ -436,18 +445,18 @@ export async function openEditor(app, project, { readOnly = false }) {
   async function addObject(type, file) {
     const n = project.objects.filter((o) => o.type === type).length + 1;
     const o = { id: uid(), type, pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, visible: true };
+    // 지금 시점 안(시선 앞 바닥)에 카메라를 보게 놓는다. 평면도는 원점에 깐다(축척 맞춤용)
+    const spot = (size) => engine.viewSpot(size);
     if (type === 'actor') {
       const look = LOOKS[(n - 1) % LOOKS.length];
-      Object.assign(o, { name: `배우 ${n}`, pose: 'stand', look: look.id, pos: [+(((n - 1) % 6) * 0.9 - 2.2).toFixed(2), 0, 4] });
-      // 투사 화면이 있으면 그 앞 무대 바닥에 세운다
-      const c = [...(stats?.points.values() || [])].find((i) => i.center)?.center;
-      if (c) o.pos = [+(c.point.x + o.pos[0]).toFixed(2), 0, +(c.point.z + 3).toFixed(2)];
-      const floor = engine.floorAt(o.pos[0], o.pos[2]);   // 무대 단 위라면 그 높이에
-      if (floor != null) o.pos[1] = +floor.toFixed(3);
+      const s = spot(2.5), k = ((n - 1) % 5) - 2;   // 여러 명이면 화면 가로로 0.9m씩 벌려 세운다
+      const x = s.pos[0] + s.right.x * k * 0.9, z = s.pos[2] + s.right.z * k * 0.9;
+      const floor = engine.floorAt(x, z);   // 무대 단 위라면 그 높이에
+      Object.assign(o, { name: `배우 ${n}`, pose: 'stand', look: look.id, pos: [+x.toFixed(2), +(floor ?? s.pos[1]).toFixed(3), +z.toFixed(2)], rot: [0, s.yaw, 0] });
     }
-    else if (type === 'box') Object.assign(o, { name: `박스 ${n}`, size: [4, 3, 4], pos: [0, 0, 8] });
-    if (type === 'plane') Object.assign(o, { name: `스크린 ${n}`, size: [8, 4.5], pos: [0, 1, 8] });
-    if (type === 'sample-building') Object.assign(o, { name: `샘플 건물 ${n}` });
+    else if (type === 'box') { const s = spot(5); Object.assign(o, { name: `박스 ${n}`, size: [4, 3, 4], pos: s.pos, rot: [0, s.yaw, 0] }); }
+    else if (type === 'plane') { const s = spot(8); Object.assign(o, { name: `스크린 ${n}`, size: [8, 4.5], pos: [s.pos[0], +(s.pos[1] + 1).toFixed(2), s.pos[2]], rot: [0, s.yaw, 0] }); }
+    else if (type === 'sample-building') { const s = spot(28); Object.assign(o, { name: `샘플 건물 ${n}`, pos: s.pos, rot: [0, s.yaw, 0] }); }
     let fbx = false;
     if (type === 'image') {
       if (file.size > 40 * 1024 * 1024) return toast('40MB가 넘는 이미지는 쓸 수 없습니다.');
@@ -503,7 +512,7 @@ export async function openEditor(app, project, { readOnly = false }) {
       toast(`${o.scale === 0.01 ? 'cm' : 'mm'} 단위 모델로 보고 배율 ${o.scale}을 적용했습니다. 인스펙터에서 바꿀 수 있습니다.`);
     }
     engine.select({ kind: 'object', id: o.id });
-    engine.frameAll();
+    if (type === 'model') engine.frameAll();   // 가져온 모델은 원점 기준 좌표를 지키고 전체가 보이게. 나머지는 시점을 그대로 둔다
     save();
   }
   // ── 직접 입력 모델 ───────────────────────────────────
@@ -650,9 +659,9 @@ export async function openEditor(app, project, { readOnly = false }) {
     const rows = [
       ['W / E', '이동 / 회전 기즈모'], ['F', '선택한 것 가까이 보기 (선택 없으면 전체)'], ['M', '줄자 켜기 / 끄기'], ['P', '스크린샷 (마지막에 고른 배율로 PNG 저장)'], ['V', '무대 뷰 켜기 / 끄기 (객석 정면, 무대와 영상만)'],
       ['1 – 9', '저장한 시점으로 이동'], ['Ctrl/⌘ + Z', '실행 취소'], ['Ctrl/⌘ + D', '복제'], ['Ctrl/⌘ + S', '저장'],
-      ['스페이스', '씬 재생 / 일시정지'], ['PageUp / PageDown', '앞 씬 / 다음 씬'],
+      ['스페이스', '다음 씬으로 넘어가기 (넘어가는 중이면 바로 도착)'], ['PageUp / PageDown', '앞 씬 / 다음 씬으로 바로'],
       ['Delete', '선택한 것 삭제'], ['Esc', '선택 해제 · 렌즈 뷰 · 줄자 닫기'], ['?', '이 안내 열기'],
-      ['우클릭 드래그 + WASD/QE', '언리얼식 둘러보기와 이동 (휠로 속도)'], ['Alt + 드래그', '오빗'], ['휠클릭 드래그', '팬'],
+      ['우클릭 드래그 + WASD/QE', '언리얼식 둘러보기와 이동 (휠로 속도)'], ['방향키', '언리얼 모드에서 마우스 없이 앞뒤·좌우 이동 (Shift: 빠르게)'], ['트랙패드 두 손가락 스크롤', '언리얼 모드에서 위아래: 앞뒤 이동, 좌우: 옆으로 이동'], ['Alt + 드래그', '오빗'], ['휠클릭 드래그', '팬'],
     ];
     const dlg = h('div.modal', { onclick: (e) => e.target === dlg && dlg.remove() },
       h('div.dialog', h('h3', '단축키'),
@@ -787,7 +796,8 @@ export async function openEditor(app, project, { readOnly = false }) {
   function slider(label, value, { min, max, step, unit, onInput }) {
     const fixed = min === max;
     const n = h('input.num', { type: 'number', value: fmt(value, 3), min, max, step, disabled: readOnly || fixed });
-    const r = h('input', { type: 'range', value, min, max: fixed ? min + 1 : max, step, disabled: readOnly || fixed });
+    const r = h('input', { type: 'range', min, max: fixed ? min + 1 : max, step, disabled: readOnly || fixed });
+    r.value = value;   // min·max·step을 먼저 정한 뒤에 값을 넣어야 손잡이가 제자리에 놓인다
     const apply = (v, from) => { v = clamp(v, min, max); if (from !== n) n.value = fmt(v, 3); if (from !== r) r.value = v; onInput(v); };
     r.addEventListener('input', () => apply(parseFloat(r.value), r));
     n.addEventListener('input', () => { const v = parseFloat(n.value); if (isFinite(v)) apply(v, n); });
@@ -820,6 +830,20 @@ export async function openEditor(app, project, { readOnly = false }) {
         h('p.muted.small', '무대디자이너에게 재질을 받기 전이면 스크린·박스·바닥·가져온 모델에 임시 재질을 넣어 두세요. 블랙 무대 바닥, 나무 마루, 흰 무광 스크린, 검은 벨벳 등이 있고, 재질마다 투사 영상과 조명이 비치는 정도가 다릅니다(검은 벨벳은 영상이 거의 안 보입니다).')));
   }
 
+  /** 렌즈를 바꾸면 이전 렌즈의 줌·시프트를 남기지 않고 새 렌즈 기본값(줌 가운데, 시프트 0)으로 */
+  const lensDefaults = (l) => ({ lensId: l.id, tr: (l.tr[0] + l.tr[1]) / 2, shiftV: 0, shiftH: 0 });
+  /** 정격 광출력에서 실제 광출력까지 무엇이 얼마나 깎였는지 */
+  let elFlux = null;
+  function fluxNote(p) {
+    const o = optics(p), pct = (k) => `−${fmt((1 - k) * 100, 0)}%`;
+    const parts = [
+      p.brightness < 100 && `밝기 설정 ${p.brightness}%`,
+      o.loss.zoom < 0.995 && `${o.lens.digitalZoom ? '디지털 줌' : '줌 위치'} ${pct(o.loss.zoom)}`,
+      o.loss.mode < 1 && `화질 모드 ${pct(o.loss.mode)}`,
+      o.loss.age < 0.995 && `광원 사용 ${pct(o.loss.age)}`,
+    ].filter(Boolean);
+    return [h('b', `실제 광출력 약 ${fmtInt(o.flux)} lm`), ` (정격 ${fmtInt(o.model.lumens)} lm${parts.length ? ` · ${parts.join(' · ')}` : ''})`];
+  }
   function drawProjector(p) {
     const model = getModel(p.modelId), lens = getLens(model, p.lensId), range = shiftRange(model, lens);
     const lenses = lensesFor(model);
@@ -835,12 +859,12 @@ export async function openEditor(app, project, { readOnly = false }) {
         field('브랜드', h('select', { disabled: readOnly, onchange: (e) => {
           const m = allModels().find((x) => x.brand === e.target.value);
           if (!m) { drawRight(); return newCustom(p); }   // 직접 입력 모델이 아직 없으면 바로 만들기
-          setProj(p.id, { modelId: m.id, lensId: m.defaultLens, tr: 0 }, true);
+          setProj(p.id, { modelId: m.id, ...lensDefaults(getLens(m, m.defaultLens)) }, true);
         } },
           [...BRANDS, CUSTOM_BRAND].map((b) => h('option', { value: b, selected: b === model.brand }, b)))),
         field('모델', h('select', { disabled: readOnly, onchange: (e) => {
           if (e.target.value === '+') { drawRight(); return newCustom(p); }
-          const m = getModel(e.target.value); const keep = lensesFor(m).some((l) => l.id === p.lensId); setProj(p.id, { modelId: m.id, lensId: keep ? p.lensId : m.defaultLens }, true);
+          const m = getModel(e.target.value); const keep = lensesFor(m).some((l) => l.id === p.lensId); setProj(p.id, { modelId: m.id, ...(keep ? {} : lensDefaults(getLens(m, m.defaultLens))) }, true);
         } },
           allModels().filter((m) => m.brand === model.brand).map((m) => h('option', { value: m.id, selected: m.id === model.id }, `${m.model} · ${fmtInt(m.lumens)} lm`)),
           model.custom && h('option', { value: '+' }, '+ 새 모델 직접 입력…'))),
@@ -856,7 +880,7 @@ export async function openEditor(app, project, { readOnly = false }) {
           ? h('div.btnrow', h('span.muted.small', '직접 입력한 사양입니다.'), !readOnly && h('button.btn.sm', { onclick: () => openCustomModel({ spec: project.customModels.find((c) => c.id === model.id), onSave: (spec) => saveCustom(spec), onDelete: () => deleteCustom(model.id) }) }, '사양 수정'))
           : h('p.src', '출처: ', src.map((x, i) => [i ? ' · ' : '', h('a', { href: x.url, target: '_blank', rel: 'noopener' }, x.label)]))),
       h('div.sec', h('div.sec-head', h('span', '렌즈')),
-        field('렌즈', h('select', { disabled: readOnly, onchange: (e) => { const l = getLens(model, e.target.value); setProj(p.id, { lensId: l.id, tr: (l.tr[0] + l.tr[1]) / 2 }, true); } },
+        field('렌즈', h('select', { disabled: readOnly, onchange: (e) => { setProj(p.id, lensDefaults(getLens(model, e.target.value)), true); } },
           lenses.map((l) => h('option', { value: l.id, selected: l.id === lens.id }, `${l.name} · ${l.tr[0] === l.tr[1] ? l.tr[0] : `${l.tr[0]}–${l.tr[1]}`}:1`)))),
         h('p.muted.small', lens.type, lens.note ? ` — ${lens.note}` : ''),
         !readOnly && h('div.btnrow', h('button.btn.sm', { title: '화면 폭과 투사 거리로 맞는 렌즈 찾기', onclick: () => openLensFinder({ p, info: stats?.points.get(p.id), onApply: (patch) => setProj(p.id, patch, true) }) }, icon(I.wand, 14), '렌즈 추천')),
@@ -864,8 +888,13 @@ export async function openEditor(app, project, { readOnly = false }) {
         slider('수직 시프트', p.shiftV, { min: range.v[0], max: range.v[1], step: 0.5, unit: '%', onInput: (v) => setProj(p.id, { shiftV: v }) }),
         slider('수평 시프트', p.shiftH, { min: range.h[0], max: range.h[1], step: 0.5, unit: '%', onInput: (v) => setProj(p.id, { shiftH: v }) }),
         slider('밝기 (광원 출력)', p.brightness, { min: 10, max: 100, step: 1, unit: '%', onInput: (v) => setProj(p.id, { brightness: v }) }),
-        slider('주변부 밝기 (중심 대비)', p.edge ?? 100, { min: 50, max: 100, step: 1, unit: '%', onInput: (v) => setProj(p.id, { edge: v }) }),
-        h('p.muted.small', '화면 모서리가 중심보다 어두워지는 정도입니다. 100%는 완전 균일, 실제 렌즈는 보통 80–90%입니다. 총 광량은 유지됩니다.')),
+        slider('주변부 밝기 (중심 대비)', p.edge ?? EDGE_DEFAULT, { min: 50, max: 100, step: 1, unit: '%', onInput: (v) => setProj(p.id, { edge: v }) }),
+        h('p.muted.small', '화면 모서리가 중심보다 어두워지는 정도입니다. 100%는 완전 균일, 실제 렌즈는 보통 80–90%입니다. 총 광량은 유지됩니다.'),
+        field('화질 모드', h('select', { disabled: readOnly, onchange: (e) => setProj(p.id, { picMode: e.target.value }, true) },
+          Object.entries(PIC_MODES).map(([k, m]) => h('option', { value: k, selected: k === (p.picMode || PIC_MODE_DEFAULT) }, `${m.name}${m.k < 1 ? ` · ${Math.round(m.k * 100)}%` : ''}`)))),
+        field('광원 사용 시간', numInput(p.hours || 0, { min: 0, max: 100000, step: 500, onInput: (v) => setProj(p.id, { hours: clamp(Math.round(v), 0, 100000) }) }), '시간'),
+        elFlux = h('p.small.flux-note', fluxNote(p)),
+        h('p.muted.small', `정격 광출력은 줌을 가장 넓게, 가장 밝은 모드로 잰 값입니다. 줌을 망원 쪽으로 돌리면 어두워지고(2배 줌 끝에서 약 −30%, 리뷰 실측 경향으로 추정), 흰색을 맞춘 모드는 15–30% 낮습니다. 레이저 광원은 ${fmtInt(LIGHT_LIFE_H)}시간에 처음 밝기의 50%가 됩니다.`)),
       h('div.sec', h('div.sec-head', h('span', '위치 · 방향')),
         vec3('위치 (m)', p.pos, ['X', 'Y', 'Z'], 0.1, (a) => setProj(p.id, { pos: a })),
         vec3('회전 (°)', p.rot, ['틸트', '팬', '롤'], 1, (a) => setProj(p.id, { rot: a })),
@@ -892,11 +921,11 @@ export async function openEditor(app, project, { readOnly = false }) {
     for (const s of [...INPUTS]) if (!used.has(s.id)) closeSource(s.id);
     applySources();
   }
-  const SRC_KIND = { file: '영상 파일', image: '이미지', screen: '화면·창', camera: '카메라', ndi: 'NDI' };
+  const SRC_KIND = { file: '영상 파일', image: '이미지', screen: '화면·창', camera: '카메라', ndi: 'NDI', syphon: 'Syphon' };
   async function pickSource(p, value) {
     let src = null;
     if (value.startsWith('+')) {
-      try { src = value === '+ndi' ? await pickNdi() : await openSource(value.slice(1)); } catch (err) {
+      try { src = value === '+ndi' ? await pickNative('ndi') : value === '+syphon' ? await pickNative('syphon') : await openSource(value.slice(1)); } catch (err) {
         if (err?.name === 'NotAllowedError' && value === '+screen') { drawRight(); return; }   // 화면 선택 창에서 취소
         toast(err?.name === 'NotAllowedError' ? '권한이 거부되었습니다. 브라우저/시스템 설정에서 허용해 주세요.' : '이 환경에서는 사용할 수 없는 입력입니다.');
       }
@@ -908,29 +937,57 @@ export async function openEditor(app, project, { readOnly = false }) {
     sweepSources();
     if (src && project.settings.mode !== 'pattern') setSettings({ mode: 'pattern' });
   }
-  /** 맥 앱: 네트워크의 NDI 소스 목록에서 고르기 */
-  function pickNdi() {
+  /** 맥 앱: NDI(네트워크) 또는 Syphon(같은 맥의 다른 앱) 소스 목록에서 고르기 */
+  function pickNative(kind) {
+    const ndi = kind === 'ndi';
+    const T = ndi
+      ? { title: 'NDI 소스', note: IOS_NDI
+          ? '같은 와이파이·유선 네트워크의 Mac에서 보내는 NDI를 받습니다(애프터 이펙트: 환경 설정 → 비디오 미리 보기 → Mercury Transmit → NDI). 처음에는 iPadOS가 로컬 네트워크 접근 허용을 묻습니다. 보내는 Mac에는 그림을 그리는 부담이 없어집니다.'
+          : 'NDI Tools(또는 NDI Runtime)가 이 Mac에 설치되어 있어야 합니다. 처음 실행하면 macOS가 로컬 네트워크 접근 허용을 묻습니다.',
+        finding: 'NDI 소스를 찾는 중…', none: '보이는 NDI 소스가 없습니다. 보내는 쪽이 같은 네트워크에 있는지 확인하고 새로 고쳐 주세요.', fail: 'NDI 소스에 연결하지 못했습니다.' }
+      : { title: 'Syphon 소스', note: '같은 Mac에서 Syphon으로 내보내는 앱(Resolume, MadMapper, Millumin, 애프터 이펙트 + Syphon 플러그인 등)의 화면을 받습니다. 네트워크를 거치지 않아 NDI보다 지연이 짧습니다.',
+        finding: 'Syphon 서버를 찾는 중…', none: '보이는 Syphon 서버가 없습니다. 보내는 앱에서 Syphon 출력을 켜고 새로 고쳐 주세요.', fail: 'Syphon 서버에 연결하지 못했습니다.' };
     return new Promise((resolve) => {
       const list = h('div.backups');
       const close = (v) => { dlg.remove(); resolve(v); };
+      const connect = async (open) => { try { close(await open()); } catch (err) { toast(`${T.fail} ${err ? String(err).slice(0, 160) : ''}`); close(null); } };
       const load = async () => {
-        fill(list, h('p.muted', 'NDI 소스를 찾는 중…'));
+        fill(list, h('p.muted', T.finding));
         try {
-          const names = await desk.ndiSources();
-          fill(list, names.length
-            ? names.map((n) => h('button.btn', { onclick: async () => { try { close(await openNdi(n)); } catch (err) { toast(`NDI 소스에 연결하지 못했습니다. ${err ? String(err).slice(0, 160) : ''}`); close(null); } } }, n))
-            : h('p.muted', '보이는 NDI 소스가 없습니다. 보내는 쪽이 같은 네트워크에 있는지 확인하고 새로 고쳐 주세요.'));
+          const items = ndi ? (await NDI.sources()).map((n) => [n, n]) : await desk.syphonSources();
+          fill(list, items.length
+            ? items.map(([id, label]) => h('button.btn', { onclick: () => connect(() => (ndi ? openNdi(id) : openSyphon(id, label))) }, label))
+            : h('p.muted', T.none));
         } catch (err) { fill(list, h('p.muted', String(err))); }
       };
       const dlg = h('div.modal', { onclick: (e) => e.target === dlg && close(null) },
-        h('div.dialog', h('h3', 'NDI 소스'),
-          h('p.muted.small', 'NDI Tools(또는 NDI Runtime)가 이 Mac에 설치되어 있어야 합니다. 처음 실행하면 macOS가 로컬 네트워크 접근 허용을 묻습니다.'),
-          list,
+        h('div.dialog', h('h3', T.title), h('p.muted.small', T.note), list,
           h('div.btnrow', h('button.btn', { onclick: load }, '새로 고침'), h('button.btn', { onclick: () => close(null) }, '닫기'))));
       dlg._close = () => close(null);
       document.body.append(dlg);
       load();
     });
+  }
+  /** 입력 화질: 프리셋 또는 직접 입력(LED 등 특이한 비율). 이 기기에 저장 */
+  function qualityField() {
+    const q = inputQuality(), custom = ui.customQ || !isPresetQuality(q);
+    const apply = (w, h2) => { const v = setInputQuality(w, h2); engine.setInputQuality(v); return v; };
+    const sel = h('select', { title: '프로젝터 한 대에 들어가는 입력 영상의 최대 해상도(이 기기에 저장). 더 큰 소스는 비율을 지키며 이 안에 맞춰 줄입니다',
+      onchange: (e) => {
+        if (e.target.value === 'custom') { ui.customQ = true; return drawRight(); }
+        ui.customQ = false;
+        const [w, h2] = e.target.value.split('x').map(Number);
+        apply(w, h2); drawRight();
+      } },
+      INPUT_QUALITIES.map(([w, h2, label]) => h('option', { value: `${w}x${h2}`, selected: !custom && q[0] === w && q[1] === h2 }, label)),
+      h('option', { value: 'custom', selected: custom }, custom ? `직접 입력 (${q[0]}×${q[1]})` : '직접 입력…'));
+    let cw = q[0], ch = q[1];
+    const commit = () => { [cw, ch] = apply(cw, ch); drawRight(); };
+    return [field('화질', sel),
+      custom && h('div.qcrow.res', h('span', '해상도'),
+        h('label', numInput(cw, { min: INPUT_SIDE[0], max: INPUT_SIDE[1], step: 1, onInput: (v) => { cw = v; }, onCommit: commit })),
+        h('label', numInput(ch, { min: INPUT_SIDE[0], max: INPUT_SIDE[1], step: 1, onInput: (v) => { ch = v; }, onCommit: commit }))),
+      custom && h('p.muted.small', `LED 월처럼 비율이 다른 화면은 픽셀 수를 그대로 넣어 주세요(한 변 ${INPUT_SIDE[0]}–${INPUT_SIDE[1]}). 크게 잡을수록 무거워집니다.`)];
   }
   function sourceSection(p) {
     const cur = p.source ? getSource(p.source.id) : null;
@@ -949,9 +1006,9 @@ export async function openEditor(app, project, { readOnly = false }) {
         h('option', { value: '+file' }, '+ 영상·이미지 파일 열기…'),
         navigator.mediaDevices?.getDisplayMedia && h('option', { value: '+screen' }, '+ 화면·창 캡처…'),   // 아이패드 Safari에는 화면 캡처가 없다
         h('option', { value: '+camera' }, '+ 카메라…'),
-        DESKTOP && h('option', { value: '+ndi' }, '+ NDI 소스… (실험적)'))),
-      field('화질', h('select', { title: '프로젝터 한 대에 들어가는 입력 영상의 최대 해상도(이 기기에 저장)', onchange: (e) => { setInputQuality(+e.target.value); engine.setInputQuality(+e.target.value); } },
-        INPUT_QUALITIES.map(([w, label]) => h('option', { value: w, selected: inputQuality() === w }, label)))),
+        NDI && h('option', { value: '+ndi' }, '+ NDI 소스… (실험적)'),
+        DESKTOP && h('option', { value: '+syphon' }, '+ Syphon 소스… (실험적)'))),
+      qualityField(),
       cur && h('div.qcrow.four', h('span', '사용 영역 %'),
         ...['X', 'Y', '폭', '높이'].map((t, i) => h('label', h('small', t), numInput(+(crop[i] * 100).toFixed(1), { min: i < 2 ? 0 : 2, max: 100, step: 1, onInput: (v) => setCrop(i, v), onCommit: () => drawRight() })))),
       cur && h('div.btnrow', h('button.btn.sm', { onclick: () => { closeSource(cur.id); } }, '이 소스 닫기')),
@@ -1010,7 +1067,7 @@ export async function openEditor(app, project, { readOnly = false }) {
         h('button.btn.sm', { title: '모든 프로젝터를 이 높이(Y)로', onclick: each((x) => ({ pos: [x.pos[0], p.pos[1], x.pos[2]] }), '높이를 전체에 맞췄습니다.') }, '높이'),
         h('button.btn.sm', { title: '모든 프로젝터를 이 거리(Z)로', onclick: each((x) => ({ pos: [x.pos[0], x.pos[1], p.pos[2]] }), '앞뒤 위치를 전체에 맞췄습니다.') }, '앞뒤 위치'),
         h('button.btn.sm', { title: '모든 프로젝터를 이 틸트·롤과 시프트로', onclick: each((x) => ({ rot: [p.rot[0], x.rot[1], p.rot[2]], shiftV: p.shiftV, shiftH: p.shiftH }), '틸트와 시프트를 전체에 맞췄습니다.') }, '틸트·시프트'),
-        h('button.btn.sm', { title: '모든 프로젝터를 이 밝기로', onclick: each(() => ({ brightness: p.brightness, edge: p.edge ?? 100 }), '밝기를 전체에 맞췄습니다.') }, '밝기'),
+        h('button.btn.sm', { title: '모든 프로젝터를 이 밝기로', onclick: each(() => ({ brightness: p.brightness, edge: p.edge ?? EDGE_DEFAULT, picMode: p.picMode || PIC_MODE_DEFAULT, hours: p.hours || 0 }), '밝기를 전체에 맞췄습니다.') }, '밝기'),
         project.projectors.length > 2 && h('button.btn.sm', { title: '가장 왼쪽과 오른쪽 사이에 같은 간격으로', onclick: spread }, '좌우 간격 균등')),
       h('p.muted.small', '이 프로젝터의 값을 나머지 프로젝터에 한 번에 넣습니다. Ctrl+Z로 되돌릴 수 있습니다.'));
   }
@@ -1260,7 +1317,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     elHint.textContent = text || (ui.stage ? '무대 뷰 · V/Esc: 끄기 · F: 정면 다시 맞추기 · P: 스크린샷' : ui.measure ? (engine.measure?.a ? '줄자: 두 번째 지점을 클릭하세요 · Esc: 끝내기' : '줄자: 표면이나 프로젝터를 클릭해 첫 지점을 찍으세요 · Esc: 끝내기')
       : ui.lensExpanded ? 'Esc: 렌즈 뷰 닫기'
       : TOUCH ? (ui.nav === 'unreal' ? `한 손가락: 둘러보기 · 두 손가락: 이동 · 핀치: 앞뒤 이동 · 탭: 선택${edit}` : `한 손가락: 회전 · 핀치: 줌 · 두 손가락 드래그: 이동 · 탭: 선택${edit}`)
-      : ui.nav === 'unreal' ? `우클릭 드래그: 둘러보기 (+WASD/QE 이동, 휠 속도) · Alt+드래그: 오빗 · 휠클릭: 팬 · F: 포커스${edit}`
+      : ui.nav === 'unreal' ? `우클릭 드래그: 둘러보기 (+WASD/QE 이동, 휠 속도) · 방향키: 이동 · Alt+드래그: 오빗 · 휠클릭: 팬 · F: 포커스${edit}`
       : `드래그: 회전 · 휠: 줌 · 우클릭 드래그: 이동 · F: 포커스${edit}`);
   }
 
@@ -1305,7 +1362,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     if (document.querySelector('.report, .modal')) { if (e.key === 'Escape') { const m = document.querySelector('.modal'); if (m?._close) m._close(); else m?.remove(); } return; }
     if (engine.fly.flying) return;   // 비행 중 WASD/QE는 이동 키
     const k = e.key.toLowerCase();
-    if (k === ' ' && project.scenes?.length > 1) { e.preventDefault(); if (ui.ws !== 'show' && !ui.viewer) setWs('show'); return show.toggle(); }
+    if (k === ' ' && project.scenes?.length > 1) { e.preventDefault(); if (ui.ws !== 'show' && !ui.viewer) setWs('show'); return show.next(); }   // 다음 씬으로 넘어가기
     if ((k === 'pageup' || k === 'pagedown') && project.scenes?.length) { e.preventDefault(); return show.step(k === 'pageup' ? -1 : 1); }
     if (ui.viewer) {   // 관람 화면: 무대 뷰를 벗어나는 키는 받지 않는다
       if (k === 'escape') { if (ui.present) setPresent(false); else if (show.locked()) show.halt(true); }

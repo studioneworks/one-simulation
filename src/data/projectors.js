@@ -372,3 +372,27 @@ export const shiftRange = (model, lens) => ({
   h: lens.shiftH || model.shiftH,
 });
 export const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+
+// ── 실제 광량 손실 (추정 모델) ─────────────────────────────
+// 제조사 정격 광출력은 줌을 가장 넓게(광각) 하고 가장 밝은 모드로 잰 값이다(ISO 21118).
+// 실제 현장에서는 아래 세 가지로 더 어두워진다.
+/** 광학 줌: 망원 쪽으로 갈수록 렌즈 유효 조리개가 작아져 어두워진다.
+ *  공개 리뷰 실측 경향(1.2배 줌 약 −8%, 1.6배 약 −20%, 2배 약 −30%)에 맞춘 로그 근사. 렌즈별 실측값이 아니다. */
+export const ZOOM_LOSS_PER_DOUBLING = 0.30;
+export function zoomFactor(lens, tr) {
+  if (lens.digitalZoom) return (lens.tr[0] / tr) ** 2;              // 디지털 줌: 쓰는 패널 면적만큼
+  if (!(lens.tr[1] > lens.tr[0]) || !(tr > lens.tr[0])) return 1;
+  return Math.max(0.5, 1 - ZOOM_LOSS_PER_DOUBLING * Math.log2(tr / lens.tr[0]));
+}
+/** 화질 모드: 정격은 가장 밝은(색이 녹색으로 치우친) 모드 기준. 흰색을 맞추면 그만큼 빛을 버린다. 일반적인 범위의 대표값. */
+export const PIC_MODES = {
+  bright: { name: '가장 밝은 모드 (정격값)', k: 1 },
+  standard: { name: '표준 · 화이트 보정', k: 0.85 },
+  accurate: { name: '색 정확 (sRGB · Rec.709)', k: 0.7 },
+};
+export const PIC_MODE_DEFAULT = 'standard';
+/** 광원 사용 시간: 레이저 광원 수명 20,000시간 = 밝기가 처음의 50%가 되는 시간(Epson·Panasonic 정의). 지수 감소로 근사 */
+export const LIGHT_LIFE_H = 20000;
+export const ageFactor = (hours) => 0.5 ** (Math.max(0, hours || 0) / LIGHT_LIFE_H);
+/** 주변부 밝기 기본값(중심 대비 %). 데이터시트의 균일도는 보통 80–90% */
+export const EDGE_DEFAULT = 85;

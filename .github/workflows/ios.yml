@@ -33,12 +33,31 @@ jobs:
       - run: npm ci
       - name: Build web bundle into ios/web
         run: npm run build:ios
+      # NDI 수신용 NDI SDK for Apple(무료, 재배포 금지라 저장소에는 넣지 않고 빌드 때 받는다).
+      # 앱에는 정적 라이브러리(lib/iOS/libndi_ios.a)로 들어간다. 시뮬레이터 빌드는 NDI 없이 한다.
+      - name: Fetch NDI SDK for Apple
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/ndi"
+          mkdir -p "$W/payload"
+          curl -fsSL --retry 3 -o "$W/ndi.pkg" https://downloads.ndi.tv/SDK/NDI_SDK_Mac/Install_NDI_SDK_v6_Apple.pkg
+          pkgutil --expand "$W/ndi.pkg" "$W/pkg"
+          for p in "$W"/pkg/*.pkg/Payload; do (cd "$W/payload" && gunzip -dc "$p" | cpio -i --quiet); done
+          SDK="$(find "$W/payload" -maxdepth 3 -type d -name 'NDI SDK for Apple' | head -1)"
+          ls "$SDK" "$SDK/lib" "$SDK/lib/iOS"
+          lipo -info "$SDK/lib/iOS/libndi_ios.a"
+          # Xcode 검색 경로는 공백에서 끊기므로 공백 없는 곳으로 옮긴다
+          mv "$SDK" "$RUNNER_TEMP/ndisdk"
+          echo "NDI_SDK_DIR=$RUNNER_TEMP/ndisdk" >> "$GITHUB_ENV"
       - name: Build for iPad (unsigned)
         run: |
           xcodebuild -version
           xcodebuild -project ios/OneSimulation.xcodeproj -target OneSimulation -configuration Release \
             -sdk iphoneos SYMROOT="$PWD/ios/build" \
+            NDI_SDK_DIR="$NDI_SDK_DIR" NDI_LDFLAGS="-lndi_ios -lc++ -framework Accelerate -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework AudioToolbox" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          # NDI가 실제로 들어갔는지 확인(라이브러리 안의 문자열)
+          strings ios/build/Release-iphoneos/OneSimulation.app/OneSimulation | grep -m3 -i "ndi" 
       - name: Package .ipa
         run: |
           mkdir -p out/Payload
