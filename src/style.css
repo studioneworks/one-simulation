@@ -507,3 +507,4 @@ html.touch .vchip, html.touch .vplay { height: 38px; padding: 0 14px; }
 
 /* 눈금은 보기 모드 버튼 아래에: 좁은 화면에서 서로 겹치지 않게 */
 .editor:not(.present) .legend { top: 52px; }
+.flux-note { margin: 6px 0 2px; color: var(--text, inherit); line-height: 1.45; }
