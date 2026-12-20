@@ -9,9 +9,11 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private var waitingFiles: [URL] = []
 
     /// 웹 쪽 `src/ui/dom.js` 가 찾는 다리. 페이지 스크립트보다 먼저 들어간다.
+    /// `ndi`: NDI SDK 를 넣어 빌드했는지(웹 쪽 `src/nativeVideo.js` 가 보고 NDI 메뉴를 띄운다)
     private static let bootScript = """
     window.OneSimNative = {
       platform: 'ios',
+      ndi: \(OSNDI.available ? "true" : "false"),
       saveFile(name, base64) { window.webkit.messageHandlers.onesim.postMessage({ cmd: 'save', name, data: base64 }); },
     };
     window.print = () => window.webkit.messageHandlers.onesim.postMessage({ cmd: 'print' });
@@ -162,6 +164,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     /// WebGL이 메모리를 많이 써서 웹 프로세스가 죽으면 빈 화면 대신 다시 불러온다(프로젝트는 자동 저장돼 있다).
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         pageReady = false
+        OSNDI.reset()
         webView.load(URLRequest(url: BundleSchemeHandler.start))
     }
 

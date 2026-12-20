@@ -12,6 +12,7 @@
 		A10000000000000000000013 /* BundleSchemeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000003 /* BundleSchemeHandler.swift */; };
 		A10000000000000000000014 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000004 /* Assets.xcassets */; };
 		A10000000000000000000015 /* web in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000005 /* web */; };
+		A10000000000000000000016 /* NDIBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000008 /* NDIBridge.m */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -22,6 +23,9 @@
 		A10000000000000000000005 /* web */ = {isa = PBXFileReference; lastKnownFileType = folder; path = web; sourceTree = "<group>"; };
 		A10000000000000000000006 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A10000000000000000000007 /* OneSimulation.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OneSimulation.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000008 /* NDIBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = NDIBridge.m; sourceTree = "<group>"; };
+		A10000000000000000000009 /* NDIBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NDIBridge.h; sourceTree = "<group>"; };
+		A1000000000000000000000A /* OneSimulation-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "OneSimulation-Bridging-Header.h"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -50,6 +54,9 @@
 				A10000000000000000000001 /* OneSimulationApp.swift */,
 				A10000000000000000000002 /* WebViewController.swift */,
 				A10000000000000000000003 /* BundleSchemeHandler.swift */,
+				A10000000000000000000009 /* NDIBridge.h */,
+				A10000000000000000000008 /* NDIBridge.m */,
+				A1000000000000000000000A /* OneSimulation-Bridging-Header.h */,
 				A10000000000000000000004 /* Assets.xcassets */,
 				A10000000000000000000006 /* Info.plist */,
 			);
@@ -138,6 +145,7 @@
 				A10000000000000000000011 /* OneSimulationApp.swift in Sources */,
 				A10000000000000000000012 /* WebViewController.swift in Sources */,
 				A10000000000000000000013 /* BundleSchemeHandler.swift in Sources */,
+				A10000000000000000000016 /* NDIBridge.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -196,6 +204,21 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.9.0;
+				NDI_LDFLAGS = "";
+				NDI_SDK_DIR = "";
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(NDI_SDK_DIR)/include",
+				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(NDI_SDK_DIR)/lib/iOS",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"$(NDI_LDFLAGS)",
+				);
+				SWIFT_OBJC_BRIDGING_HEADER = "OneSimulation/OneSimulation-Bridging-Header.h";
 				PRODUCT_BUNDLE_IDENTIFIER = com.studioneworks.onesimulation.ipad;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -217,6 +240,21 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.9.0;
+				NDI_LDFLAGS = "";
+				NDI_SDK_DIR = "";
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(NDI_SDK_DIR)/include",
+				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(NDI_SDK_DIR)/lib/iOS",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"$(NDI_LDFLAGS)",
+				);
+				SWIFT_OBJC_BRIDGING_HEADER = "OneSimulation/OneSimulation-Bridging-Header.h";
 				PRODUCT_BUNDLE_IDENTIFIER = com.studioneworks.onesimulation.ipad;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
