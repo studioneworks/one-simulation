@@ -41,6 +41,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   if (unknownVenue) setTimeout(() => toast(`이 버전의 앱에는 “${unknownVenue.name}” 극장 모형이 없어 비워 두었습니다. 앱을 최신 버전으로 업데이트해 주세요.`), 600);
   if (project.scenes?.length) applyAt(project, Math.max(0, project.scenes.findIndex((s) => s.id === project.scene)));   // 저장된 값이 재생 도중 상태일 수 있으니 지금 씬으로 맞춘다
   const history = [JSON.stringify(project)];
+  const future = [];   // 실행 취소한 상태들 (다시 실행용). 새로 고치면 비운다
   let saveTimer = null, stats = null, scale = null, disposed = false, show = null;
   let elStats = h('div');   // 씬을 불러오는 동안에도 통계 콜백이 올 수 있어 먼저 만들어 둔다
 
@@ -254,9 +255,10 @@ export async function openEditor(app, project, { readOnly = false }) {
     show.record();   // 씬이 있으면 바뀐 값을 지금 씬의 키에 적는다
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
+      saveTimer = null;
       if (disposed) return;
       const json = JSON.stringify(project);
-      if (json !== history[history.length - 1]) { history.push(json); if (history.length > 60) history.shift(); }
+      commitHistory(json);
       const ok = saveProject(project, engine.snapshot(360));
       if (DESKTOP) return;   // 상태 표시는 디스크 기록 결과(desk 이벤트)로 갱신
       drawTopStatus(ok ? '브라우저에 저장됨' : '⚠ 브라우저 저장 실패 — 파일로 저장하세요');
@@ -348,10 +350,20 @@ export async function openEditor(app, project, { readOnly = false }) {
     }
   }
 
-  async function undo() {
-    if (readOnly || history.length < 2) return;
-    history.pop();
-    const prev = JSON.parse(history[history.length - 1]);
+  function commitHistory(json) {
+    if (json === history[history.length - 1]) return;
+    history.push(json); if (history.length > 60) history.shift();
+    future.length = 0;   // 새 변경이 생기면 다시 실행할 것은 없다
+  }
+
+  function flushPending() {   // 0.5초 안에 바뀐 값이 아직 기록 전이면 먼저 기록
+    if (!saveTimer) return;
+    clearTimeout(saveTimer); saveTimer = null;
+    commitHistory(JSON.stringify(project));
+  }
+
+  async function restore(json, msg) {
+    const prev = JSON.parse(json);
     for (const k of Object.keys(project)) delete project[k];
     Object.assign(project, prev);
     show.halt();
@@ -363,7 +375,24 @@ export async function openEditor(app, project, { readOnly = false }) {
     if (ui.measure) setMeasure(false);
     saveProject(project, engine.snapshot(360));
     drawAll();
-    toast('실행 취소');
+    toast(msg);
+  }
+
+  async function undo() {
+    if (readOnly) return;
+    flushPending();
+    if (history.length < 2) return toast('더 되돌릴 것이 없습니다');
+    future.push(history.pop());
+    await restore(history[history.length - 1], '실행 취소');
+  }
+
+  async function redo() {
+    if (readOnly) return;
+    flushPending();
+    if (!future.length) return toast('다시 실행할 것이 없습니다');
+    const json = future.pop();
+    history.push(json); if (history.length > 60) history.shift();
+    await restore(json, '다시 실행');
   }
 
   function setProj(id, patch, redraw) {
@@ -668,7 +697,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   function openKeys() {
     const rows = [
       ['W / E', '이동 / 회전 기즈모'], ['F', '선택한 것 가까이 보기 (선택 없으면 전체)'], ['M', '줄자 켜기 / 끄기'], ['P', '스크린샷 (마지막에 고른 배율로 PNG 저장)'], ['V', '무대 뷰 켜기 / 끄기 (객석 정면, 무대와 영상만)'],
-      ['1 – 9', '저장한 시점으로 이동'], ['Ctrl/⌘ + Z', '실행 취소'], ['Ctrl/⌘ + D', '복제'], ['Ctrl/⌘ + S', '저장'],
+      ['1 – 9', '저장한 시점으로 이동'], ['Ctrl/⌘ + Z', '실행 취소'], ['Ctrl/⌘ + Shift + Z · Ctrl + Y', '다시 실행'], ['Ctrl/⌘ + D', '복제'], ['Ctrl/⌘ + S', '저장'],
       ['스페이스', '다음 씬으로 넘어가기 (넘어가는 중이면 바로 도착)'], ['PageUp / PageDown', '앞 씬 / 다음 씬으로 바로'],
       ['Delete', '선택한 것 삭제'], ['Esc', '선택 해제 · 렌즈 뷰 · 줄자 닫기'], ['?', '이 안내 열기'],
       ['우클릭 드래그 + WASD/QE', '언리얼식 둘러보기와 이동 (휠로 속도)'], ['방향키', '언리얼 모드에서 마우스 없이 앞뒤·좌우 이동 (Shift: 빠르게)'], ['트랙패드 두 손가락 스크롤', '언리얼 모드에서 위아래: 앞뒤 이동, 좌우: 옆으로 이동'], ['Alt + 드래그', '오빗'], ['휠클릭 드래그', '팬'],
@@ -709,7 +738,8 @@ export async function openEditor(app, project, { readOnly = false }) {
         !readOnly && h('div.seg',
           h(`button${ui.gizmo === 'translate' ? '.on' : ''}`, { title: '이동 (W)', onclick: () => setGizmo('translate') }, icon(I.move)),
           h(`button${ui.gizmo === 'rotate' ? '.on' : ''}`, { title: '회전 (E)', onclick: () => setGizmo('rotate') }, icon(I.rotate))),
-        !readOnly && h('button.iconbtn', { title: '실행 취소 (Ctrl+Z)', onclick: undo }, icon(I.undo)),
+        !readOnly && h('button.iconbtn', { title: '실행 취소 (Ctrl/⌘+Z)', onclick: undo }, icon(I.undo)),
+        !readOnly && h('button.iconbtn', { title: '다시 실행 (Ctrl/⌘+Shift+Z 또는 Ctrl+Y)', onclick: redo }, icon(I.redo)),
         !readOnly && h(`button.iconbtn${ui.measure ? '.accent' : ''}`, { title: '줄자 (M) — 두 지점을 클릭해 거리 재기', onclick: () => setMeasure(!ui.measure) }, icon(I.ruler)),
         !ui.viewer && h('button.iconbtn', { title: '전체 보기 (F)', onclick: () => engine.frameAll() }, icon(I.frame)),
         h('button.iconbtn', { title: '스크린샷 (P) — 지금 3D 화면을 PNG로 저장', onclick: openShotMenu }, icon(I.camera)),
@@ -1382,7 +1412,8 @@ export async function openEditor(app, project, { readOnly = false }) {
       return;
     }
     if (show.locked()) { if (k === 'escape') show.halt(true); else if (k === 'p') takeScreenshot(); else if (k === 'v') setStage(!ui.stage); return; }
-    if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); undo(); }
+    if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
+    else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); redo(); }
     else if ((e.ctrlKey || e.metaKey) && k === 's') { e.preventDefault(); if (!readOnly && !EMBED) saveFile(e.shiftKey); }
     else if ((e.ctrlKey || e.metaKey) && k === 'd') { e.preventDefault(); duplicateSel(); }
     else if (e.ctrlKey || e.metaKey) return;
