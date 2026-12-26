@@ -285,6 +285,26 @@ export function daehakroSmallProject() {
   return p;
 }
 
+export function arkoMainProject() {
+  const p = blankProject('아르코예술극장 대극장 (무대만)');
+  p.objects[0].size = [70, 70];
+  p.objects[0].pos = [0, -0.93, 0];
+  p.objects.push({ id: uid(), type: 'venue', venue: 'arko-main', name: '극장 무대 (객석 없음: 객석 쪽 거리는 재지 마세요)', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, visible: true });
+  p.objects.push({ id: uid(), type: 'plane', name: '리어 스크린 (예시 크기)', size: [14.0, 7.5], pos: [0, 0.2, -13.0], rot: [0, 0, 0], scale: 1, visible: true, color: '#e4e2dc' });
+  p.projectors.push(newProjector(p, {
+    name: '프로젝터 (예시: 무대 위 SUS LIGHT-01 근처)', modelId: 'epson-eb-l1755u', lensId: 'ELPLM15', tr: 1.5, shiftV: 0,
+    pos: [0, 8.5, -2.2], rot: [-12, 0, 0],
+  }));
+  p.views = [
+    { id: uid(), name: '무대 앞에서', pos: [0, 1.5, 8], target: [0, 4, -12] },
+    { id: uid(), name: '위에서', pos: [-3, 60, -6], target: [-3, 0, -6.1] },
+    { id: uid(), name: '밖에서 비스듬히', pos: [-32, 26, 24], target: [-3, 4, -7] },
+  ];
+  p.report = { venue: '아르코예술극장 대극장 (무대만)', notes: '공개 도면에 객석이 없어 무대 쪽만 만들었습니다. 객석 쪽 프로젝터 거리와 관객 시야는 이 모델로 재면 안 됩니다(객석 도면은 극장에 요청).\n극장 모델은 아르코예술극장 공연장 누리집의 대극장 무대 평면도 DWG와 노트에서 옮김. 프로시니엄 14.65 × 7.8m, 그리드 23.4m, 배튼 47줄.\n가정값: 배튼을 최고 높이 22.3m에 둠, 배튼 길이, 벽 높이 9.39m(플라이 타워 벽 폭 모름), 피트 높이, 투사면·프로젝터 위치(예시).' };
+  p.settings.mode = 'absolute';
+  return p;
+}
+
 // ── IndexedDB (가져온 모델 파일) ─────────────────────────
 function idb() {
   return new Promise((res, rej) => {
