@@ -460,16 +460,28 @@ function unb64(str) {
   for (let i = 0; i < bin.length; i++) data[i] = bin.charCodeAt(i);
   return data.buffer;
 }
+/** .onesim 앞부분(…"models":{ 까지). 모델 조각은 따로 이어 붙인다 */
+export function bundleHead(project, { thumb = null } = {}) {
+  return `{"format":"one-simulation","version":1,${thumb ? `"thumb":${JSON.stringify(thumb)},` : ''}"project":${JSON.stringify(project)},"models":{`;
+}
+/** 파일로 담는 오브젝트(3D 모델·평면도 이미지)의 키, 중복 없이 */
+export const fileKeys = (project) => [...new Set(project.objects.filter((o) => FILE_TYPES.includes(o.type) && o.modelKey).map((o) => o.modelKey))];
+/** 키 하나의 모델 조각 문자열 `{"name":…,"data":"<base64>","extras":[…]}`. 작업 사본이 없으면 null */
+export async function modelFragment(key) {
+  const file = await idbGet(key);
+  if (!file) return null;
+  const parts = [`{"name":${JSON.stringify(file.name)},"data":"`, ...b64Parts(file.data), '","extras":['];
+  (file.extras || []).forEach((x, i) => parts.push(`${i ? ',' : ''}{"name":${JSON.stringify(x.name)},"data":"`, ...b64Parts(x.data), '"}'));
+  parts.push(']}');
+  return parts.join('');
+}
 export async function exportBundle(project, { thumb = null } = {}) {
-  const parts = ['{"format":"one-simulation","version":1,', thumb ? `"thumb":${JSON.stringify(thumb)},` : '', '"project":', JSON.stringify(project), ',"models":{'];
+  const parts = [bundleHead(project, { thumb })];
   let first = true, missing = 0;
-  for (const o of project.objects) {
-    if (o.type !== 'model') continue;
-    const file = await idbGet(o.modelKey);
-    if (!file) { missing++; continue; }
-    parts.push(`${first ? '' : ','}${JSON.stringify(o.modelKey)}:{"name":${JSON.stringify(file.name)},"data":"`, ...b64Parts(file.data), '","extras":[');
-    (file.extras || []).forEach((x, i) => parts.push(`${i ? ',' : ''}{"name":${JSON.stringify(x.name)},"data":"`, ...b64Parts(x.data), '"}'));
-    parts.push(']}');
+  for (const key of fileKeys(project)) {
+    const frag = await modelFragment(key);
+    if (!frag) { missing++; continue; }
+    parts.push(`${first ? '' : ','}${JSON.stringify(key)}:`, frag);
     first = false;
   }
   parts.push('}}');
@@ -484,9 +496,12 @@ export async function importBundle(text, { keep = false } = {}) {
   const project = sanitizeProject(src, { keepId: keep });
   const kept = [];
   for (const o of project.objects) {
-    if (o.type !== 'model') { kept.push(o); continue; }
+    if (!FILE_TYPES.includes(o.type)) { kept.push(o); continue; }
     const m = Object.prototype.hasOwnProperty.call(models, o.modelKey) ? models[o.modelKey] : null;
-    if (!m || typeof m.data !== 'string' || typeof m.name !== 'string' || !/\.(glb|gltf|obj)$/i.test(m.name)) continue;
+    // 평면도 이미지는 v0.16.1 전까지 파일에 담기지 않았다: 없으면 예전처럼 이 기기의 작업 사본을 쓴다
+    if (o.type === 'image' && !m) { kept.push(o); continue; }
+    const ext = o.type === 'image' ? /\.(png|jpe?g|webp|gif|bmp)$/i : /\.(glb|gltf|obj)$/i;
+    if (!m || typeof m.data !== 'string' || typeof m.name !== 'string' || !ext.test(m.name)) continue;
     const extras = [];
     for (const x of Array.isArray(m.extras) ? m.extras.slice(0, MAX_EXTRAS) : []) {
       if (x && typeof x.name === 'string' && typeof x.data === 'string' && EXTRA_EXT.test(x.name)) extras.push({ name: x.name.slice(0, 200), data: unb64(x.data) });

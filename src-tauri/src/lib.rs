@@ -8,6 +8,7 @@ mod syphon;
 use std::{
     collections::HashMap,
     fs,
+    io::Write as _,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -165,13 +166,23 @@ fn list_projects(app: AppHandle, state: State<AppState>) -> R<Vec<Entry>> {
     let dir = library_dir(&app)?;
     let mut out: Vec<Entry> = Vec::new();
     let mut map: HashMap<String, PathBuf> = HashMap::new();
+    let mut used: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut complete = true;
     for item in fs::read_dir(&dir).map_err(err)?.flatten() {
         let path = item.path();
         if !is_project_file(&path) {
             continue;
         }
-        let Ok(text) = read_limited(&path) else { continue };
+        let Ok(text) = read_limited(&path) else {
+            complete = false;
+            continue;
+        };
         let Some((v, id)) = project_id_of(&text) else { continue };
+        for o in v["project"]["objects"].as_array().into_iter().flatten() {
+            if let Some(k) = o["modelKey"].as_str() {
+                used.insert(k.to_string());
+            }
+        }
         if map.contains_key(&id) {
             continue; // Finder에서 복사한 같은 id의 사본은 "프로젝트 파일 열기"로 가져오면 새 프로젝트가 된다
         }
@@ -185,6 +196,9 @@ fn list_projects(app: AppHandle, state: State<AppState>) -> R<Vec<Entry>> {
             file: path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(),
         });
         map.insert(id, path);
+    }
+    if complete {
+        prune_models(&dir, &used);   // 휴지통(.trash)으로 간 프로젝트의 모델 조각도 하루 뒤 지워진다(파일 자체엔 모델이 다 들어 있다)
     }
     out.sort_by(|a, b| b.updated.partial_cmp(&a.updated).unwrap_or(std::cmp::Ordering::Equal));
     *state.files.lock().map_err(err)? = map;
@@ -239,11 +253,23 @@ fn backup_before_write(dir: &Path, id: &str, current: &Path, force: bool) {
 }
 
 fn write_into_library(app: &AppHandle, state: &State<AppState>, id: &str, name: &str, contents: &str, force_backup: bool) -> R<String> {
-    if !valid_id(id) {
-        return Err("bad id".into());
-    }
     if contents.len() as u64 > MAX_FILE_BYTES {
         return Err("file too large".into());
+    }
+    write_into_library_with(app, state, id, name, force_backup, |f| f.write_all(contents.as_bytes()))
+}
+
+/// 라이브러리에 프로젝트 파일을 임시 파일 → 이름 바꾸기로 쓴다. 내용은 `fill`이 채운다.
+fn write_into_library_with(
+    app: &AppHandle,
+    state: &State<AppState>,
+    id: &str,
+    name: &str,
+    force_backup: bool,
+    fill: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
+) -> R<String> {
+    if !valid_id(id) {
+        return Err("bad id".into());
     }
     let dir = library_dir(app)?;
     let mut files = state.files.lock().map_err(err)?;
@@ -258,7 +284,14 @@ fn write_into_library(app: &AppHandle, state: &State<AppState>, id: &str, name: 
         backup_before_write(&dir, id, prev, force_backup);
     }
     let tmp = dir.join(format!(".{id}.tmp"));
-    fs::write(&tmp, contents).map_err(err)?;
+    let written = fs::File::create(&tmp).and_then(|mut f| {
+        fill(&mut f)?;
+        f.sync_all()
+    });
+    if let Err(e) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(err(e));
+    }
     fs::rename(&tmp, &target).map_err(err)?;
     if let Some(prev) = old {
         if prev != target {
@@ -272,6 +305,96 @@ fn write_into_library(app: &AppHandle, state: &State<AppState>, id: &str, name: 
 #[tauri::command]
 fn write_project(app: AppHandle, state: State<AppState>, id: String, name: String, contents: String) -> R<String> {
     write_into_library(&app, &state, &id, &name, &contents, false)
+}
+
+// ── 모델 조각 캐시 ───────────────────────────────────────
+// 자동 저장 때마다 가져온 3D 모델 전체를 base64로 바꿔 웹뷰에서 넘기면 모델이 클수록 무겁다.
+// 그래서 모델마다 .onesim 안에 들어갈 JSON 조각(`{"name":…,"data":"<base64>","extras":[…]}`)을
+// 라이브러리의 `.models/<키>.json`에 한 번만 받아 두고, 저장할 때는 프로젝트 부분만 받아
+// 조각을 이어 붙여 예전과 똑같은 형식의 .onesim을 쓴다. 모델 키(m_…)는 내용이 바뀌면 새로 만들어진다.
+
+fn valid_model_key(k: &str) -> bool {
+    k.len() > 2 && k.len() <= 26 && k.starts_with("m_") && k[2..].chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn models_dir(dir: &Path) -> PathBuf {
+    dir.join(".models")
+}
+
+/// 이미 받아 둔 모델 조각인지(키 순서대로)
+#[tauri::command]
+fn models_present(app: AppHandle, keys: Vec<String>) -> R<Vec<bool>> {
+    let dir = models_dir(&library_dir(&app)?);
+    Ok(keys.iter().map(|k| valid_model_key(k) && dir.join(format!("{k}.json")).is_file()).collect())
+}
+
+#[tauri::command]
+fn put_model(app: AppHandle, key: String, fragment: String) -> R<()> {
+    if !valid_model_key(&key) {
+        return Err("bad key".into());
+    }
+    if fragment.len() as u64 > MAX_FILE_BYTES || !fragment.starts_with("{\"name\":") || !fragment.ends_with('}') {
+        return Err("bad fragment".into());
+    }
+    let dir = models_dir(&library_dir(&app)?);
+    fs::create_dir_all(&dir).map_err(err)?;
+    let tmp = dir.join(format!(".{key}.tmp"));
+    fs::write(&tmp, fragment).map_err(err)?;
+    fs::rename(&tmp, dir.join(format!("{key}.json"))).map_err(err)
+}
+
+/// `head`(…"models":{ 까지) + 받아 둔 모델 조각 + `}}`로 프로젝트 파일을 쓴다.
+/// 조각이 하나라도 없으면 "missing model"로 실패하고 아무것도 바꾸지 않는다.
+#[tauri::command]
+fn write_project_split(app: AppHandle, state: State<AppState>, id: String, name: String, head: String, keys: Vec<String>) -> R<String> {
+    if !head.starts_with('{') || !head.ends_with("\"models\":{") {
+        return Err("bad head".into());
+    }
+    let mdir = models_dir(&library_dir(&app)?);
+    let mut parts = Vec::with_capacity(keys.len());
+    let mut total = head.len() as u64;
+    for k in &keys {
+        if !valid_model_key(k) {
+            return Err("bad key".into());
+        }
+        let p = mdir.join(format!("{k}.json"));
+        let len = fs::metadata(&p).map_err(|_| "missing model".to_string())?.len();
+        total += len + k.len() as u64 + 4;
+        parts.push(p);
+    }
+    if total > MAX_FILE_BYTES {
+        return Err("file too large".into());
+    }
+    write_into_library_with(&app, &state, &id, &name, false, |f| {
+        let mut w = std::io::BufWriter::new(f);
+        w.write_all(head.as_bytes())?;
+        for (i, (k, p)) in keys.iter().zip(&parts).enumerate() {
+            if i > 0 {
+                w.write_all(b",")?;
+            }
+            write!(w, "\"{k}\":")?;
+            std::io::copy(&mut fs::File::open(p)?, &mut w)?;
+        }
+        w.write_all(b"}}")?;
+        w.flush()
+    })
+}
+
+/// 어느 프로젝트에서도 쓰지 않는 모델 조각을 지운다(방금 받은 조각과 겹치지 않게 하루 지난 것만)
+fn prune_models(dir: &Path, used: &std::collections::HashSet<String>) {
+    let Ok(rd) = fs::read_dir(models_dir(dir)) else { return };
+    let day = Duration::from_secs(24 * 3600);
+    for e in rd.flatten() {
+        let p = e.path();
+        let Some(stem) = p.file_stem().and_then(|s| s.to_str()) else { continue };
+        if p.extension().and_then(|x| x.to_str()) != Some("json") || used.contains(stem) {
+            continue;
+        }
+        let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).map(|d| d > day).unwrap_or(false);
+        if old {
+            let _ = fs::remove_file(p);
+        }
+    }
 }
 
 #[tauri::command]
@@ -544,6 +667,9 @@ pub fn run() {
             list_projects,
             read_project,
             write_project,
+            write_project_split,
+            put_model,
+            models_present,
             delete_project,
             list_backups,
             restore_backup,
