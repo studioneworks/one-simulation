@@ -4,6 +4,7 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { venueProject, seoul101Project, seoul202Project, yeonheeProject, bogwangProject, arkoSmallProject, daehakroSmallProject, arkoMainProject, daehakroMainProject, exportBundle, sanitizeProject } from '../src/store.js';
 
 async function write(p, id, day, file, objCount) {
+  if (!/^\w{1,24}$/.test(id)) throw new Error(`프로젝트 id는 영문·숫자·밑줄만(맥 라이브러리가 다른 글자를 건너뜀): ${id}`);
   p.id = id; p.created = p.updated = day;
   const check = sanitizeProject(JSON.parse(JSON.stringify(p)), { keepId: true });
   if (check.objects.length !== p.objects.length || check.projectors.length !== p.projectors.length) throw new Error('검증에서 빠진 항목이 있습니다');
@@ -17,7 +18,7 @@ await write(seoul101Project(), 'seoul101', Date.UTC(2026, 11, 19), 'seoul-theate
 await write(seoul202Project(), 'seoul202', Date.UTC(2026, 11, 26), 'seoul-theater-202.onesim');
 await write(yeonheeProject(), 'yeonhee', Date.UTC(2026, 11, 26), 'yeonhee-art-theater.onesim');
 await write(bogwangProject(), 'bogwang', Date.UTC(2026, 11, 26), 'bogwang-theater.onesim');
-await write(arkoSmallProject(), 'arko-small', Date.UTC(2026, 11, 26), 'arko-small.onesim');
-await write(daehakroSmallProject(), 'daehakro-small', Date.UTC(2026, 11, 26), 'daehakro-small.onesim');
-await write(arkoMainProject(), 'arko-main', Date.UTC(2026, 11, 26), 'arko-main.onesim');
-await write(daehakroMainProject(), 'daehakro-main', Date.UTC(2026, 11, 26), 'daehakro-main.onesim');
+await write(arkoSmallProject(), 'arkosmall', Date.UTC(2026, 11, 26), 'arko-small.onesim');
+await write(daehakroSmallProject(), 'daehakrosmall', Date.UTC(2026, 11, 26), 'daehakro-small.onesim');
+await write(arkoMainProject(), 'arkomain', Date.UTC(2026, 11, 26), 'arko-main.onesim');
+await write(daehakroMainProject(), 'daehakromain', Date.UTC(2026, 11, 26), 'daehakro-main.onesim');
