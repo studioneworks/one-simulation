@@ -60,6 +60,24 @@ export async function openEditor(app, project, { readOnly = false }) {
   const root = h(`div.editor${readOnly ? '.readonly' : ''}`, elTop, h('div.body', elLeft, h('div.center', elStage, elDock), elRight));
   app.append(root);
 
+  // 양옆 패널 접기: 3D 뷰를 넓게 쓴다(가장자리 손잡이, Tab은 둘 다). 이 기기에 기억한다
+  const panels = { left: true, right: true };
+  try { Object.assign(panels, JSON.parse(localStorage.getItem('onesim.panels') || '{}')); } catch { /* 기본값 */ }
+  const elFoldL = h('button.panelfold.l', { onclick: () => setPanels({ left: !panels.left }) });
+  const elFoldR = h('button.panelfold.r', { onclick: () => setPanels({ right: !panels.right }) });
+  elStage.append(elFoldL, elFoldR);
+  function setPanels(patch) {
+    Object.assign(panels, patch);
+    root.classList.toggle('hide-left', !panels.left);
+    root.classList.toggle('hide-right', !panels.right);
+    elFoldL.textContent = panels.left ? '‹' : '›';
+    elFoldR.textContent = panels.right ? '›' : '‹';
+    elFoldL.title = `${panels.left ? '왼쪽 목록 접기' : '왼쪽 목록 펼치기'} (Tab: 양쪽)`;
+    elFoldR.title = `${panels.right ? '오른쪽 인스펙터 접기' : '오른쪽 인스펙터 펼치기'} (Tab: 양쪽)`;
+    if (patch) { try { localStorage.setItem('onesim.panels', JSON.stringify(panels)); } catch { /* 저장 불가 */ } }
+  }
+  setPanels();
+
   const engine = new Engine(elView, {
     readOnly,
     onSelect: (sel) => {
@@ -702,7 +720,7 @@ export async function openEditor(app, project, { readOnly = false }) {
       ['W / E', '이동 / 회전 기즈모'], ['F', '선택한 것 가까이 보기 (선택 없으면 전체)'], ['M', '줄자 켜기 / 끄기'], ['P', '스크린샷 (마지막에 고른 배율로 PNG 저장)'], ['V', '무대 뷰 켜기 / 끄기 (객석 정면, 무대와 영상만)'],
       ['1 – 9', '저장한 시점으로 이동'], ['Ctrl/⌘ + Z', '실행 취소'], ['Ctrl/⌘ + Shift + Z · Ctrl + Y', '다시 실행'], ['Ctrl/⌘ + D', '복제'], ['Ctrl/⌘ + S', '저장'],
       ['스페이스', '다음 씬으로 넘어가기 (넘어가는 중이면 바로 도착)'], ['PageUp / PageDown', '앞 씬 / 다음 씬으로 바로'],
-      ['Delete', '선택한 것 삭제'], ['Esc', '선택 해제 · 렌즈 뷰 · 줄자 닫기'], ['?', '이 안내 열기'],
+      ['Tab', '양옆 패널 접기 / 펼치기 (3D 뷰 가장자리의 ‹ › 로 한쪽씩)'], ['Delete', '선택한 것 삭제'], ['Esc', '선택 해제 · 렌즈 뷰 · 줄자 닫기'], ['?', '이 안내 열기'],
       ['우클릭 드래그 + WASD/QE', '언리얼식 둘러보기와 이동 (휠로 속도)'], ['방향키', '언리얼 모드에서 마우스 없이 앞뒤·좌우 이동 (Shift: 빠르게)'], ['트랙패드 두 손가락 스크롤', '언리얼 모드에서 위아래: 앞뒤 이동, 좌우: 옆으로 이동'], ['Alt + 드래그', '오빗'], ['휠클릭 드래그', '팬'],
     ];
     const dlg = h('div.modal', { onclick: (e) => e.target === dlg && dlg.remove() },
@@ -1415,6 +1433,8 @@ export async function openEditor(app, project, { readOnly = false }) {
       else if (/^[1-9]$/.test(k) && project.views?.[+k - 1]) goView(project.views[+k - 1]);
       return;
     }
+    if (k === 'tab' && !e.ctrlKey && !e.metaKey && !e.altKey && (e.target === document.body || e.target.closest('.stage'))) {   // 단추에 포커스가 있으면 Tab은 원래대로 이동
+      e.preventDefault(); const open = panels.left || panels.right; return setPanels({ left: !open, right: !open }); }
     if (show.locked()) { if (k === 'escape') show.halt(true); else if (k === 'p') takeScreenshot(); else if (k === 'v') setStage(!ui.stage); return; }
     if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
     else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); redo(); }

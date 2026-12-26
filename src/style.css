@@ -559,3 +559,22 @@ html.touch .vchip, html.touch .vplay { height: 38px; padding: 0 14px; }
 .chips .navchip { flex: none; white-space: nowrap; }
 .hint, html.touch .hint { left: 12px; bottom: calc(var(--chips-h, 26px) + 16px + env(safe-area-inset-bottom, 0px)); transform: none; max-width: calc(100% - 24px); }
 .hint.top, html.touch .hint.top { bottom: auto; }
+
+/* 양옆 패널 접기(넓은 화면만: 휴대폰·아이패드 세로는 패널이 3D 뷰 아래로 가므로 손잡이를 숨긴다) */
+.panelfold { position: absolute; top: 50%; z-index: 5; width: 16px; height: 44px; margin-top: -22px; padding: 0; border: 1px solid var(--line2); background: #14161acc; color: var(--dim); font-size: 14px; line-height: 1; cursor: pointer; }
+.panelfold.l { left: 0; border-left: 0; border-radius: 0 8px 8px 0; }
+.panelfold.r { right: 0; border-right: 0; border-radius: 8px 0 0 8px; }
+.panelfold:hover { color: var(--accent); border-color: var(--accent); }
+.editor.present .panelfold, .editor.viewer .panelfold { display: none; }
+@media (min-width: 721px) and (max-width: 900px) and (orientation: portrait), (max-width: 720px) { .panelfold { display: none; } }
+@media (min-width: 901px), (min-width: 721px) and (orientation: landscape) {
+  .editor.hide-left:not(.present):not(.viewer) .side.left, .editor.hide-right:not(.present):not(.viewer) .side.right { display: none; }
+  .editor.hide-left:not(.present):not(.viewer) .body { grid-template-columns: 1fr 316px; }
+  .editor.hide-right:not(.present):not(.viewer) .body { grid-template-columns: 248px 1fr; }
+  .editor.hide-left.hide-right:not(.present):not(.viewer) .body { grid-template-columns: 1fr; }
+}
+@media (min-width: 721px) and (max-width: 980px) and (orientation: landscape), (min-width: 901px) and (max-width: 980px) {
+  .editor.hide-left:not(.present):not(.viewer) .body { grid-template-columns: 1fr 270px; }
+  .editor.hide-right:not(.present):not(.viewer) .body { grid-template-columns: 200px 1fr; }
+  .editor.hide-left.hide-right:not(.present):not(.viewer) .body { grid-template-columns: 1fr; }
+}
