@@ -22,7 +22,7 @@ import { MATERIALS, materialTexture } from './materials.js';
 import { buildActor, LOOKS } from './actor.js';
 import { loadPerson, buildPerson, buildCrowd } from './people.js';
 import { screenProps } from './screens.js';
-import { MAX_LIGHTS, LIGHT_ROWS, LIGHT_SHADOW, LIGHT_NEAR, LIGHT_FAR, EXPOSURE, GOBO_INDEX, candela, buildFixture, buildBeam } from './lights.js';
+import { MAX_LIGHTS, LIGHT_ROWS, LIGHT_SHADOW, LIGHT_NEAR, LIGHT_FAR, EXPOSURE, REF_LUX, WORK_LUX, GOBO_INDEX, candela, buildFixture, buildBeam } from './lights.js';
 
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
@@ -669,6 +669,8 @@ export class Engine {
     this.shared.uEdges.value = (this.stage ? this.stage.edges : s.showEdges !== false) ? 1 : 0;
     this.scene.background.set(this.stage ? 0x000000 : 0x15171b);
     this.shared.uFalloff.value = s.falloff === false ? 0 : 1;
+    const ref = s.refLux || REF_LUX;
+    this.shared.uReal.value.set(s.real ? 1 : 0, ref, (s.exposure || EXPOSURE) / ref, WORK_LUX / ref);
     this.shared.uBlend.value = s.blend ? 1 : 0;
     this.shared.uBounce.value = 1;
     for (const rig of this.rigs.values()) rig.frustum.visible = s.showFrustum !== false;   // 투사 범위 선
@@ -900,6 +902,7 @@ export class Engine {
     const per = rigs.length ? Math.floor(MAX_BOUNCE / rigs.length) : 0;
     const [gx, gy] = per >= 8 ? [4, 2] : per >= 4 ? [2, 2] : per >= 2 ? [2, 1] : [1, 1];
     const fallOn = this.project?.settings.falloff !== false, maxLux = Math.max(this.scale?.max || 1, 1e-3);
+    const real = !!this.project?.settings.real, ref = this.project?.settings.refLux || REF_LUX;
     const patches = [];
     const cast = (rig, u, v) => {
       let pu = u, pv = v;
@@ -932,7 +935,7 @@ export class Engine {
         const depth = -c.point.clone().applyMatrix4(inv).z;
         const cosS = Math.max(Math.abs(c.normal.dot(c.dir)), 0.2);
         const lx = this.luxAt(c.point, c.normal).parts.find((x) => x.id === rig.id)?.lux || 0;
-        const g = fallOn ? Math.max(0.10, Math.sqrt(Math.min(1, lx / maxLux))) : 0.8;   // 셰이더의 상대 밝기와 같은 식
+        const g = real ? lx / ref / 1.25 : fallOn ? Math.max(0.10, Math.sqrt(Math.min(1, lx / maxLux))) : 0.8;   // 셰이더의 밝기와 같은 식
         slot.area = (o.W * depth / gx) * (o.H * depth / gy) / cosS;
         slot.pos.copy(c.point).addScaledVector(n, 0.02);
         slot.nrm.copy(n);

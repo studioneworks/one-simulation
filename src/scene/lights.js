@@ -7,6 +7,10 @@ export const MAX_LIGHTS = 16;
 export const LIGHT_ROWS = MAX_LIGHTS / 4;
 export const LIGHT_SHADOW = 1024;   // 조명 한 대의 그림자 지도 한 변(픽셀). 16대가 4×4 한 장에 들어간다
 export const EXPOSURE = 800;        // 기본 노출: 흰 무광면이 화면에서 꽉 찬 흰색이 되는 조도(lx)
+// 실제 밝기 보기: 투사 영상·조명·작업등을 모두 같은 조도 기준으로 그린다.
+// 기준 150 lx = 흰 무광면(게인 1) 약 48 nit = 영화관 표준 휘도(SMPTE 14 fL). 어두운 극장에서 눈이 적응한 상태로 본다
+export const REF_LUX = 150;
+export const WORK_LUX = 200;        // 작업등 100%일 때 흰 면이 받는 조도(lx). 리허설 작업등 대표값
 
 /** 빔 전체 각도(°)의 입체각(sr) */
 export const beamSolidAngle = (angle) => 2 * Math.PI * (1 - Math.cos((Math.max(1, angle) / 2) * Math.PI / 180));

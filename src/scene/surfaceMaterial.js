@@ -50,6 +50,7 @@ uniform float uDevRange;
 uniform float uAmbient;
 uniform float uBlend;     // 1: 겹친 구간을 화면 가장자리 거리 비율로 나눠 합이 일정하게(엣지 블렌딩)
 uniform float uFalloff;   // 1: 배치·테스트 패턴에 거리·각도 밝기 반영
+uniform vec4 uReal;       // 실제 밝기 보기: x 켬(1), y 기준 조도(lx, 흰 무광면이 꽉 찬 흰색), z 조명 배율(노출 ÷ 기준), w 작업등 100%의 조도 ÷ 기준
 uniform float uEdges;     // 1: 투사 화면 테두리 선 표시
 uniform vec4 uStage;      // 무대 뷰 조명: xyz = 객석 위쪽에서 무대를 비추는 방향(표면 → 조명), w = 무대 바닥 높이
 uniform vec3 uBase;
@@ -380,7 +381,8 @@ ${unroll((i) => `
     float e = eArr[i] * f;
     lux += e;
     float g = mix(0.8, max(0.10, pow(clamp(eArr[i] / max(uMaxLux, 1e-3), 0.0, 1.0), 0.5)), uFalloff);   // 거리·각도에 따른 상대 밝기
-    pattern += pArr[i] * g * f * 1.25;
+    // 실제 밝기: 조도를 고정된 기준 조도로 나눈 선형 값(가장 밝은 곳에 맞추지 않으므로 광출력이 그대로 보인다)
+    pattern += pArr[i] * f * (uReal.x > 0.5 ? eArr[i] / max(uReal.y, 1e-3) : g * 1.25);
     tint += uPColor[i] * clamp(wArr[i] * 1e5, 0.0, 1.0) * (0.25 + 0.95 * g) * mix(1.0, f, uBlend);
   }
 
@@ -441,6 +443,7 @@ ${unroll((i) => `
     }
   }
   float amb = mix(1.0, uWork, uLit);
+  if (uReal.x > 0.5) { lit *= uReal.z; litS *= uReal.z; }   // 실제 밝기: 조명도 같은 기준 조도로
   vec3 lightCol = diff * lit * mix(0.25, 1.0, uReflect) + lit * 0.012 + litS;
   vec3 base0 = albedo * shade;     // 측정 화면(히트맵 등)은 항상 예전 음영
   vec3 col;
@@ -453,13 +456,15 @@ ${unroll((i) => `
     }
   } else if (uMode == 1) {
     // 영상이 맺힌 곳은 표면 자체의 밝기를 낮춘다(흰 막에서 영상의 어두운 부분이 회색으로 뜨지 않게)
-    col = base * mix(0.30, 0.05, min(cover, 1.0)) * amb + lightCol + pattern * (0.55 + 0.45 * shade) + glow;
+    if (uReal.x > 0.5) col = base * 0.85 * uReal.w * amb + lightCol + pattern + glow;   // 작업등이 영상 위에도 그대로 더해져 영상이 묻힌다
+    else col = base * mix(0.30, 0.05, min(cover, 1.0)) * amb + lightCol + pattern * (0.55 + 0.45 * shade) + glow;
   } else if (uMode == 6) {
     // 무대 뷰: 객석 조명을 끈 공연 상태. 표면 고유색은 거의 꺼지고 투사 영상과 무대 앞쪽 조명(배우 높이까지)만 남는다
     // 조명을 하나라도 넣었으면 기본 정면 조명 대신 그 조명만 쓴다
     float key = max(dot(N, uStage.xyz), 0.0) * (1.0 - smoothstep(2.2, 3.4, vWorld.y - uStage.w));
-    if (uLit > 0.5 && uLCount > 0) col = albedo * 0.015 + lightCol + pattern * (0.7 + 0.3 * shade);
-    else col = albedo * (0.02 + 0.38 * key) * mix(1.0, 0.12, min(cover, 1.0)) + pattern * (0.7 + 0.3 * shade);
+    float ps = uReal.x > 0.5 ? 1.0 : 0.7 + 0.3 * shade;
+    if (uLit > 0.5 && uLCount > 0) col = albedo * 0.015 + lightCol + pattern * ps;
+    else col = albedo * (0.02 + 0.38 * key * (uReal.x > 0.5 ? uReal.z : 1.0)) * mix(1.0, 0.12, min(cover, 1.0)) + pattern * ps;
     col += glow;
   } else if (uMode == 5) {
     col = px > 1e8 ? base0 * 0.28 : pow(turbo(px / max(uMaxPx, 1e-3)), vec3(2.2)) * (0.72 + 0.28 * shade);
@@ -502,6 +507,7 @@ export function createSharedUniforms() {
     uPattern: { value: null },
     uMode: { value: 0 },
     uFalloff: { value: 1 },
+    uReal: { value: new THREE.Vector4(0, 150, 1, 1) },
     uBlend: { value: 0 },
     uSelected: { value: -1 },
     uEdges: { value: 1 },

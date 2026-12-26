@@ -11,6 +11,7 @@ import { createShow } from './show.js';
 import { VENUES } from '../scene/venues.js';
 import { applyAt, dropKeys } from '../scene/show.js';
 import { MATERIALS } from '../scene/materials.js';
+import { REF_LUX, WORK_LUX } from '../scene/lights.js';
 import { POSES, LOOKS } from '../scene/actor.js';
 import { SCREENS } from '../scene/screens.js';
 import { saveProject, newProjector, uid, idbPut, idbDel, encodeShare, exportBundle, requestPersistence, EXTRA_EXT, MAX_EXTRAS, MAX_VARIANTS } from '../store.js';
@@ -158,6 +159,16 @@ export async function openEditor(app, project, { readOnly = false }) {
   elStage.append(elChips);
   const elFall = h('button.navchip.fall', { title: '배치·테스트 패턴 화면에 거리와 입사각에 따른 밝기 감소를 반영합니다 (히트맵 수치는 항상 반영)', onclick: () => setSettings({ falloff: project.settings.falloff === false }) });
   elChips.append(elFall);
+  const elReal = h('button.navchip.real', { title: '투사 영상·조명·작업등을 같은 조도 기준(장면 분석 패널의 기준 밝기)으로 그립니다. 끄면 가장 밝은 곳을 흰색에 맞춘 상대 밝기로 그립니다', onclick: () => toggleReal() });
+  elChips.append(elReal);
+  function toggleReal() {
+    const on = !project.settings.real;
+    setSettings({ real: on });
+    if (on && !ui.stage && project.settings.mode === 'pattern' && (project.settings.lighting === false || (project.settings.work ?? 100) > 0)) {
+      const w = project.settings.lighting === false ? 100 : (project.settings.work ?? 100);
+      toast(`실제 밝기: 작업등 ${w}%(약 ${Math.round(WORK_LUX * w / 100)} lx)가 영상 위에도 더해집니다. 공연 상태는 조명 설정에서 작업등을 0%로 내리거나 무대 뷰(V)로 보세요.`);
+    }
+  }
   if (!readOnly) elChips.append(elSnap);
   try { ui.snap = +localStorage.getItem('onesim.snap') || 0; } catch { ui.snap = 0; }
   engine.setSnap(ui.snap);
@@ -168,6 +179,10 @@ export async function openEditor(app, project, { readOnly = false }) {
     const s = project.settings;
     elFall.hidden = !!ui.stage || !['layout', 'pattern'].includes(s.mode);
     fill(elFall, '거리 밝기 ', h('b', s.falloff === false ? '끔' : '켬'));
+    elReal.hidden = !ui.stage && s.mode !== 'pattern';
+    elReal.classList.toggle('on', !!s.real);
+    fill(elReal, '실제 밝기 ', h('b', s.real ? '켬' : '끔'));
+    if (s.real) elFall.hidden = true;   // 실제 밝기에는 거리·각도가 이미 들어 있다
   }
   drawFall();
   function drawNav() { fill(elNav, '시점 ', h('b', ui.nav === 'unreal' ? '언리얼' : '오빗')); }
@@ -1261,11 +1276,15 @@ export async function openEditor(app, project, { readOnly = false }) {
         h('label.check', h('input', { type: 'checkbox', checked: s.falloff !== false, onchange: (e) => setSettings({ falloff: e.target.checked }, false) }), '배치·테스트 패턴에 거리별 밝기 반영'),
         h('label.check', h('input', { type: 'checkbox', checked: s.showDims !== false, onchange: (e) => setSettings({ showDims: e.target.checked }, false) }), '선택한 프로젝터의 화면 크기·거리 표시'),
         h('label.check', h('input', { type: 'checkbox', checked: s.showFrustum !== false, onchange: (e) => { setSettings({ showFrustum: e.target.checked }, false); engine.invalidate(); } }), '프로젝터 투사 범위 선 표시')),
+      h('div.sec', h('div.sec-head', h('span', '실제 밝기 보기')),
+        h('label.check', h('input', { type: 'checkbox', checked: !!s.real, onchange: (e) => setSettings({ real: e.target.checked }) }), '투사 화면·무대 뷰를 실제 밝기로 그리기'),
+        field('기준 밝기', numInput(s.refLux || REF_LUX, { min: 10, max: 5000, step: 10, onInput: (v) => v >= 10 && setSettings({ refLux: v }, false) }), 'lx'),
+        h('p.muted.small', `흰 무광면이 이 조도를 받으면 화면에서 꽉 찬 흰색이 됩니다. 기본 ${REF_LUX} lx는 게인 1 스크린에서 약 ${Math.round(REF_LUX / Math.PI)} nit로, 영화관 표준 휘도(48 nit)에 해당합니다. 투사 영상·무대 조명·작업등(100% = 약 ${WORK_LUX} lx)을 모두 이 기준으로 그리므로 광출력이 약하면 어둡게, 조명이 영상 위에 떨어지면 영상이 묻혀 보입니다. 조명이 밝은 장면에서 눈이 적응한 상태를 보려면 기준을 높이세요.`)),
       h('div.sec', h('div.sec-head', h('span', '엣지 블렌딩')),
         h('label.check', h('input', { type: 'checkbox', checked: !!s.blend, disabled: readOnly, onchange: (e) => { setSettings({ blend: e.target.checked }, false); engine.invalidate(); } }), '겹친 구간에 블렌딩 적용'),
         h('p.muted.small', '배치 모드에서 두 대 이상 겹치는 구간은 빗금으로 보입니다. 블렌딩을 켜면 겹친 구간의 밝기를 영상 가장자리 쪽으로 서서히 줄여 이음매가 고르게 되고, 조도 히트맵과 수치도 블렌딩 후 값으로 바뀝니다. 끄면 겹친 만큼 그대로 더해집니다.')),
       h('div.sec', h('div.sec-head', h('span', '프로젝터 요약')), elStats),
-      h('div.sec', h('p.muted.small', '조도는 정격 광출력을 기준으로 지점마다 거리(역제곱)와 입사각, 주변부 밝기 설정을 반영한 이론값입니다. 배치·테스트 패턴 모드에서도 먼 곳과 비스듬한 면이 어둡게 보입니다. 렌즈 투과율·줌에 따른 밝기 변화·표면 반사율은 반영하지 않으므로 실제 설치 시 10–25% 여유를 두세요.')));
+      h('div.sec', h('p.muted.small', '조도는 정격 광출력을 기준으로 지점마다 거리(역제곱)와 입사각, 주변부 밝기 설정을 반영한 이론값입니다. 배치·테스트 패턴 모드에서도 먼 곳과 비스듬한 면이 어둡게 보입니다. 줌·화질 모드·광원 시간 손실은 프로젝터별 설정대로 반영하지만 렌즈별 실측값이 아닌 대표값이므로 실제 설치 시 10–25% 여유를 두세요.')));
     drawSceneSummary();
   }
   function drawSceneSummary() {
