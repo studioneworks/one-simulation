@@ -397,6 +397,76 @@ function buildFlexSpace(d, mat) {
   return g;
 }
 
+/**
+ * 보광극장 (용산구 장문로 19길 4 지하, 30석 소극장). 극장 홈페이지 기술자료 https://bktheater.com/posts/1 의
+ * "보광극장_무대도면.png"(무대 평면도, 2026-08-19)와 "보광극장_조명도면.png"(조명 배치도)에서 옮김. 두 그림 모두 CAD 원본이 아니고
+ * 축척이 정확하지 않은 그림이라, 적힌 치수를 먼저 쓰고 적힌 치수가 없는 곳만 그림에서 쟀다.
+ * 기준: z = 0은 객석 단 앞선, 객석 쪽 +. x는 객석에서 보아 오른쪽 +, x = 0은 무대 쪽 폭 4.8m의 가운데. 무대 바닥 → 높이 0.
+ * 적힌 치수: 무대 끝벽~객석 앞선 9.0, 무대 폭 4.8(끝벽~기둥 2.5 구간), 기둥~사무실 벽 6.5(오른쪽 벽이 비스듬함), 사무실 깊이 1.3,
+ *   사무실 아래 폭 5.3, 객석과 사무실 사이 1.2, 객석 단 길이 3.35, 출입문 2.1, "무대 높이 2350", 홈페이지의 천장 높이 2.5.
+ * 그림에서 잰 값(오차 ±0.2m 안팎): 조명 파이프 11줄 위치와 길이(조명 도면의 9,000 치수선으로 축척을 맞춤, 1px = 4.93mm),
+ *   객석 뒤 벽(앞선에서 약 4.5), 오퍼실 크기, 기둥 위치, 객석 단 6칸(앞 0.3 + 0.61 × 5).
+ * 맞지 않는 값: 평면도에 객석 폭이 4,500으로 적혀 있지만 그 옆의 5,300(벽~사무실)에서 1,200(통로)을 빼면 4.1이고 그림도 4.1에 맞아 4.1로 두었다.
+ * 가정값: 객석 단 높이(한 칸 0.22. 천장 2.5에서 맨 뒷줄에 앉은 머리가 닿지 않게 잡은 값이라 실측 필요), 파이프 높이 2.35("무대 높이 2350"을 파이프 높이로 읽음), 오퍼실 칸막이 높이 2.0, 천장 보 깊이 0.25(조명 도면에 보 위치만 있음).
+ */
+const BOGWANG = {
+  ceil: 2.5, pipeY: 2.35,
+  // 벽 안쪽 선 [x, z] m. 왼쪽 벽 x = −2.4는 곧고, 오른쪽은 기둥(z −6.5)부터 사무실 모서리까지 비스듬하다
+  outline: [[-2.4, -9.0], [2.4, -9.0], [2.4, -6.5], [4.2, 0], [2.9, 0], [2.9, 4.5], [-2.4, 4.5]],
+  // 기둥·벽 덩어리 [x0, z0, x1, z1, 높이(없으면 천장)]
+  inner: [[2.1, -6.8, 2.4, -6.5], [-2.4, -6.8, -2.1, -6.5], [-2.4, -0.3, -2.1, 0], [-2.4, -7.75, -1.85, -7.2]],
+  // 오퍼실(객석 뒤 왼쪽, 빗금 칸)
+  booth: [-2.4, 3.35, -0.85, 4.2, 2.0],
+  seats: { x0: -2.4, x1: 1.7, front: 0.3, rows: 5, depth: 0.61, rise: 0.22 },
+  // 조명 파이프 z 위치(조명 도면에서 잰 값), 길이는 x −1.83 ~ 1.99
+  pipes: [-8.88, -7.65, -6.50, -5.87, -5.12, -4.27, -3.53, -2.98, -2.25, -1.43, -0.67], pipeX: [-1.83, 1.99],
+  // 천장 보(조명 도면의 회색 띠)
+  beam: [-6.05, -5.85],
+};
+
+function buildBogwang(d, mat) {
+  const g = new THREE.Group(), k = new Kit(), seatK = new Kit();
+  const wall = 0x1d1e21, pipe = 0x8d939b, floorC = 0x1b1b1d, bench = 0x2e2f33;
+  const pts = d.outline;
+  const shape = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)));
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.2, bevelEnabled: false });
+  geo.rotateX(-Math.PI / 2);
+  geo.translate(0, -0.2, 0);
+  g.add(new THREE.Mesh(geo, mat(floorC, null, { rough: 0.55 })));   // 검은 댄스플로어
+  let area = 0;
+  for (let i = 0; i < pts.length; i++) { const [x0, z0] = pts[i], [x1, z1] = pts[(i + 1) % pts.length]; area += x0 * z1 - x1 * z0; }
+  const out = area > 0 ? -1 : 1;
+  for (let i = 0; i < pts.length; i++) {
+    const [x0, z0] = pts[i], [x1, z1] = pts[(i + 1) % pts.length];
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    const nx = (out * (z1 - z0)) / len, nz = (-out * (x1 - x0)) / len;
+    k.box(0.2, d.ceil, len + 0.2, wall, [(x0 + x1) / 2 + nx * 0.1, d.ceil / 2, (z0 + z1) / 2 + nz * 0.1], [0, Math.atan2(x1 - x0, z1 - z0), 0]);
+  }
+  for (const [x0, z0, x1, z1, h = d.ceil] of d.inner) k.box(x1 - x0, h, z1 - z0, wall, [(x0 + x1) / 2, h / 2, (z0 + z1) / 2]);
+  { const [x0, z0, x1, z1, h] = d.booth;
+    k.box(0.06, h, z1 - z0, 0x2c2d31, [x1, h / 2, (z0 + z1) / 2]);
+    k.box(x1 - x0, h, 0.06, 0x2c2d31, [(x0 + x1) / 2, h / 2, z0]); }
+  // 천장 보와 조명 파이프
+  k.box(4.8, 0.25, d.beam[1] - d.beam[0], wall, [0, d.ceil - 0.125, (d.beam[0] + d.beam[1]) / 2]);
+  const [pa, pb] = d.pipeX;
+  for (const z of d.pipes) {
+    k.cyl(0.024, pb - pa, pipe, [(pa + pb) / 2, d.pipeY, z], [0, 0, Math.PI / 2]);
+    for (const s of [-1, 1]) k.cyl(0.006, d.ceil - d.pipeY, pipe, [(pa + pb) / 2 + s * ((pb - pa) / 2 - 0.3), (d.ceil + d.pipeY) / 2, z]);
+  }
+  // 벤치형 객석 단: 앞 낮은 단 + 다섯 칸
+  const S = d.seats, w = S.x1 - S.x0, xc = (S.x0 + S.x1) / 2;
+  seatK.box(w, S.rise / 2, S.front, bench, [xc, S.rise / 4, S.front / 2]);
+  for (let i = 0; i < S.rows; i++) {
+    const top = S.rise * (i + 1), z0 = S.front + S.depth * i;
+    seatK.box(w, top, S.depth, bench, [xc, top / 2, z0 + S.depth / 2]);
+  }
+  g.add(k.build(mat));
+  const seats = seatK.build(mat);
+  seats.userData.house = true;
+  g.add(seats);
+  return g;
+}
+
 export const VENUES = {
   'arabian-2026': { name: '아라비안 나이트 리딩 공연 극장', build: (mat) => buildHall(ARABIAN, mat) },
   'arabian-2026-band': { name: '의자·보면대·악기 (도면 배치)', build: (mat) => buildBand(ARABIAN_BAND, mat) },
@@ -404,6 +474,7 @@ export const VENUES = {
   'seoul-theater-101': { name: '서울씨어터 101', build: (mat) => buildBlackBox(SEOUL101, mat) },
   'seoul-theater-202': { name: '서울씨어터 202', build: (mat) => buildProscenium202(SEOUL202, mat) },
   'yeonhee-art-theater': { name: '연희예술극장', build: (mat) => buildFlexSpace(YEONHEE, mat) },
+  'bogwang-theater': { name: '보광극장', build: (mat) => buildBogwang(BOGWANG, mat) },
 };
 /** 이 버전에 없는 극장은 빈 그룹(편집 화면이 알림을 띄운다) */
 export const buildVenue = (key, mat) => (VENUES[key] ? VENUES[key].build(mat) : new THREE.Group());

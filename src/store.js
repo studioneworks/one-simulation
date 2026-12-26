@@ -224,6 +224,27 @@ export function yeonheeProject() {
   return p;
 }
 
+export function bogwangProject() {
+  const p = blankProject('보광극장');
+  p.objects[0].size = [40, 40];
+  p.objects[0].pos = [0, -0.25, 0];
+  p.objects.push({ id: uid(), type: 'venue', venue: 'bogwang-theater', name: '극장 (벽·객석 단·조명 파이프)', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, visible: true });
+  // 무대 끝벽(폭 4.8m)을 투사면 예시로 둔다. 천장이 2.5m라 화면 높이는 2.2m까지
+  p.objects.push({ id: uid(), type: 'plane', name: '끝벽 투사면 (예시)', size: [4.4, 2.2], pos: [0, 0.15, -8.98], rot: [0, 0, 0], scale: 1, visible: true, color: '#e4e2dc' });
+  p.projectors.push(newProjector(p, {
+    name: '프로젝터 (예시: 객석 앞 파이프)', modelId: 'epson-eb-l1755u', lensId: 'ELPLM15', tr: 1.9, shiftV: 0,
+    pos: [0, 2.15, -0.67], rot: [-6, 0, 0],
+  }));
+  p.views = [
+    { id: uid(), name: '가운데 줄', pos: [-0.3, 1.25, 2.6], target: [0, 1.1, -9] },
+    { id: uid(), name: '위에서', pos: [0.5, 24, -2], target: [0.5, 0, -2.2] },
+    { id: uid(), name: '밖에서 비스듬히', pos: [-12, 10, 9], target: [0.5, 1, -2.5] },
+  ];
+  p.report = { venue: '보광극장', notes: '극장 모델은 보광극장 홈페이지 기술자료(https://bktheater.com/posts/1)의 무대 평면도·조명 도면 그림에서 옮김. 두 그림은 축척이 정확하지 않아 적힌 치수를 먼저 쓰고, 조명 파이프 위치는 조명 도면에서 잼(±0.2m 안팎).\n가정값: 객석 단 높이(한 칸 0.22m), 파이프 높이 2.35m, 천장 보 깊이 0.25m, 투사면·프로젝터 위치(예시). 평면도의 객석 폭 4,500은 옆 치수와 맞지 않아 4.1m로 둠.' };
+  p.settings.mode = 'absolute';
+  return p;
+}
+
 // ── IndexedDB (가져온 모델 파일) ─────────────────────────
 function idb() {
   return new Promise((res, rej) => {
