@@ -508,15 +508,144 @@ function buildStudio(d, mat) {
   const [xa, xb] = [d.gridX[0], d.gridX[d.gridX.length - 1]], [za, zb] = [Math.min(...d.gridZ), Math.max(...d.gridZ)];
   for (const x of d.gridX) k.cyl(0.024, zb - za, pipe, [x, d.gridY, (za + zb) / 2], [Math.PI / 2, 0, 0]);
   for (const z of d.gridZ) k.cyl(0.024, xb - xa, pipe, [(xa + xb) / 2, d.gridY, z], [0, 0, Math.PI / 2]);
-  // 객석 영역(단 구조는 도면에 없어 바닥에 얇게)
+  // 객석: 단이 있으면 단으로, 도면에 영역만 있으면 바닥에 얇게
   const [hx0, hz0, hx1, hz1] = d.house;
-  hk.box(hx1 - hx0, 0.03, hz1 - hz0, 0x3a3b40, [(hx0 + hx1) / 2, 0.015, (hz0 + hz1) / 2]);
+  if (d.tiers) {
+    for (const [z0, z1, top] of d.tiers) hk.box(hx1 - hx0, top, z1 - z0, 0x2e2f33, [(hx0 + hx1) / 2, top / 2, (z0 + z1) / 2]);
+  } else hk.box(hx1 - hx0, 0.03, hz1 - hz0, 0x3a3b40, [(hx0 + hx1) / 2, 0.015, (hz0 + hz1) / 2]);
+  // 기둥, 다리막(검은 막 프레임), 드로우 커튼
+  for (const [x, z, w] of d.columns || []) k.box(w, d.ceil, w, wall, [x, d.ceil / 2, z]);
+  for (const [z, x0, x1, h] of d.legs || []) k.box(x1 - x0, h, 0.05, 0x141416, [(x0 + x1) / 2, h / 2, z]);
+  if (d.drape) { const [z, x0, x1, h] = d.drape; const c = curtain(mat, x1 - x0, h, 0x141416); c.position.set((x0 + x1) / 2, 0, z); g.add(c); }
   g.add(k.build(mat));
   const house = hk.build(mat);
   house.userData.house = true;
   g.add(house);
   return g;
 }
+
+/**
+ * 대학로예술극장 소극장 (종로구 대학로 10길 17). 아르코예술극장 공연장 누리집(theater.arko.or.kr)의 "소극장 무대 평면도" PDF(벡터, 1pt = 38.16mm로 맞음)와
+ * 단면도. DWG는 이 컨테이너의 변환기로 열리지 않아 PDF의 선 좌표를 썼다.
+ * 기준: 객석 맨 앞 단 앞선 → z = 0, 객석 쪽 +. 트랩 가운데(중심선) → x = 0, 객석에서 보아 오른쪽 +. 무대 바닥 → 0.
+ * PDF·노트에서 읽은 값: 벽 안쪽(15.78 × 19.65, 프로젝터 선반~뒤 벽 19,650과 맞음), 객석 12.25 × 4.9(단 6줄), 트랩 1.5m 칸 7 × 7(앞선이 객석 앞 1.65),
+ *   다리막 4쌍 + 맨 앞(안쪽 끝선 사이 11.36, 간격 2,400·2,350·2,280·2,500, 프레임 2.25 × 4.7), 드로우 커튼(트랩 앞선에서 11.0), 기둥, 그리드 높이 5.4.
+ * 단면도에서 잰 값: 객석 단 높이(맨 뒤 약 2.2, 한 줄 약 0.36).
+ * 도면에 없는 것: 그리드가 덮는 범위(방 전체로 둠), 갤러리(노트에 높이 3.0만 있음, 위치 불명이라 뺌).
+ */
+const DAEHAKRO_SMALL = {
+  ceil: 5.6, gridY: 5.4,
+  outline: [[-7.865, -14.75], [7.915, -14.75], [7.915, 4.9], [-7.865, 4.9]],
+  gridX: Array.from({ length: 26 }, (_, i) => -7.5 + 0.6 * i),
+  gridZ: Array.from({ length: 32 }, (_, i) => 4.6 - 0.6 * i),
+  house: [-6.125, 0, 6.125, 4.9],
+  tiers: [[0, 0.851, 0.36], [0.851, 1.70, 0.72], [1.70, 2.55, 1.08], [2.55, 3.40, 1.44], [3.40, 4.25, 1.80], [4.25, 4.9, 2.16]],
+  columns: [[-6.68, -13.56, 0.45], [-2.21, -13.56, 0.45], [2.13, -13.56, 0.45], [6.6, -13.56, 0.45], [-6.68, -8.85, 0.45], [6.6, -8.85, 0.45],
+    [-6.68, -4.22, 0.45], [6.6, -4.22, 0.45], [-6.68, 0.43, 0.45], [6.6, 0.43, 0.45]],
+  legs: [-11.63, -9.23, -6.88, -4.60, -2.10].flatMap((z) => [[z, -7.86, -5.68, 4.7], [z, 5.68, 7.91, 4.7]]),
+  drape: [-12.65, -7.8, 7.8, 5.3],
+};
+
+/**
+ * 아르코예술극장 대극장 (무대만, 객석 없음). 아르코예술극장 공연장 누리집(theater.arko.or.kr)의 대극장 무대 평면도 DWG(1:1 mm)와 노트.
+ * 공개 도면에 객석이 그려져 있지 않아 무대 쪽만 만들었다. 객석 쪽 거리·시야는 이 모델로 재면 안 된다.
+ * 기준: 본무대선(도면 y 619677, 리어 스크린 글자 632678에서 노트의 13,001을 뺀 값, ±0.1m) → z = 0, 객석 쪽 +. 무대 중심선(도면 x 120199) → x = 0,
+ *   객석에서 보아 오른쪽 +. 무대 바닥 → 0, 객석 바닥은 노트의 무대 높이 930만큼 아래.
+ * DWG에서 읽은 값: 배튼 47줄 위치(오른쪽 표시선), 무대·후무대 벽, 사이드 라이트 브릿지 4개 위치, 오케스트라 피트 앞뒤선.
+ * 노트에서 읽은 값: 프로시니엄 14.65 × 7.8(무대기술정보 PDF는 7.5), 그리드 23.4(후무대 9.39), 후무대 14.729 × 7.578, 피트 최대 깊이 −3.34,
+ *   프로시니엄 고정봉 8.2(길이 14), 후무대 고정봉 7.5, 사이드 브릿지 최고 4.8, 반입구 5.35 × 5.66, 객석 2층 프로젝터 선반~메인 커튼 13.03.
+ * 가정값: 배튼을 그리드 아래 22.3m(최고 높이)에 둠, 배튼 길이 18.4(24번 10, 25번 8, 후무대 14), 벽 높이 9.39(23.4m까지 올라가는 플라이 타워 벽의 폭은
+ *   평면도로 알 수 없어 그리지 않음), 피트는 객석 바닥 높이로 둠, 프로시니엄 벽 두께 0.22.
+ */
+const ARKO_MAIN = {
+  floorY: -0.93, wallH: 9.39, gridY: 23.4, battenY: 22.3,
+  prosc: { half: 7.325, h: 7.8, z: 0, t: 0.22 },
+  // 무대·후무대 벽 안쪽 선 [x, z]
+  outline: [[-19.81, 0], [-19.81, -14.3], [-8.14, -14.3], [-8.14, -20.58], [7.9, -20.58], [7.9, -14.3], [13.0, -14.3], [13.0, 0]],
+  pit: [[-6.93, 0.22], [6.93, 0.22], [6.0, 3.58], [-6.0, 3.58]],
+  bridges: [[-10.6, -10.0, -0.5, -6.6], [-10.6, -10.0, -6.6, -11.7], [10.2, 10.8, -0.5, -6.6], [10.2, 10.8, -6.6, -11.7]], bridgeY: 4.8,
+  battens: [[-0.824, 18.4], [-0.957, 18.4], [-1.217, 18.4], [-1.477, 18.4], [-1.677, 18.4], [-2.231, 18.4], [-2.777, 18.4], [-3.017, 18.4], [-3.257, 18.4],
+    [-3.497, 18.4], [-3.777, 18.4], [-4.016, 18.4], [-4.571, 18.4], [-5.091, 18.4], [-5.331, 18.4], [-5.591, 18.4], [-5.871, 18.4], [-6.071, 18.4],
+    [-6.331, 18.4], [-6.851, 18.4], [-7.451, 18.4], [-7.711, 18.4], [-7.951, 18.4], [-8.211, 18.4], [-8.431, 18.4], [-8.651, 18.4], [-8.935, 18.4],
+    [-9.551, 18.4], [-10.051, 18.4], [-10.291, 18.4], [-10.511, 18.4], [-10.851, 18.4], [-11.171, 18.4], [-11.391, 18.4], [-11.691, 10], [-11.991, 8],
+    [-12.503, 18.4]],
+  rearBattens: [-14.291, -14.851, -15.391, -15.771, -16.111, -16.471, -16.957, -17.257, -17.845, -18.585, -19.265], rearY: 7.5, rearLen: 14,
+  rearScreenZ: -13.001, prosPipe: [8.2, 14, -0.4], gridFrame: [19, -0.6, -12.8], rearTop: 9.39,
+};
+
+function buildStageOnly(d, mat) {
+  const g = new THREE.Group(), k = new Kit();
+  const wall = 0x1d1e21, pipe = 0x8d939b, steel = 0x3a3d42;
+  const pts = d.outline;
+  const shape = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)));
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: -d.floorY, bevelEnabled: false });
+  geo.rotateX(-Math.PI / 2);
+  geo.translate(0, d.floorY, 0);
+  g.add(new THREE.Mesh(geo, mat(0x2a2826, null, { rough: 0.6 })));   // 무대 바닥(윗면 0, 객석 바닥까지 채움)
+  let area = 0;
+  for (let i = 0; i < pts.length; i++) { const [x0, z0] = pts[i], [x1, z1] = pts[(i + 1) % pts.length]; area += x0 * z1 - x1 * z0; }
+  const out = area > 0 ? -1 : 1;
+  for (let i = 0; i < pts.length - 1; i++) {   // 마지막 변(객석 쪽)은 프로시니엄 벽으로 따로
+    const [x0, z0] = pts[i], [x1, z1] = pts[i + 1];
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    const nx = (out * (z1 - z0)) / len, nz = (-out * (x1 - x0)) / len;
+    k.box(0.2, d.wallH, len + 0.2, wall, [(x0 + x1) / 2 + nx * 0.1, d.wallH / 2, (z0 + z1) / 2 + nz * 0.1], [0, Math.atan2(x1 - x0, z1 - z0), 0]);
+  }
+  // 프로시니엄 벽: 개구부 양옆과 위
+  const P = d.prosc, xl = pts[0][0], xr = pts[pts.length - 1][0], zc = P.z + P.t / 2, H = d.wallH;
+  k.box(-P.half - xl, H - d.floorY, P.t, wall, [(xl - P.half) / 2, (H + d.floorY) / 2, zc]);
+  k.box(xr - P.half, H - d.floorY, P.t, wall, [(xr + P.half) / 2, (H + d.floorY) / 2, zc]);
+  k.box(P.half * 2, H - P.h, P.t, wall, [0, (H + P.h) / 2, zc]);
+  // 오케스트라 피트(객석 바닥 높이)와 무대 앞 벽면
+  if (d.pit) {
+    const pit = new THREE.Shape(d.pit.map(([x, z]) => new THREE.Vector2(x, -z)));
+    const pg = new THREE.ExtrudeGeometry(pit, { depth: 0.05, bevelEnabled: false });
+    pg.rotateX(-Math.PI / 2); pg.translate(0, d.floorY, 0);
+    g.add(new THREE.Mesh(pg, mat(0x242322, null, { rough: 0.7 })));
+  }
+  // 사이드 라이트 브릿지(최고 높이)
+  for (const [x0, x1, z0, z1] of d.bridges) k.box(x1 - x0, 0.15, Math.abs(z1 - z0), steel, [(x0 + x1) / 2, d.bridgeY, (z0 + z1) / 2]);
+  // 그리드 프레임(벽 위치는 모름: 배튼 범위만)
+  const [gw, gz0, gz1] = d.gridFrame;
+  k.box(gw, 0.12, 0.12, steel, [0, d.gridY, gz0]);
+  k.box(gw, 0.12, 0.12, steel, [0, d.gridY, gz1]);
+  const bat = (z, len, y, top) => {
+    k.cyl(0.024, len, pipe, [0, y, z], [0, 0, Math.PI / 2]);
+    for (const s of [-1, 1]) k.cyl(0.004, top - y, pipe, [s * (len / 2 - 0.3), (top + y) / 2, z]);
+  };
+  for (const [z, len] of d.battens) bat(z, len, d.battenY, d.gridY);
+  for (const z of d.rearBattens) bat(z, d.rearLen, d.rearY, d.rearTop);
+  const [py, plen, pz] = d.prosPipe;
+  k.cyl(0.03, plen, pipe, [0, py, pz], [0, 0, Math.PI / 2]);
+  // 리어 스크린 위치 표시(바닥 선)
+  k.box(14.6, 0.01, 0.05, 0x6d6f74, [0, 0.005, d.rearScreenZ]);
+  g.add(k.build(mat));
+  return g;
+}
+
+/**
+ * 대학로예술극장 대극장 (무대만, 객석 없음). 아르코예술극장 공연장 누리집의 대학로예술극장 대극장 무대 평면도 DWG(1:1 mm)와 노트.
+ * 평면도에 객석 앞쪽 몇 줄만 그려져 있고 단면·높이가 없어 객석은 넣지 않았다. 객석 쪽 거리·시야는 이 모델로 재면 안 된다.
+ * 기준: 도면의 CENTER 가로선(프로시니엄 선, 도면 y 19315) → z = 0, 객석 쪽 +. CENTER 세로선(도면 x 27480) → x = 0, 객석에서 보아 오른쪽 +.
+ *   z = (19315 − 도면 y)/1000, x = (도면 x − 27480)/1000. 무대 바닥 → 0.
+ * DWG에서 읽은 값: 무대 벽(본무대 깊이 11.49, 후무대 12.39 × 10.0), 배튼 49줄 위치(이름표 위치), 트랩 1.5m 칸, 오른쪽 사이드 브릿지 1~4.
+ * 노트에서 읽은 값: 프로시니엄 12.6 × 7.6, 그리드 18.94(후무대 16.75), 사이드 브릿지 최고 6.0, 후무대 셋 배튼 최고 14.0,
+ *   객석 2층 프로젝터 선반~메인 커튼 13.4, 1층 선반 14.4.
+ * 가정값: 객석 바닥 높이(무대보다 0.9 아래, 노트에 없음), 배튼을 그리드 아래 17.7m에 둠, 배튼 길이 14(후무대 12), 벽 높이 16.75(플라이 타워 벽 폭 모름),
+ *   왼쪽 사이드 브릿지 5~8은 도면에 이름만 있어 뺌, 프로시니엄 벽 두께 0.2.
+ */
+const DAEHAKRO_MAIN = {
+  floorY: -0.9, wallH: 16.75, gridY: 18.94, battenY: 17.7,
+  prosc: { half: 6.3, h: 7.6, z: 0, t: 0.2 },
+  outline: [[-11.08, 0], [-11.08, -11.49], [-6.12, -11.49], [-6.12, -21.49], [6.27, -21.49], [6.27, -11.49], [11.11, -11.49], [11.11, 0]],
+  pit: null,
+  bridges: [[7.4, 7.8, -1.06, -2.3], [7.4, 7.8, -3.0, -5.0], [7.4, 7.8, -5.6, -7.6], [7.4, 7.8, -8.4, -10.4]], bridgeY: 6.0,
+  battens: [-0.025, -0.265, -0.49, -0.705, -1.165, -1.685, -1.92, -2.145, -2.375, -2.559, -3.145, -3.675, -3.905, -4.13, -4.365, -4.595, -4.825,
+    -5.055, -5.255, -5.705, -6.245, -6.475, -6.71, -6.94, -7.17, -7.4, -7.63, -7.805, -8.295, -9.025, -9.255, -9.485, -9.715, -9.945, -10.175,
+    -10.405, -11.15].map((z) => [z, 14]),
+  rearBattens: [-12.255, -12.875, -13.25, -13.66, -14.085, -14.505, -14.895, -15.53, -16.28, -16.89, -17.47, -18.055], rearY: 14.0, rearLen: 12,
+  rearScreenZ: -11.49, prosPipe: [7.9, 12.6, 1.265], gridFrame: [15, -0.2, -11.2], rearTop: 16.75,
+};
 
 export const VENUES = {
   'arabian-2026': { name: '아라비안 나이트 리딩 공연 극장', build: (mat) => buildHall(ARABIAN, mat) },
@@ -526,6 +655,9 @@ export const VENUES = {
   'seoul-theater-202': { name: '서울씨어터 202', build: (mat) => buildProscenium202(SEOUL202, mat) },
   'yeonhee-art-theater': { name: '연희예술극장', build: (mat) => buildFlexSpace(YEONHEE, mat) },
   'arko-small': { name: '아르코예술극장 소극장', build: (mat) => buildStudio(ARKO_SMALL, mat) },
+  'daehakro-small': { name: '대학로예술극장 소극장', build: (mat) => buildStudio(DAEHAKRO_SMALL, mat) },
+  'arko-main': { name: '아르코예술극장 대극장 (무대만, 객석 없음)', build: (mat) => buildStageOnly(ARKO_MAIN, mat) },
+  'daehakro-main': { name: '대학로예술극장 대극장 (무대만, 객석 없음)', build: (mat) => buildStageOnly(DAEHAKRO_MAIN, mat) },
   'bogwang-theater': { name: '보광극장', build: (mat) => buildBogwang(BOGWANG, mat) },
 };
 /** 이 버전에 없는 극장은 빈 그룹(편집 화면이 알림을 띄운다) */
