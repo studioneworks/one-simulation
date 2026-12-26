@@ -265,6 +265,26 @@ export function arkoSmallProject() {
   return p;
 }
 
+export function daehakroSmallProject() {
+  const p = blankProject('대학로예술극장 소극장');
+  p.objects[0].size = [60, 60];
+  p.objects[0].pos = [0, -0.25, 0];
+  p.objects.push({ id: uid(), type: 'venue', venue: 'daehakro-small', name: '극장 (벽·객석 단·다리막·그리드)', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, visible: true });
+  p.objects.push({ id: uid(), type: 'plane', name: '드로우 커튼 앞 스크린 (예시)', size: [9.0, 5.0], pos: [0, 0.2, -12.4], rot: [0, 0, 0], scale: 1, visible: true, color: '#e4e2dc' });
+  p.projectors.push(newProjector(p, {
+    name: '프로젝터 (예시 위치)', modelId: 'epson-eb-l1755u', lensId: 'ELPLM15', tr: 2.0, shiftV: 0,
+    pos: [0, 4.6, 4.5], rot: [-6, 0, 0],
+  }));
+  p.views = [
+    { id: uid(), name: '객석 가운데', pos: [-0.6, 2.4, 3.0], target: [0, 1.8, -12] },
+    { id: uid(), name: '위에서', pos: [0, 36, -5], target: [0, 0, -5.1] },
+    { id: uid(), name: '밖에서 비스듬히', pos: [-22, 18, 18], target: [0, 1.5, -5] },
+  ];
+  p.report = { venue: '대학로예술극장 소극장', notes: '극장 모델은 아르코예술극장 공연장 누리집의 대학로예술극장 소극장 무대 평면도 PDF(벡터)와 단면도에서 옮김. 그리드 높이 5.4m, 객석 12.25 × 4.9m 6줄.\n단면도에서 잰 값: 객석 단 높이(한 줄 약 0.36m). 도면에 없는 것: 그리드 범위(방 전체로 둠), 갤러리 위치. 투사면·프로젝터 위치는 예시.' };
+  p.settings.mode = 'absolute';
+  return p;
+}
+
 // ── IndexedDB (가져온 모델 파일) ─────────────────────────
 function idb() {
   return new Promise((res, rej) => {

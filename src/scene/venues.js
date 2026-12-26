@@ -508,15 +508,43 @@ function buildStudio(d, mat) {
   const [xa, xb] = [d.gridX[0], d.gridX[d.gridX.length - 1]], [za, zb] = [Math.min(...d.gridZ), Math.max(...d.gridZ)];
   for (const x of d.gridX) k.cyl(0.024, zb - za, pipe, [x, d.gridY, (za + zb) / 2], [Math.PI / 2, 0, 0]);
   for (const z of d.gridZ) k.cyl(0.024, xb - xa, pipe, [(xa + xb) / 2, d.gridY, z], [0, 0, Math.PI / 2]);
-  // 객석 영역(단 구조는 도면에 없어 바닥에 얇게)
+  // 객석: 단이 있으면 단으로, 도면에 영역만 있으면 바닥에 얇게
   const [hx0, hz0, hx1, hz1] = d.house;
-  hk.box(hx1 - hx0, 0.03, hz1 - hz0, 0x3a3b40, [(hx0 + hx1) / 2, 0.015, (hz0 + hz1) / 2]);
+  if (d.tiers) {
+    for (const [z0, z1, top] of d.tiers) hk.box(hx1 - hx0, top, z1 - z0, 0x2e2f33, [(hx0 + hx1) / 2, top / 2, (z0 + z1) / 2]);
+  } else hk.box(hx1 - hx0, 0.03, hz1 - hz0, 0x3a3b40, [(hx0 + hx1) / 2, 0.015, (hz0 + hz1) / 2]);
+  // 기둥, 다리막(검은 막 프레임), 드로우 커튼
+  for (const [x, z, w] of d.columns || []) k.box(w, d.ceil, w, wall, [x, d.ceil / 2, z]);
+  for (const [z, x0, x1, h] of d.legs || []) k.box(x1 - x0, h, 0.05, 0x141416, [(x0 + x1) / 2, h / 2, z]);
+  if (d.drape) { const [z, x0, x1, h] = d.drape; const c = curtain(mat, x1 - x0, h, 0x141416); c.position.set((x0 + x1) / 2, 0, z); g.add(c); }
   g.add(k.build(mat));
   const house = hk.build(mat);
   house.userData.house = true;
   g.add(house);
   return g;
 }
+
+/**
+ * 대학로예술극장 소극장 (종로구 대학로 10길 17). 아르코예술극장 공연장 누리집(theater.arko.or.kr)의 "소극장 무대 평면도" PDF(벡터, 1pt = 38.16mm로 맞음)와
+ * 단면도. DWG는 이 컨테이너의 변환기로 열리지 않아 PDF의 선 좌표를 썼다.
+ * 기준: 객석 맨 앞 단 앞선 → z = 0, 객석 쪽 +. 트랩 가운데(중심선) → x = 0, 객석에서 보아 오른쪽 +. 무대 바닥 → 0.
+ * PDF·노트에서 읽은 값: 벽 안쪽(15.78 × 19.65, 프로젝터 선반~뒤 벽 19,650과 맞음), 객석 12.25 × 4.9(단 6줄), 트랩 1.5m 칸 7 × 7(앞선이 객석 앞 1.65),
+ *   다리막 4쌍 + 맨 앞(안쪽 끝선 사이 11.36, 간격 2,400·2,350·2,280·2,500, 프레임 2.25 × 4.7), 드로우 커튼(트랩 앞선에서 11.0), 기둥, 그리드 높이 5.4.
+ * 단면도에서 잰 값: 객석 단 높이(맨 뒤 약 2.2, 한 줄 약 0.36).
+ * 도면에 없는 것: 그리드가 덮는 범위(방 전체로 둠), 갤러리(노트에 높이 3.0만 있음, 위치 불명이라 뺌).
+ */
+const DAEHAKRO_SMALL = {
+  ceil: 5.6, gridY: 5.4,
+  outline: [[-7.865, -14.75], [7.915, -14.75], [7.915, 4.9], [-7.865, 4.9]],
+  gridX: Array.from({ length: 26 }, (_, i) => -7.5 + 0.6 * i),
+  gridZ: Array.from({ length: 32 }, (_, i) => 4.6 - 0.6 * i),
+  house: [-6.125, 0, 6.125, 4.9],
+  tiers: [[0, 0.851, 0.36], [0.851, 1.70, 0.72], [1.70, 2.55, 1.08], [2.55, 3.40, 1.44], [3.40, 4.25, 1.80], [4.25, 4.9, 2.16]],
+  columns: [[-6.68, -13.56, 0.45], [-2.21, -13.56, 0.45], [2.13, -13.56, 0.45], [6.6, -13.56, 0.45], [-6.68, -8.85, 0.45], [6.6, -8.85, 0.45],
+    [-6.68, -4.22, 0.45], [6.6, -4.22, 0.45], [-6.68, 0.43, 0.45], [6.6, 0.43, 0.45]],
+  legs: [-11.63, -9.23, -6.88, -4.60, -2.10].flatMap((z) => [[z, -7.86, -5.68, 4.7], [z, 5.68, 7.91, 4.7]]),
+  drape: [-12.65, -7.8, 7.8, 5.3],
+};
 
 export const VENUES = {
   'arabian-2026': { name: '아라비안 나이트 리딩 공연 극장', build: (mat) => buildHall(ARABIAN, mat) },
@@ -526,6 +554,7 @@ export const VENUES = {
   'seoul-theater-202': { name: '서울씨어터 202', build: (mat) => buildProscenium202(SEOUL202, mat) },
   'yeonhee-art-theater': { name: '연희예술극장', build: (mat) => buildFlexSpace(YEONHEE, mat) },
   'arko-small': { name: '아르코예술극장 소극장', build: (mat) => buildStudio(ARKO_SMALL, mat) },
+  'daehakro-small': { name: '대학로예술극장 소극장', build: (mat) => buildStudio(DAEHAKRO_SMALL, mat) },
   'bogwang-theater': { name: '보광극장', build: (mat) => buildBogwang(BOGWANG, mat) },
 };
 /** 이 버전에 없는 극장은 빈 그룹(편집 화면이 알림을 띄운다) */
