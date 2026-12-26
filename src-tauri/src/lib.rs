@@ -9,7 +9,10 @@ use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -424,12 +427,116 @@ async fn update_install(app: tauri::AppHandle) -> R<()> {
     app.restart()
 }
 
+// ── 종료 전 저장 ─────────────────────────────────────────
+// 편집 내용은 멈춘 뒤 약 2초 후에 디스크에 쓴다. ⌘Q나 창 닫기로 바로 끄면 그 사이 변경이 사라지므로,
+// 종료 요청을 웹뷰에 먼저 알리고(`app-quit-requested`) 저장을 마친 웹뷰가 `quit_ready`를 부르면 끈다.
+// 웹뷰가 응답하지 않아도 몇 초 뒤에는 끈다.
+
+static QUITTING: AtomicBool = AtomicBool::new(false);
+const QUIT_GRACE: Duration = Duration::from_secs(8);
+
+fn request_quit(app: &AppHandle) {
+    use tauri::Emitter;
+    if QUITTING.swap(true, Ordering::SeqCst) {
+        return; // 이미 저장 중: 두 번째 요청은 무시하고 저장이 끝나기를 기다린다
+    }
+    if app.emit("app-quit-requested", ()).is_err() {
+        app.exit(0);
+        return;
+    }
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(QUIT_GRACE);
+        handle.exit(0);
+    });
+}
+
+#[tauri::command]
+fn quit_ready(app: AppHandle) {
+    app.exit(0);
+}
+
+/// 기본 맥 메뉴와 같되 한국어로, 종료(⌘Q)는 바로 끄는 대신 저장을 먼저 하도록 바꾼다.
+/// 실행 취소·다시 실행은 시스템 항목 그대로 둔다(웹뷰가 ⌘Z를 먼저 받아 앱의 실행 취소로 간다, 실기 확인).
+#[cfg(target_os = "macos")]
+fn mac_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
+    let info = app.package_info();
+    let about = AboutMetadata { name: Some(info.name.clone()), version: Some(info.version.to_string()), ..Default::default() };
+    let quit = MenuItem::with_id(app, "quit", format!("{} 종료", info.name), true, Some("CmdOrCtrl+Q"))?;
+    Menu::with_items(
+        app,
+        &[
+            &Submenu::with_items(
+                app,
+                info.name.clone(),
+                true,
+                &[
+                    &PredefinedMenuItem::about(app, Some(&format!("{} 정보", info.name)), Some(about))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::services(app, Some("서비스"))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::hide(app, Some(&format!("{} 가리기", info.name)))?,
+                    &PredefinedMenuItem::hide_others(app, Some("기타 가리기"))?,
+                    &PredefinedMenuItem::show_all(app, Some("모두 보기"))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &quit,
+                ],
+            )?,
+            &Submenu::with_items(app, "파일", true, &[&PredefinedMenuItem::close_window(app, Some("창 닫기"))?])?,
+            &Submenu::with_items(
+                app,
+                "편집",
+                true,
+                &[
+                    &PredefinedMenuItem::undo(app, Some("실행 취소"))?,
+                    &PredefinedMenuItem::redo(app, Some("다시 실행"))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::cut(app, Some("오려두기"))?,
+                    &PredefinedMenuItem::copy(app, Some("복사하기"))?,
+                    &PredefinedMenuItem::paste(app, Some("붙여넣기"))?,
+                    &PredefinedMenuItem::select_all(app, Some("전체 선택"))?,
+                ],
+            )?,
+            &Submenu::with_items(app, "보기", true, &[&PredefinedMenuItem::fullscreen(app, Some("전체 화면"))?])?,
+            &Submenu::with_items(
+                app,
+                "윈도우",
+                true,
+                &[
+                    &PredefinedMenuItem::minimize(app, Some("최소화"))?,
+                    &PredefinedMenuItem::maximize(app, Some("확대/축소"))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::close_window(app, Some("창 닫기"))?,
+                ],
+            )?,
+        ],
+    )
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(mac_menu).on_menu_event(|app, ev| {
+        if ev.id() == "quit" {
+            request_quit(app);
+        }
+    });
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_window_state::Builder::default().build())   // 창 크기·위치 기억
         .manage(AppState::default())
+        .on_window_event(|window, event| {
+            // 빨간 닫기 단추·⌘W: 창이 하나뿐이라 닫으면 앱이 끝나므로 저장부터 한다
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if !QUITTING.load(Ordering::SeqCst) {
+                    api.prevent_close();
+                    request_quit(window.app_handle());
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             get_library,
             choose_library,
@@ -446,6 +553,7 @@ pub fn run() {
             print_page,
             update_check,
             update_install,
+            quit_ready,
             ndi::ndi_sources,
             ndi::ndi_connect,
             ndi::ndi_frame,

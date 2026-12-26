@@ -552,3 +552,10 @@ html.touch .vchip, html.touch .vplay { height: 38px; padding: 0 14px; }
 /* 눈금은 보기 모드 버튼 아래에: 좁은 화면에서 서로 겹치지 않게 */
 .editor:not(.present) .legend { top: 52px; }
 .flux-note { margin: 6px 0 2px; color: var(--text, inherit); line-height: 1.45; }
+
+/* 아래 칩 줄: 좁은 창에서는 글자를 깨지 않고 위로 한 줄 더 쌓는다. 조작 안내는 칩 줄 바로 위 왼쪽에 */
+.chips { left: 12px; flex-wrap: wrap-reverse; justify-content: flex-start; pointer-events: none; }
+.chips > * { pointer-events: auto; }
+.chips .navchip { flex: none; white-space: nowrap; }
+.hint, html.touch .hint { left: 12px; bottom: calc(var(--chips-h, 26px) + 16px + env(safe-area-inset-bottom, 0px)); transform: none; max-width: calc(100% - 24px); }
+.hint.top, html.touch .hint.top { bottom: auto; }

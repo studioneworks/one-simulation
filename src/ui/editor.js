@@ -156,6 +156,9 @@ export async function openEditor(app, project, { readOnly = false }) {
   }
   const elChips = h('div.chips', elStageBtn, elEdges, elFull, elNav, elGfx, elFps);
   elStage.append(elChips);
+  // 칩이 좁은 창에서 두 줄이 되면 조작 안내를 그 위로 올린다
+  const chipsRO = typeof ResizeObserver === 'function' ? new ResizeObserver(() => elStage.style.setProperty('--chips-h', `${elChips.offsetHeight}px`)) : null;
+  chipsRO?.observe(elChips);
   const elFall = h('button.navchip.fall', { title: '배치·테스트 패턴 화면에 거리와 입사각에 따른 밝기 감소를 반영합니다 (히트맵 수치는 항상 반영)', onclick: () => setSettings({ falloff: project.settings.falloff === false }) });
   elChips.append(elFall);
   if (!readOnly) elChips.append(elSnap);
@@ -1401,7 +1404,8 @@ export async function openEditor(app, project, { readOnly = false }) {
     if (e.target.closest('input, textarea, select')) return;
     if (document.querySelector('.report, .modal')) { if (e.key === 'Escape') { const m = document.querySelector('.modal'); if (m?._close) m._close(); else m?.remove(); } return; }
     if (engine.fly.flying) return;   // 비행 중 WASD/QE는 이동 키
-    const k = e.key.toLowerCase();
+    // 글자·숫자 키는 자판 위치(e.code)로 읽는다. 한글 입력 상태에서는 W가 'ㅈ'로 들어와 단축키가 안 먹기 때문
+    const k = (/^Key([A-Z])$/.exec(e.code)?.[1] || /^Digit([0-9])$/.exec(e.code)?.[1] || e.key).toLowerCase();
     if (k === ' ' && project.scenes?.length > 1) { e.preventDefault(); if (ui.ws !== 'show' && !ui.viewer) setWs('show'); return show.next(); }   // 다음 씬으로 넘어가기
     if ((k === 'pageup' || k === 'pagedown') && project.scenes?.length) { e.preventDefault(); return show.step(k === 'pageup' ? -1 : 1); }
     if (ui.viewer) {   // 관람 화면: 무대 뷰를 벗어나는 키는 받지 않는다
@@ -1423,7 +1427,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     else if (k === 'v') setStage(!ui.stage);
     else if (k === 'm' && !readOnly) setMeasure(!ui.measure);
     else if (k === 'p') takeScreenshot();
-    else if (e.key === '?') openKeys();
+    else if (e.key === '?' || (e.code === 'Slash' && e.shiftKey)) openKeys();
     else if (/^[1-9]$/.test(k) && project.views?.[+k - 1]) engine.setView(project.views[+k - 1]);
     else if (k === 'delete' || k === 'backspace') { if (ui.sel && !(ui.sel.kind === 'object' && O(ui.sel.id)?.type === 'ground')) removeSel(); }
     else if (k === 'escape' && ui.stage) setStage(false);
@@ -1438,6 +1442,13 @@ export async function openEditor(app, project, { readOnly = false }) {
 
   applySources();
   const offSources = onSourcesChange(() => { applySources(); if (ui.sel?.kind === 'projector') drawRight(); });
+  // 앱을 끌 때: 0.5초 기다리는 중인 변경을 바로 기록해 디스크 저장 대기열에 올린다
+  const offQuit = DESKTOP && !readOnly ? desk.onBeforeQuit(() => {
+    if (!saveTimer || disposed) return;
+    clearTimeout(saveTimer); saveTimer = null;
+    commitHistory(JSON.stringify(project));
+    saveProject(project);
+  }) : null;
   const offDesk = DESKTOP && !readOnly ? desk.on((ev) => {
     if (ev.id !== project.id) return;
     drawTopStatus(ev.type === 'saved' ? `폴더에 저장됨 · ${ev.file}` : ev.type === 'error' ? '⚠ 저장 실패' : '저장 중…');
@@ -1445,7 +1456,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   if (DESKTOP && !readOnly) drawTopStatus('프로젝트 폴더에 자동 저장');
   return () => {
     show.halt();
-    offDesk?.(); offSources();
+    offDesk?.(); offQuit?.(); offSources(); chipsRO?.disconnect();
     for (const s of [...INPUTS]) closeSource(s.id);   // 에디터를 나가면 카메라·캡처·NDI를 모두 끈다
     disposed = true;
     clearTimeout(saveTimer);

@@ -10,12 +10,14 @@ const timers = new Map();    // id → 지연 저장 타이머
 const queued = new Map();    // id → { project, thumb }
 let writing = Promise.resolve();
 const listeners = new Set();
+const beforeQuit = new Set();   // 종료 직전에 부를 함수(편집 화면이 아직 기록 전인 변경을 넘긴다)
 const emit = (ev) => listeners.forEach((fn) => fn(ev));
 
 export const desk = {
   index: () => index,
   library: () => library,
   on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+  onBeforeQuit(fn) { beforeQuit.add(fn); return () => beforeQuit.delete(fn); },
 
   async init({ onOpenFiles }) {
     invoke('ndi_reset').catch(() => {});   // 새로 고침 전에 열려 있던 NDI 수신기 정리
@@ -24,6 +26,14 @@ export const desk = {
     const drain = async () => { const paths = await invoke('take_pending'); if (paths.length) onOpenFiles(paths); };
     await T.event.listen('open-file', drain);
     await drain();
+    // ⌘Q·창 닫기: 앱이 먼저 알려 주면 남은 변경을 디스크에 쓴 뒤 끈다(앱은 몇 초 뒤엔 그냥 끈다)
+    await T.event.listen('app-quit-requested', async () => {
+      try {
+        for (const fn of beforeQuit) { try { fn(); } catch { /* 다음 것 계속 */ } }
+        await this.flushAll();
+        await writing;
+      } finally { invoke('quit_ready').catch(() => {}); }
+    });
     window.addEventListener('beforeunload', () => { this.flushAll(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.flushAll(); });
   },
