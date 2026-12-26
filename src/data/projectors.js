@@ -7,6 +7,11 @@
 // 실제 설치 전에는 반드시 제조사 최신 데이터시트와 투사거리 계산기로 재확인하세요.
 
 export const SOURCES = {
+  optomaUHD35p: {
+    label: 'ProjectorCentral Optoma UHD35+ Specifications · Optoma Europe UHD35 Datasheet (형제 모델: 오프셋·키스톤)',
+    url: 'https://www.projectorcentral.com/optoma-uhd35+.htm',
+    url2: 'https://www.optomaeurope.com/ContentStorage/Documents/2942c0fc-0ce1-413c-a63f-cccbed9e3ff4.pdf',
+  },
   epsonPQ: {
     label: 'Epson EB-PQ2220B/PQ2216B/PQ2213B Specifications (Rev.02)',
     url: 'https://download3.ebz.epson.net/dsc/f/03/00/15/88/32/3fe37a314a2f5816b0569acfb2d9262dc5eddfab/Specifications_EBPQ2220B_EBPQ2216BW_EBPQ2213B_EN_Rev02.pdf',
@@ -128,6 +133,10 @@ export const LENS_SETS = {
   // 오프셋 10:1(Epson EU 제품 페이지) → 화면 중심이 렌즈 축보다 높이의 약 41% 위.
   'epson-l200sw': [
     L('내장 단초점 렌즈', '단초점 고정 렌즈 (F1.6, 6.4mm) · 디지털 줌', [0.48, 0.65], { shiftV: [41, 41], shiftH: [0, 0], digitalZoom: true, note: '렌즈 시프트 없음 · 오프셋 10:1 고정 · 투사비는 디지털 줌 범위' }),
+  ],
+  // 렌즈 고정·시프트 없음. 오프셋 105%(UHD35 자료)는 화면 중심이 렌즈 축보다 반높이의 1.05배(화면 높이의 52.5%) 위라는 뜻으로 넣었다.
+  'optoma-uhd35p': [
+    L('내장 줌 렌즈', '1.1배 수동 줌 (고정 렌즈)', [1.50, 1.66], { shiftV: [52.5, 52.5], shiftH: [0, 0], note: '렌즈 시프트 없음 · 오프셋 105% 고정(UHD35 자료) · 키스톤 보정은 화질을 깎으므로 앱에서 다루지 않음' }),
   ],
   'pana-rq35': [
     L('ET-D75LE95', '초단초점 (미러, 고정)', 0.364, s([68, 78], 12)),
@@ -292,6 +301,7 @@ export const MODELS = [
   M({ id: 'epson-eb-pu1006w', brand: 'Epson', model: 'EB-PU1006W', dims: [0.545, 0.164, 0.436], lumens: 6000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 15.4, shiftV: [-67, 67], shiftH: [-30, 30], lensSet: 'epson-pu1000', defaultLens: 'ELPLM08', sources: ['epsonPU2010'] }),
   M({ id: 'epson-eb-l730u', brand: 'Epson', model: 'EB-L730U', dims: [0.44, 0.122, 0.304], dimsNote: '다리 제외', lumens: 7000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저 · 렌즈 일체형', weightKg: 8.4, shiftV: [-50, 50], shiftH: [-20, 20], lensSet: 'epson-l730', defaultLens: '내장 줌 렌즈', sources: ['epsonL730'] }),
   M({ id: 'epson-eb-l630u', brand: 'Epson', model: 'EB-L630U', dims: [0.44, 0.122, 0.304], dimsNote: '다리 제외', lumens: 6200, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저 · 렌즈 일체형', weightKg: 8.4, shiftV: [-50, 50], shiftH: [-20, 20], lensSet: 'epson-l730', defaultLens: '내장 줌 렌즈', sources: ['epsonL730'] }),
+  M({ id: 'optoma-uhd35p', brand: 'Optoma', model: 'UHD35+', dims: [0.315, 0.118, 0.27], lumens: 4000, res: [3840, 2160], resLabel: '4K UHD (3840×2160, XPR)', tech: 'DLP 램프 · 렌즈 일체형', weightKg: 4.2, weightNote: '9.3 lb(ProjectorCentral). 램프 수명 밝은 모드 4,000시간이라 광원 시간 손실(레이저 기준)과 다름', shiftV: [52.5, 52.5], shiftH: [0, 0], lensSet: 'optoma-uhd35p', defaultLens: '내장 줌 렌즈', sources: ['optomaUHD35p'] }),
   M({ id: 'epson-eb-l200sw', brand: 'Epson', model: 'EB-L200SW', lumens: 3800, res: [1280, 800], resLabel: 'WXGA (1280×800)', tech: '3LCD 레이저 · 단초점 일체형', weightKg: 4.5, dims: [0.325, 0.09, 0.337], shiftV: [41, 41], shiftH: [0, 0], lensSet: 'epson-l200sw', defaultLens: '내장 단초점 렌즈', sources: ['epsonL200'] }),
   // ── Panasonic ─────────────────────────────────────────
   M({ id: 'pana-pt-rq35k', brand: 'Panasonic', model: 'PT-RQ35K2', dims: [0.598, 0.353, 0.78], lumens: 30500, res: [3840, 2400], resLabel: '4K (3840×2400, Quad Pixel Drive)', tech: '3-Chip DLP 레이저', weightKg: 69.8, shiftV: [-55, 55], shiftH: [-20, 20], lensSet: 'pana-rq35', defaultLens: 'ET-D3LES20', sources: ['panaRQ35', 'panaCatalog'] }),
