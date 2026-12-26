@@ -16,7 +16,7 @@ import { POSES, LOOKS } from '../scene/actor.js';
 import { SCREENS } from '../scene/screens.js';
 import { saveProject, newProjector, uid, idbPut, idbDel, encodeShare, exportBundle, requestPersistence, EXTRA_EXT, MAX_EXTRAS, MAX_VARIANTS } from '../store.js';
 import { go } from '../main.js';
-import { DESKTOP, desk } from '../desktop.js';
+import { DESKTOP, desk, once } from '../desktop.js';
 import { NDI, IOS_NDI } from '../nativeVideo.js';
 import { SOURCES as INPUTS, getSource, openSource, openNdi, openSyphon, closeSource, onSourcesChange, INPUT_QUALITIES, INPUT_SIDE, isPresetQuality, inputQuality, setInputQuality, setLiveFps } from '../scene/sources.js';
 import { LOGO } from './home.js';
@@ -736,7 +736,7 @@ export async function openEditor(app, project, { readOnly = false }) {
       ['1 – 9', '저장한 시점으로 이동'], ['Ctrl/⌘ + Z', '실행 취소'], ['Ctrl/⌘ + Shift + Z · Ctrl + Y', '다시 실행'], ['Ctrl/⌘ + D', '복제'], ['Ctrl/⌘ + S', '저장'],
       ['스페이스', '다음 씬으로 넘어가기 (넘어가는 중이면 바로 도착)'], ['PageUp / PageDown', '앞 씬 / 다음 씬으로 바로'],
       ['Tab', '양옆 패널 접기 / 펼치기 (3D 뷰 가장자리의 ‹ › 로 한쪽씩)'], ['Delete', '선택한 것 삭제'], ['Esc', '선택 해제 · 렌즈 뷰 · 줄자 닫기'], ['?', '이 안내 열기'],
-      ['우클릭 드래그 + WASD/QE', '언리얼식 둘러보기와 이동 (휠로 속도)'], ['방향키', '언리얼 모드에서 마우스 없이 앞뒤·좌우 이동 (Shift: 빠르게)'], ['트랙패드 두 손가락 스크롤', '언리얼 모드에서 위아래: 앞뒤 이동, 좌우: 옆으로 이동'], ['Alt + 드래그', '오빗'], ['휠클릭 드래그', '팬'],
+      ['우클릭 드래그 + WASD/QE', '언리얼식 둘러보기와 이동 (휠로 속도)'], ['방향키', '언리얼 모드에서 마우스 없이 앞뒤·좌우 이동 (Shift: 빠르게)'], ['트랙패드 두 손가락 스크롤', '언리얼 모드에서 위아래: 앞뒤 이동, 좌우: 옆으로 이동'], ['Shift + 두 손가락 스크롤', '언리얼 모드에서 둘러보기 (두 손가락 클릭 드래그 대신)'], ['Alt + 드래그', '오빗'], ['휠클릭 드래그', '팬'],
     ];
     const dlg = h('div.modal', { onclick: (e) => e.target === dlg && dlg.remove() },
       h('div.dialog', h('h3', '단축키'),
@@ -1413,7 +1413,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     elHint.textContent = text || (ui.stage ? '무대 뷰 · V/Esc: 끄기 · F: 정면 다시 맞추기 · P: 스크린샷' : ui.measure ? (engine.measure?.a ? '줄자: 두 번째 지점을 클릭하세요 · Esc: 끝내기' : '줄자: 표면이나 프로젝터를 클릭해 첫 지점을 찍으세요 · Esc: 끝내기')
       : ui.lensExpanded ? 'Esc: 렌즈 뷰 닫기'
       : TOUCH ? (ui.nav === 'unreal' ? `한 손가락: 둘러보기 · 두 손가락: 이동 · 핀치: 앞뒤 이동 · 탭: 선택${edit}` : `한 손가락: 회전 · 핀치: 줌 · 두 손가락 드래그: 이동 · 탭: 선택${edit}`)
-      : ui.nav === 'unreal' ? `우클릭 드래그: 둘러보기 (+WASD/QE 이동, 휠 속도) · 방향키: 이동 · Alt+드래그: 오빗 · 휠클릭: 팬 · F: 포커스${edit}`
+      : ui.nav === 'unreal' ? `우클릭 드래그·Shift+스크롤: 둘러보기 (+WASD/QE 이동, 휠 속도) · 방향키: 이동 · Alt+드래그: 오빗 · 휠클릭: 팬 · F: 포커스${edit}`
       : `드래그: 회전 · 휠: 줌 · 우클릭 드래그: 이동 · F: 포커스${edit}`);
   }
 
@@ -1471,9 +1471,9 @@ export async function openEditor(app, project, { readOnly = false }) {
     if (k === 'tab' && !e.ctrlKey && !e.metaKey && !e.altKey && (e.target === document.body || e.target.closest('.stage'))) {   // 단추에 포커스가 있으면 Tab은 원래대로 이동
       e.preventDefault(); const open = panels.left || panels.right; return setPanels({ left: !open, right: !open }); }
     if (show.locked()) { if (k === 'escape') show.halt(true); else if (k === 'p') takeScreenshot(); else if (k === 'v') setStage(!ui.stage); return; }
-    if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
-    else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); redo(); }
-    else if ((e.ctrlKey || e.metaKey) && k === 's') { e.preventDefault(); if (!readOnly && !EMBED) saveFile(e.shiftKey); }
+    if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); const a = e.shiftKey ? 'redo' : 'undo'; if (!DESKTOP || once(a)) { if (e.shiftKey) redo(); else undo(); } }
+    else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); if (!DESKTOP || once('redo')) redo(); }
+    else if ((e.ctrlKey || e.metaKey) && k === 's') { e.preventDefault(); if (!readOnly && !EMBED && (!DESKTOP || once(e.shiftKey ? 'export' : 'save'))) saveFile(e.shiftKey); }
     else if ((e.ctrlKey || e.metaKey) && k === 'd') { e.preventDefault(); duplicateSel(); }
     else if (e.ctrlKey || e.metaKey) return;
     else if (k === 'w' && !readOnly) setGizmo('translate');
@@ -1504,14 +1504,25 @@ export async function openEditor(app, project, { readOnly = false }) {
     commitHistory(JSON.stringify(project));
     saveProject(project);
   }) : null;
+  // 맥 메뉴 막대: 저장·내보내기·실행 취소·다시 실행·단축키 보기
+  const offMenu = DESKTOP ? desk.onMenu((id) => {
+    if (document.querySelector('.report, .modal') && id !== 'keys') return;
+    if (id === 'keys') { if (!document.querySelector('.modal')) openKeys(); return; }
+    if (readOnly || EMBED || show.locked() || !once(id)) return;
+    if (id === 'save') saveFile(false); else if (id === 'export') saveFile(true);
+    else if (id === 'undo') undo(); else if (id === 'redo') redo();
+  }) : null;
   const offDesk = DESKTOP && !readOnly ? desk.on((ev) => {
     if (ev.id !== project.id) return;
     drawTopStatus(ev.type === 'saved' ? `폴더에 저장됨 · ${ev.file}` : ev.type === 'error' ? '⚠ 저장 실패' : '저장 중…');
   }) : null;
   if (DESKTOP && !readOnly) drawTopStatus('프로젝트 폴더에 자동 저장');
+  // Finder로 폴더에 넣은 파일처럼 미리보기가 없으면, 처음 그려진 화면으로 만들어 둔다(수정 시각은 그대로)
+  const thumbTimer = DESKTOP && !readOnly && !desk.index().find((x) => x.id === project.id)?.thumb
+    ? setTimeout(() => { if (!disposed && !desk.index().find((x) => x.id === project.id)?.thumb) desk.queue(project, engine.snapshot(360)); }, 4000) : null;
   return () => {
     show.halt();
-    offDesk?.(); offQuit?.(); offSources(); chipsRO?.disconnect();
+    offDesk?.(); offQuit?.(); offMenu?.(); clearTimeout(thumbTimer); offSources(); chipsRO?.disconnect();
     for (const s of [...INPUTS]) closeSource(s.id);   // 에디터를 나가면 카메라·캡처·NDI를 모두 끈다
     disposed = true;
     clearTimeout(saveTimer);

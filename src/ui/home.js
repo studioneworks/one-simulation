@@ -40,6 +40,13 @@ export function renderHome(app) {
                 h('span.libbtns',
                   h('button.btn.sm', { onclick: () => desk.reveal() }, 'Finder에서 보기'),
                   h('button.btn.sm', { onclick: async () => { if (await desk.chooseLibrary()) { toast('프로젝트 폴더를 바꿨습니다.'); draw(); } } }, '폴더 변경')))
+            : null,
+          DESKTOP && desk.skipped().length > 0 && h('div.libwarn',
+            h('b', `프로젝트 폴더에서 열지 못한 파일 ${desk.skipped().length}개`),
+            h('ul', desk.skipped().slice(0, 8).map(([f, why]) => h('li', h('code', f), ` · ${why}`))),
+            desk.skipped().length > 8 && h('div', `외 ${desk.skipped().length - 8}개`),
+            h('div.libwarn-hint', '사본은 지우거나 다른 곳으로 옮기세요. 다른 파일은 "Finder에서 보기"로 확인해 주세요.')),
+          DESKTOP ? null
             : h('h2', '저장된 프로젝트', h('small', `${projects.length}개 · ${IOS_APP ? '이 앱 안' : '이 브라우저(이 주소)'}에만 저장됩니다. 보관·이동은 편집 화면의 “파일 저장”을 쓰세요.`)),
           projects.length
             ? h('div.cards', projects.map((p) =>

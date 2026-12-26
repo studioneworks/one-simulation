@@ -174,6 +174,15 @@ export class FlyNav {
       this.onSpeed?.(this.speed);
       return;
     }
+    // Shift + 두 손가락 스크롤: 둘러보기(우클릭 드래그와 같음). 트랙패드에서 두 손가락 클릭 드래그 없이 고개를 돌린다
+    if (e.shiftKey && !e.ctrlKey && e.deltaMode === 0) {
+      this.syncFromCamera();
+      const dist = this._dist(), k = 0.0032;
+      this.yaw -= THREE.MathUtils.clamp(e.deltaX, -120, 120) * k;
+      this.pitch = THREE.MathUtils.clamp(this.pitch - THREE.MathUtils.clamp(e.deltaY, -120, 120) * k, -1.55, 1.55);
+      this._apply(); this._retarget(dist);
+      return;
+    }
     // 마우스 휠 한 칸(약 100px)이면 예전처럼 거리의 12%. 트랙패드는 작은 값이 자주 오므로 양에 비례해야 한 번 쓸었을 때 날아가 버리지 않는다
     const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;
     const zoom = e.ctrlKey ? 4 : 1;   // 맥 트랙패드 핀치는 ctrlKey가 붙은 작은 휠 값으로 온다

@@ -5,11 +5,20 @@ export const DESKTOP = !!T?.core?.invoke;
 const invoke = (cmd, args) => T.core.invoke(cmd, args);
 
 let index = [];              // [{ id, name, updated, projectors, thumb, file }]
+let skipped = [];            // 라이브러리에서 읽지 못해 뺀 파일 [[파일 이름, 이유]]
 let library = '';
 const timers = new Map();    // id → 지연 저장 타이머
 const queued = new Map();    // id → { project, thumb }
 let writing = Promise.resolve();
 const listeners = new Set();
+const menuHandlers = new Set();   // 맥 메뉴 막대 항목(새 프로젝트·저장·실행 취소 등)
+const recent = new Map();          // 동작 → 마지막 실행 시각: 단축키가 메뉴와 웹 양쪽에 들어와도 한 번만
+/** 같은 동작이 0.4초 안에 두 번 오면(메뉴 단축키 + 키 입력) 두 번째는 건너뛴다 */
+export function once(action) {
+  const now = performance.now(), last = recent.get(action) || -1e9;
+  recent.set(action, now);
+  return now - last > 400;
+}
 const beforeQuit = new Set();   // 종료 직전에 부를 함수(편집 화면이 아직 기록 전인 변경을 넘긴다)
 const emit = (ev) => listeners.forEach((fn) => fn(ev));
 
@@ -50,6 +59,7 @@ export const desk = {
   index: () => index,
   library: () => library,
   on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+  onMenu(fn) { menuHandlers.add(fn); return () => menuHandlers.delete(fn); },
   onBeforeQuit(fn) { beforeQuit.add(fn); return () => beforeQuit.delete(fn); },
 
   async init({ onOpenFiles }) {
@@ -67,13 +77,24 @@ export const desk = {
         await writing;
       } finally { invoke('quit_ready').catch(() => {}); }
     });
+    await T.event.listen('menu', (e) => {
+      const id = e.payload;
+      // 입력칸에 커서가 있으면 실행 취소·다시 실행은 그 입력칸의 글자에
+      const el = document.activeElement;
+      if ((id === 'undo' || id === 'redo') && el?.matches?.('input, textarea, [contenteditable]')) { document.execCommand(id); return; }
+      for (const fn of menuHandlers) { try { fn(id); } catch { /* 다음 처리기 */ } }
+    });
     window.addEventListener('beforeunload', () => { this.flushAll(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.flushAll(); });
   },
 
+  /** 마지막 목록 읽기에서 빠진 파일 [[파일 이름, 이유]] */
+  skipped() { return skipped; },
+
   async refresh() {
     await this.flushAll();
     try { index = await invoke('list_projects'); } catch { index = []; }
+    try { skipped = await invoke('skipped_projects'); } catch { skipped = []; }
     return index;
   },
 

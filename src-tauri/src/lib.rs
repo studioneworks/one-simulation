@@ -161,6 +161,14 @@ fn reveal_library(app: AppHandle) -> R<()> {
     Ok(())
 }
 
+/// 마지막 목록 읽기에서 빠진 파일(파일 이름, 이유). 홈 화면이 조용히 빼지 않고 알려 준다
+static SKIPPED: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+#[tauri::command]
+fn skipped_projects() -> Vec<(String, String)> {
+    SKIPPED.lock().map(|v| v.clone()).unwrap_or_default()
+}
+
 #[tauri::command]
 fn list_projects(app: AppHandle, state: State<AppState>) -> R<Vec<Entry>> {
     let dir = library_dir(&app)?;
@@ -168,6 +176,8 @@ fn list_projects(app: AppHandle, state: State<AppState>) -> R<Vec<Entry>> {
     let mut map: HashMap<String, PathBuf> = HashMap::new();
     let mut used: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut complete = true;
+    let mut skipped: Vec<(String, String)> = Vec::new();
+    let fname = |p: &Path| p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
     for item in fs::read_dir(&dir).map_err(err)?.flatten() {
         let path = item.path();
         if !is_project_file(&path) {
@@ -175,15 +185,25 @@ fn list_projects(app: AppHandle, state: State<AppState>) -> R<Vec<Entry>> {
         }
         let Ok(text) = read_limited(&path) else {
             complete = false;
+            skipped.push((fname(&path), "읽을 수 없음(너무 크거나 권한 없음)".into()));
             continue;
         };
-        let Some((v, id)) = project_id_of(&text) else { continue };
+        let Some((v, id)) = project_id_of(&text) else {
+            let why = match serde_json::from_str::<Value>(&text) {
+                Ok(v) if v["project"]["id"].is_string() => "프로젝트 id에 영문·숫자·_ 외의 글자가 있음",
+                Ok(_) => "One Simulation 프로젝트 파일이 아님",
+                Err(_) => "파일이 깨졌거나 JSON이 아님",
+            };
+            skipped.push((fname(&path), why.into()));
+            continue;
+        };
         for o in v["project"]["objects"].as_array().into_iter().flatten() {
             if let Some(k) = o["modelKey"].as_str() {
                 used.insert(k.to_string());
             }
         }
         if map.contains_key(&id) {
+            skipped.push((fname(&path), "다른 파일과 같은 프로젝트(사본)".into()));
             continue; // Finder에서 복사한 같은 id의 사본은 "프로젝트 파일 열기"로 가져오면 새 프로젝트가 된다
         }
         let project = &v["project"];
@@ -196,6 +216,9 @@ fn list_projects(app: AppHandle, state: State<AppState>) -> R<Vec<Entry>> {
             file: path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(),
         });
         map.insert(id, path);
+    }
+    if let Ok(mut s) = SKIPPED.lock() {
+        *s = skipped;
     }
     if complete {
         prune_models(&dir, &used);   // 휴지통(.trash)으로 간 프로젝트의 모델 조각도 하루 뒤 지워진다(파일 자체엔 모델이 다 들어 있다)
@@ -587,6 +610,7 @@ fn mac_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     let info = app.package_info();
     let about = AboutMetadata { name: Some(info.name.clone()), version: Some(info.version.to_string()), ..Default::default() };
     let quit = MenuItem::with_id(app, "quit", format!("{} 종료", info.name), true, Some("CmdOrCtrl+Q"))?;
+    let item = |id: &str, text: &str, key: Option<&str>| MenuItem::with_id(app, id, text, true, key);
     Menu::with_items(
         app,
         &[
@@ -603,17 +627,33 @@ fn mac_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
                     &PredefinedMenuItem::hide_others(app, Some("기타 가리기"))?,
                     &PredefinedMenuItem::show_all(app, Some("모두 보기"))?,
                     &PredefinedMenuItem::separator(app)?,
+                    &item("update", "업데이트 확인…", None)?,
+                    &PredefinedMenuItem::separator(app)?,
                     &quit,
                 ],
             )?,
-            &Submenu::with_items(app, "파일", true, &[&PredefinedMenuItem::close_window(app, Some("창 닫기"))?])?,
+            &Submenu::with_items(
+                app,
+                "파일",
+                true,
+                &[
+                    &item("new", "새 프로젝트", Some("CmdOrCtrl+N"))?,
+                    &item("open", "프로젝트 파일 열기…", Some("CmdOrCtrl+O"))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &item("save", "저장", Some("CmdOrCtrl+S"))?,
+                    &item("export", "프로젝트 파일 내보내기…", Some("CmdOrCtrl+Shift+S"))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::close_window(app, Some("창 닫기"))?,
+                ],
+            )?,
             &Submenu::with_items(
                 app,
                 "편집",
                 true,
                 &[
-                    &PredefinedMenuItem::undo(app, Some("실행 취소"))?,
-                    &PredefinedMenuItem::redo(app, Some("다시 실행"))?,
+                    // 앱의 실행 취소(씬 편집). 입력칸에 커서가 있으면 웹뷰가 그 입력칸의 실행 취소로 돌린다
+                    &item("undo", "실행 취소", Some("CmdOrCtrl+Z"))?,
+                    &item("redo", "다시 실행", Some("CmdOrCtrl+Shift+Z"))?,
                     &PredefinedMenuItem::separator(app)?,
                     &PredefinedMenuItem::cut(app, Some("오려두기"))?,
                     &PredefinedMenuItem::copy(app, Some("복사하기"))?,
@@ -633,8 +673,23 @@ fn mac_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
                     &PredefinedMenuItem::close_window(app, Some("창 닫기"))?,
                 ],
             )?,
+            &Submenu::with_items(app, "도움말", true, &[&item("keys", "단축키 보기", Some("CmdOrCtrl+/"))?])?,
         ],
     )
+}
+
+/// 메뉴의 "프로젝트 파일 열기…": 고른 파일은 Finder에서 연 파일과 같은 길(대기 목록 → read_external)로 연다
+#[cfg(target_os = "macos")]
+fn open_from_menu(app: &AppHandle) {
+    let handle = app.clone();
+    app.dialog().file().set_title("프로젝트 파일 열기").add_filter("One Simulation 프로젝트", &["onesim", "json"]).pick_file(move |picked| {
+        use tauri::Emitter;
+        let Some(path) = picked.and_then(|p| p.into_path().ok()) else { return };
+        if let Ok(mut pending) = handle.state::<AppState>().pending.lock() {
+            pending.push(path.to_string_lossy().into_owned());
+        }
+        let _ = handle.emit("open-file", ());
+    });
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -642,8 +697,14 @@ pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = builder.menu(mac_menu).on_menu_event(|app, ev| {
-        if ev.id() == "quit" {
-            request_quit(app);
+        use tauri::Emitter;
+        match ev.id().as_ref() {
+            "quit" => request_quit(app),
+            "open" => open_from_menu(app),
+            id @ ("new" | "save" | "export" | "undo" | "redo" | "keys" | "update") => {
+                let _ = app.emit("menu", id);
+            }
+            _ => {}
         }
     });
     builder
@@ -665,6 +726,7 @@ pub fn run() {
             choose_library,
             reveal_library,
             list_projects,
+            skipped_projects,
             read_project,
             write_project,
             write_project_split,
