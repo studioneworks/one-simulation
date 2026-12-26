@@ -278,10 +278,11 @@ pub(crate) enum Fmt {
     Bgra = 2,
 }
 
-/// 프레임을 MAX_W×MAX_H 안으로 줄이면서 위아래를 뒤집어(텍스처 좌표계) 머리글과 함께 담는다.
+/// 프레임을 MAX_W×MAX_H 안으로 줄여 머리글과 함께 담는다. `flip`이면 위아래를 뒤집는다(위에서부터 저장된
+/// NDI 프레임 → 텍스처 좌표계). Syphon(IOSurface)은 이미 아래에서부터 저장돼 있어 뒤집지 않는다.
 /// 줄일 때는 가장 가까운 픽셀을 고른다(정수 배로만 줄이면 1920×1200을 1080 안에 넣을 때 960×600이 되어 버린다).
 /// UYVY는 두 픽셀(U Y0 V Y1) 묶음 단위로 고른다. 알파는 버린다(255).
-pub(crate) fn pack(src: &[u8], w: usize, h: usize, stride: usize, fmt: Fmt) -> Option<Vec<u8>> {
+pub(crate) fn pack(src: &[u8], w: usize, h: usize, stride: usize, fmt: Fmt, flip: bool) -> Option<Vec<u8>> {
     let yuv = fmt == Fmt::Uyvy;
     let bpp = if yuv { 2 } else { 4 };
     if w == 0 || h == 0 || w > 16384 || h > 16384 || stride < w * bpp || stride > w * 8 || (yuv && w < 2) || src.len() < stride * (h - 1) + w * bpp {
@@ -300,7 +301,10 @@ pub(crate) fn pack(src: &[u8], w: usize, h: usize, stride: usize, fmt: Fmt) -> O
     out[4..8].copy_from_slice(&(oh as u32).to_le_bytes());
     out[12..16].copy_from_slice(&(fmt as u32).to_le_bytes());
     let body = &mut out[HEAD..];
-    let rows = |oy: usize| (oh - 1 - oy) * row_bytes..(oh - oy) * row_bytes;
+    let rows = |oy: usize| {
+        let r = if flip { oh - 1 - oy } else { oy };
+        r * row_bytes..(r + 1) * row_bytes
+    };
     if ow == w {
         for oy in 0..oh {
             let sy = oy * h / oh;
@@ -356,7 +360,7 @@ unsafe fn store(frame: &Mutex<Frame>, v: &VideoFrameV2) {
     }
     let (w, h, stride) = (v.xres as usize, v.yres as usize, v.line_stride_in_bytes as usize);
     let src = std::slice::from_raw_parts(v.p_data, stride * h);
-    if let Some(out) = pack(src, w, h, stride, fmt) {
+    if let Some(out) = pack(src, w, h, stride, fmt, true) {
         put(frame, out);
     }
 }
