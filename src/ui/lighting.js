@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { h, icon, I, fill, toast, armed } from './dom.js';
-import { LIGHT_TYPES, MAX_LIGHTS, GOBOS, EXPOSURE, candela, kelvinToHex } from '../scene/lights.js';
+import { LIGHT_TYPES, MAX_LIGHTS, GOBOS, EXPOSURE, WORK_LUX, candela, kelvinToHex } from '../scene/lights.js';
 import { newLight, uid } from '../store.js';
 import { dropKeys } from '../scene/show.js';
 
@@ -162,7 +162,9 @@ export function createLighting(c) {
         h('label.check', h('input', { type: 'checkbox', checked: s.lighting !== false, onchange: (e) => c.setSettings({ lighting: e.target.checked }, false) }), '조명 반영'),
         c.slider('작업등 (전체 밝기)', s.work ?? 100, { min: 0, max: 100, step: 1, unit: '%', onInput: (v) => c.setSettings({ work: v }, false) }),
         c.slider('노출 (흰 면이 꽉 차는 조도)', s.exposure || EXPOSURE, { min: 100, max: 5000, step: 50, unit: 'lx', onInput: (v) => c.setSettings({ exposure: v }, false) }),
-        h('p.muted.small', '카메라 노출과 같습니다. 조명이 전부 하얗게 날아가면 올리고, 어두우면 내리세요. 조명에만 적용되고 프로젝터 화면에는 영향이 없습니다.'),
+        h('p.muted.small', '카메라 노출과 같습니다. 조명이 전부 하얗게 날아가면 올리고, 어두우면 내리세요. 조명에만 적용되고 프로젝터 화면에는 영향이 없습니다. 실제 밝기 보기에서는 노출 대신 장면 분석의 기준 밝기를 씁니다.'),
+        c.slider('작업등 100%의 조도 (실제 밝기 보기)', s.workLux ?? WORK_LUX, { min: 0, max: 2000, step: 10, unit: 'lx', onInput: (v) => c.setSettings({ workLux: v }, false) }),
+        h('p.muted.small', `실제 밝기 보기에서 작업등이 흰 면에 주는 조도입니다. 기본 ${WORK_LUX} lx는 대표값이니 현장에서 작업등만 켜고 조도계로 잰 값을 넣으세요.`),
         h('p.muted.small', '작업등은 무대 전체를 고르게 밝히는 편집용 빛입니다. 낮출수록 넣은 조명만 남아 공연 상태에 가까워집니다. 무대 뷰(V)에서는 작업등이 꺼지고, 조명을 하나라도 넣으면 그 조명만으로 무대를 비춥니다.')),
       h('div.sec', h('div.sec-head', h('span', '지금 상태')),
         h('dl.spec', h('dt', '조명'), h('dd', `${n} / ${MAX_LIGHTS}대`), h('dt', '그림자 조명'), h('dd', `${shadows}대`)),

@@ -367,6 +367,7 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
     if (FILE_TYPES.includes(o.type)) c.modelKey = o.modelKey;
     if (o.type === 'image') c.size = vec(o.size, 2, [20, 15], 0.1, 2000);
     if (o.type !== 'ground' && typeof o.gain === 'number') c.gain = num(o.gain, 1, 0.1, 5);
+    if (o.type !== 'ground' && typeof o.halfGain === 'number' && o.halfGain > 0) c.halfGain = num(o.halfGain, 30, 5, 85);   // 반게인 각도(°), 제조사 값
     if (['plane', 'box', 'model'].includes(o.type) && Object.prototype.hasOwnProperty.call(SCREENS, o.screen)) { c.screen = o.screen; if (SCREENS[o.screen].adjustable && typeof o.trans === 'number') c.trans = num(o.trans, SCREENS[o.screen].trans, 0, 0.95); }
     const col = color(o.color, null); if (col) c.color = col;
     if (typeof o.material === 'string' && Object.prototype.hasOwnProperty.call(MATERIALS, o.material) && !['venue', 'image', 'actor', 'sample-building'].includes(o.type)) c.material = o.material;
@@ -409,6 +410,7 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
       edge: num(p.edge, EDGE_DEFAULT, 30, 100),
       picMode: PIC_MODES[p.picMode] ? p.picMode : PIC_MODE_DEFAULT,
       hours: num(p.hours, 0, 0, 100000),
+      ...(typeof p.calib === 'number' && p.calib > 0 && p.calib !== 1 ? { calib: num(p.calib, 1, 0.1, 5) } : {}),   // 현장 측정 조도에 맞춘 보정 배율
       color: color(p.color, PROJECTOR_COLORS[into.length % PROJECTOR_COLORS.length]),
       visible: p.visible !== false,
     };
@@ -524,6 +526,7 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
     maxLux: optNum(st.maxLux, 1, 1e7), maxPx: optNum(st.maxPx, 0.1, 1000), target: optNum(st.target, 1, 1e7),
     devRange: num(st.devRange, 50, 5, 200), ambient: num(st.ambient, 0, 0, 1e6), showPoints: st.showPoints !== false, falloff: st.falloff !== false, blend: st.blend === true, showDims: st.showDims !== false, showEdges: st.showEdges !== false, showFrustum: st.showFrustum !== false,
     lighting: st.lighting !== false, work: num(st.work, 100, 0, 100), exposure: num(st.exposure, 800, 50, 20000),
+    real: st.real === true, refLux: num(st.refLux, 150, 10, 5000), workLux: num(st.workLux, 200, 0, 5000),
   };
   if (!out.objects.some((o) => o.type === 'ground')) out.objects.unshift({ id: uid(), type: 'ground', name: '바닥', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, size: [80, 80], visible: true });
   return out;
