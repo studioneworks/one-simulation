@@ -5,6 +5,7 @@ export const DESKTOP = !!T?.core?.invoke;
 const invoke = (cmd, args) => T.core.invoke(cmd, args);
 
 let index = [];              // [{ id, name, updated, projectors, thumb, file }]
+let skipped = [];            // 라이브러리에서 읽지 못해 뺀 파일 [[파일 이름, 이유]]
 let library = '';
 const timers = new Map();    // id → 지연 저장 타이머
 const queued = new Map();    // id → { project, thumb }
@@ -87,9 +88,13 @@ export const desk = {
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.flushAll(); });
   },
 
+  /** 마지막 목록 읽기에서 빠진 파일 [[파일 이름, 이유]] */
+  skipped() { return skipped; },
+
   async refresh() {
     await this.flushAll();
     try { index = await invoke('list_projects'); } catch { index = []; }
+    try { skipped = await invoke('skipped_projects'); } catch { skipped = []; }
     return index;
   },
 

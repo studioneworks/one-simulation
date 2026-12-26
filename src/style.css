@@ -578,3 +578,9 @@ html.touch .vchip, html.touch .vplay { height: 38px; padding: 0 14px; }
   .editor.hide-right:not(.present):not(.viewer) .body { grid-template-columns: 200px 1fr; }
   .editor.hide-left.hide-right:not(.present):not(.viewer) .body { grid-template-columns: 1fr; }
 }
+
+/* 데스크톱: 프로젝트 폴더에서 읽지 못한 파일 안내 */
+.libwarn { margin: 0 0 14px; padding: 10px 12px; border: 1px solid rgba(255, 190, 80, .45); background: rgba(255, 190, 80, .08); border-radius: 8px; font-size: 12.5px; line-height: 1.5; }
+.libwarn ul { margin: 6px 0; padding-left: 18px; }
+.libwarn code { font-size: 12px; word-break: break-all; }
+.libwarn-hint { opacity: .75; }

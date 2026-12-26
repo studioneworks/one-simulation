@@ -161,6 +161,14 @@ fn reveal_library(app: AppHandle) -> R<()> {
     Ok(())
 }
 
+/// 마지막 목록 읽기에서 빠진 파일(파일 이름, 이유). 홈 화면이 조용히 빼지 않고 알려 준다
+static SKIPPED: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+#[tauri::command]
+fn skipped_projects() -> Vec<(String, String)> {
+    SKIPPED.lock().map(|v| v.clone()).unwrap_or_default()
+}
+
 #[tauri::command]
 fn list_projects(app: AppHandle, state: State<AppState>) -> R<Vec<Entry>> {
     let dir = library_dir(&app)?;
@@ -168,6 +176,8 @@ fn list_projects(app: AppHandle, state: State<AppState>) -> R<Vec<Entry>> {
     let mut map: HashMap<String, PathBuf> = HashMap::new();
     let mut used: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut complete = true;
+    let mut skipped: Vec<(String, String)> = Vec::new();
+    let fname = |p: &Path| p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
     for item in fs::read_dir(&dir).map_err(err)?.flatten() {
         let path = item.path();
         if !is_project_file(&path) {
@@ -175,15 +185,25 @@ fn list_projects(app: AppHandle, state: State<AppState>) -> R<Vec<Entry>> {
         }
         let Ok(text) = read_limited(&path) else {
             complete = false;
+            skipped.push((fname(&path), "읽을 수 없음(너무 크거나 권한 없음)".into()));
             continue;
         };
-        let Some((v, id)) = project_id_of(&text) else { continue };
+        let Some((v, id)) = project_id_of(&text) else {
+            let why = match serde_json::from_str::<Value>(&text) {
+                Ok(v) if v["project"]["id"].is_string() => "프로젝트 id에 영문·숫자·_ 외의 글자가 있음",
+                Ok(_) => "One Simulation 프로젝트 파일이 아님",
+                Err(_) => "파일이 깨졌거나 JSON이 아님",
+            };
+            skipped.push((fname(&path), why.into()));
+            continue;
+        };
         for o in v["project"]["objects"].as_array().into_iter().flatten() {
             if let Some(k) = o["modelKey"].as_str() {
                 used.insert(k.to_string());
             }
         }
         if map.contains_key(&id) {
+            skipped.push((fname(&path), "다른 파일과 같은 프로젝트(사본)".into()));
             continue; // Finder에서 복사한 같은 id의 사본은 "프로젝트 파일 열기"로 가져오면 새 프로젝트가 된다
         }
         let project = &v["project"];
@@ -196,6 +216,9 @@ fn list_projects(app: AppHandle, state: State<AppState>) -> R<Vec<Entry>> {
             file: path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(),
         });
         map.insert(id, path);
+    }
+    if let Ok(mut s) = SKIPPED.lock() {
+        *s = skipped;
     }
     if complete {
         prune_models(&dir, &used);   // 휴지통(.trash)으로 간 프로젝트의 모델 조각도 하루 뒤 지워진다(파일 자체엔 모델이 다 들어 있다)
@@ -703,6 +726,7 @@ pub fn run() {
             choose_library,
             reveal_library,
             list_projects,
+            skipped_projects,
             read_project,
             write_project,
             write_project_split,
