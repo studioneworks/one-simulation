@@ -41,6 +41,12 @@ jobs:
           W="$RUNNER_TEMP/ndi"
           mkdir -p "$W/payload"
           curl -fsSL --retry 3 -o "$W/ndi.pkg" https://downloads.ndi.tv/SDK/NDI_SDK_Mac/Install_NDI_SDK_v6_Apple.pkg
+          # 받은 설치 파일이 Apple이 발급한 NDI(Vizrt/NewTek) 개발자 인증서로 서명됐는지 확인한다.
+          # 주소가 늘 최신판을 가리켜 체크섬을 고정할 수 없으므로, 서명으로 위조·변조된 파일을 막는다
+          SIG="$(pkgutil --check-signature "$W/ndi.pkg" || true)"
+          echo "$SIG"
+          echo "$SIG" | grep -q 'signed by a developer certificate issued by Apple' || { echo "::error::NDI SDK 설치 파일의 서명을 확인하지 못했습니다."; exit 1; }
+          echo "$SIG" | grep -qiE '1\. Developer ID Installer: .*(NDI|Vizrt|NewTek)' || { echo "::error::NDI SDK 설치 파일의 서명자가 NDI(Vizrt/NewTek)가 아닙니다."; exit 1; }
           pkgutil --expand "$W/ndi.pkg" "$W/pkg"
           for p in "$W"/pkg/*.pkg/Payload; do (cd "$W/payload" && gunzip -dc "$p" | cpio -i --quiet); done
           SDK="$(find "$W/payload" -maxdepth 3 -type d -name 'NDI SDK for Apple' | head -1)"
@@ -96,4 +102,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v$(node -p "require('./package.json').version")"
+          # 같은 버전 릴리스에 이미 .ipa가 있으면 push로는 덮어쓰지 않는다(직접 실행하면 덮어쓴다)
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx 'One-Simulation-iPad-unsigned.ipa'; then
+            echo "::notice::$TAG 릴리스에 .ipa가 이미 있어 올리지 않습니다."; exit 0
+          fi
           gh release upload "$TAG" out/*.ipa --clobber || echo "::warning::Release $TAG 가 아직 없어 .ipa 를 올리지 못했습니다. Artifacts 에서 받을 수 있습니다."

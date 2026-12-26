@@ -1,7 +1,10 @@
 name: Build Mac app
 
 # main에 앱 관련 변경이 올라오면 유니버설(.dmg, Apple Silicon + Intel) 앱을 빌드해
-# package.json 버전의 Release(v<버전>)에 올린다(같은 버전이면 파일만 교체).
+# package.json 버전의 Release(v<버전>)에 올린다.
+# 같은 버전의 릴리스에 dmg·업데이트 파일이 이미 다 있으면 main push로는 빌드하지 않는다(버전을 안 올린 병합이
+# 이미 받은 사람들의 업데이트 파일을 덮어쓰지 않게). 파일이 빠진 릴리스는 채우고, 일부러 다시 올리려면
+# workflow_dispatch에서 republish를 켠다.
 on:
   push:
     branches: [main]
@@ -11,6 +14,10 @@ on:
       runner:
         description: 빌드 서버 (macOS arm64 대기열이 막혔을 때 macos-15-intel)
         default: macos-latest
+      republish:
+        description: 같은 버전의 릴리스 파일이 이미 있어도 다시 빌드해 덮어쓰기
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -20,7 +27,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.r.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: r
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPUBLISH: ${{ inputs.republish && 'true' || 'false' }}
+        run: |
+          TAG="v$(node -p "require('./package.json').version")"
+          skip=false
+          if [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$REPUBLISH" != "true" ]; then
+            assets="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null || true)"
+            have() { printf '%s\n' "$assets" | grep -qx "$1"; }
+            if have One-Simulation-mac-universal.dmg && have One-Simulation.app.tar.gz && have latest.json; then
+              skip=true
+              echo "::notice::$TAG 릴리스에 맥 파일이 이미 다 있어 빌드를 건너뜁니다. 새로 내려면 버전을 올리거나 republish로 실행하세요."
+            fi
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
   macos:
+    needs: check
+    if: needs.check.outputs.skip != 'true'
     runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 45
     steps:

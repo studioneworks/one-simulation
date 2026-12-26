@@ -587,6 +587,7 @@ fn mac_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     let info = app.package_info();
     let about = AboutMetadata { name: Some(info.name.clone()), version: Some(info.version.to_string()), ..Default::default() };
     let quit = MenuItem::with_id(app, "quit", format!("{} 종료", info.name), true, Some("CmdOrCtrl+Q"))?;
+    let item = |id: &str, text: &str, key: Option<&str>| MenuItem::with_id(app, id, text, true, key);
     Menu::with_items(
         app,
         &[
@@ -603,17 +604,33 @@ fn mac_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
                     &PredefinedMenuItem::hide_others(app, Some("기타 가리기"))?,
                     &PredefinedMenuItem::show_all(app, Some("모두 보기"))?,
                     &PredefinedMenuItem::separator(app)?,
+                    &item("update", "업데이트 확인…", None)?,
+                    &PredefinedMenuItem::separator(app)?,
                     &quit,
                 ],
             )?,
-            &Submenu::with_items(app, "파일", true, &[&PredefinedMenuItem::close_window(app, Some("창 닫기"))?])?,
+            &Submenu::with_items(
+                app,
+                "파일",
+                true,
+                &[
+                    &item("new", "새 프로젝트", Some("CmdOrCtrl+N"))?,
+                    &item("open", "프로젝트 파일 열기…", Some("CmdOrCtrl+O"))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &item("save", "저장", Some("CmdOrCtrl+S"))?,
+                    &item("export", "프로젝트 파일 내보내기…", Some("CmdOrCtrl+Shift+S"))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::close_window(app, Some("창 닫기"))?,
+                ],
+            )?,
             &Submenu::with_items(
                 app,
                 "편집",
                 true,
                 &[
-                    &PredefinedMenuItem::undo(app, Some("실행 취소"))?,
-                    &PredefinedMenuItem::redo(app, Some("다시 실행"))?,
+                    // 앱의 실행 취소(씬 편집). 입력칸에 커서가 있으면 웹뷰가 그 입력칸의 실행 취소로 돌린다
+                    &item("undo", "실행 취소", Some("CmdOrCtrl+Z"))?,
+                    &item("redo", "다시 실행", Some("CmdOrCtrl+Shift+Z"))?,
                     &PredefinedMenuItem::separator(app)?,
                     &PredefinedMenuItem::cut(app, Some("오려두기"))?,
                     &PredefinedMenuItem::copy(app, Some("복사하기"))?,
@@ -633,8 +650,23 @@ fn mac_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
                     &PredefinedMenuItem::close_window(app, Some("창 닫기"))?,
                 ],
             )?,
+            &Submenu::with_items(app, "도움말", true, &[&item("keys", "단축키 보기", Some("CmdOrCtrl+/"))?])?,
         ],
     )
+}
+
+/// 메뉴의 "프로젝트 파일 열기…": 고른 파일은 Finder에서 연 파일과 같은 길(대기 목록 → read_external)로 연다
+#[cfg(target_os = "macos")]
+fn open_from_menu(app: &AppHandle) {
+    let handle = app.clone();
+    app.dialog().file().set_title("프로젝트 파일 열기").add_filter("One Simulation 프로젝트", &["onesim", "json"]).pick_file(move |picked| {
+        use tauri::Emitter;
+        let Some(path) = picked.and_then(|p| p.into_path().ok()) else { return };
+        if let Ok(mut pending) = handle.state::<AppState>().pending.lock() {
+            pending.push(path.to_string_lossy().into_owned());
+        }
+        let _ = handle.emit("open-file", ());
+    });
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -642,8 +674,14 @@ pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = builder.menu(mac_menu).on_menu_event(|app, ev| {
-        if ev.id() == "quit" {
-            request_quit(app);
+        use tauri::Emitter;
+        match ev.id().as_ref() {
+            "quit" => request_quit(app),
+            "open" => open_from_menu(app),
+            id @ ("new" | "save" | "export" | "undo" | "redo" | "keys" | "update") => {
+                let _ = app.emit("menu", id);
+            }
+            _ => {}
         }
     });
     builder
