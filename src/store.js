@@ -176,6 +176,95 @@ export function seoul101Project() {
   return p;
 }
 
+/** 서울씨어터 202: 프로시니엄 극장(무대탑·옆무대·뒷무대·객석 11줄 202석). 좌표 기준은 venues.js의 SEOUL202 */
+export function seoul202Project() {
+  const p = blankProject('서울씨어터 202');
+  p.objects[0].size = [50, 50];
+  p.objects[0].pos = [0, -0.9, 0];
+  p.objects.push({ id: uid(), type: 'venue', venue: 'seoul-theater-202', name: '극장 (무대탑·배튼·갤러리·객석)', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, visible: true });
+  // 극장 보유 백막(13 × 6m, 기술정보 PDF). 어느 배튼에 거는지는 공연마다 달라 S15(z −6.04)에 걸린 예시로 둔다
+  p.objects.push({ id: uid(), type: 'plane', name: '백막 13×6m (S15에 건 예시)', size: [13, 6], pos: [0, 0, -6.06], rot: [0, 0, 0], scale: 1, visible: true, color: '#ecebe6' });
+  // 프로젝터 자리는 도면에 없다. 객석 맨 뒤(11열 뒤) 가운데에 둔 예시
+  p.projectors.push(newProjector(p, {
+    name: '객석 뒤 프로젝터 (예시 위치)', modelId: 'epson-eb-l1755u', lensId: 'ELPLM15', tr: 2.1, shiftV: 0,
+    pos: [0, 5.4, 12.8], rot: [-6, 0, 0],
+  }));
+  p.views = [
+    { id: uid(), name: '객석 가운데 (6열)', pos: [0.5, 1.7 + 1.15, 7.6], target: [0, 2.5, -6] },
+    { id: uid(), name: '객석 맨 앞 (1열)', pos: [2.0, -0.6 + 1.15, 3.2], target: [0, 2.8, -6] },
+    { id: uid(), name: '객석 맨 뒤 (11열)', pos: [3.0, 4.0 + 1.15, 12.2], target: [0, 2, -6] },
+    { id: uid(), name: '위에서', pos: [0, 36, 2], target: [0, 0, 1.5] },
+    { id: uid(), name: '무대에서 본 객석', pos: [2.5, 2.5, -3], target: [-0.5, 2, 10] },
+    { id: uid(), name: '밖에서 비스듬히', pos: [34, 26, 30], target: [0, 3, 0] },
+  ];
+  p.report = { venue: '서울씨어터 202', notes: '극장 모델은 서울연극창작센터가 공개한 무대기계장치 평면도(MS-004-1)·단면도(MS-003) DWG와 극장기술정보 PDF에서 옮김. 객석 11줄 202석(휠체어석 3 별도), 단 높이는 단면도 값.\n가정값: 백막 위치(S15), 프로젝터 위치·기종(도면에 없음), 옆무대 깊이·뒷무대 폭, 객석 위 걸이대 높이 6.8m, 배튼 높이(상한 12.5m에 올린 상태). 배튼은 전동이라 실제 높이는 바뀜.' };
+  p.settings.mode = 'absolute';
+  return p;
+}
+
+/** 연희예술극장: 가변형 평무대 공간(층고 4.9m, 조명 파이프 19개). 좌표 기준은 venues.js의 YEONHEE */
+export function yeonheeProject() {
+  const p = blankProject('연희예술극장');
+  p.objects[0].size = [50, 50];
+  p.objects[0].pos = [0, -0.25, 0];
+  p.objects.push({ id: uid(), type: 'venue', venue: 'yeonhee-art-theater', name: '극장 (벽·기둥·조명 파이프)', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, visible: true });
+  // 큰 방 왼쪽 끝 벽(도면 x 12196, 폭 약 7.4m)을 투사면 예시로 둔다. 벽 바로 앞 0.02m
+  p.objects.push({ id: uid(), type: 'plane', name: '끝벽 투사면 (예시)', size: [7.0, 4.0], pos: [-2.0, 0.4, -5.42], rot: [0, 0, 0], scale: 1, visible: true, color: '#e4e2dc' });
+  p.projectors.push(newProjector(p, {
+    name: '프로젝터 (예시 위치)', modelId: 'epson-eb-l1755u', lensId: 'ELPLM15', tr: 1.6, shiftV: 0,
+    pos: [-2.0, 2.6, 5.0], rot: [-2, 0, 0],
+  }));
+  p.views = [
+    { id: uid(), name: '조정실 쪽에서', pos: [-1.5, 1.6, 4.5], target: [-1.5, 1.6, -5] },
+    { id: uid(), name: '위에서', pos: [3, 32, 1], target: [3, 0, 1] },
+    { id: uid(), name: '밖에서 비스듬히', pos: [-16, 13, 15], target: [2, 1.5, 0] },
+  ];
+  p.report = { venue: '연희예술극장', notes: '극장 모델은 연희예술극장이 공유한 도면(소극장 협회, 2022-10-09) DWG의 평면도·측면도·회로도에서 옮김. 층고 4.9m, 조명 파이프 높이 4.139m.\n관객 방향은 고정 객석이 없어 조정실 쪽에 앉는다고 둠(카탈로그 21쪽 사진과 맞음, 덧마루 객석 80석). 가정값:, 투사면·프로젝터 위치(예시), 분장실 칸막이 높이 2.4m. 측면도의 2.479m 높이 2층 바닥은 위치가 불분명해 넣지 않음.' };
+  p.settings.mode = 'absolute';
+  return p;
+}
+
+export function bogwangProject() {
+  const p = blankProject('보광극장');
+  p.objects[0].size = [40, 40];
+  p.objects[0].pos = [0, -0.25, 0];
+  p.objects.push({ id: uid(), type: 'venue', venue: 'bogwang-theater', name: '극장 (벽·객석 단·조명 파이프)', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, visible: true });
+  // 무대 끝벽(폭 4.8m)을 투사면 예시로 둔다. 천장이 2.5m라 화면 높이는 2.2m까지
+  p.objects.push({ id: uid(), type: 'plane', name: '끝벽 투사면 (예시)', size: [4.4, 2.2], pos: [0, 0.15, -8.98], rot: [0, 0, 0], scale: 1, visible: true, color: '#e4e2dc' });
+  p.projectors.push(newProjector(p, {
+    name: '프로젝터 (예시: 객석 앞 파이프)', modelId: 'epson-eb-l1755u', lensId: 'ELPLM15', tr: 1.9, shiftV: 0,
+    pos: [0, 2.15, -0.67], rot: [-6, 0, 0],
+  }));
+  p.views = [
+    { id: uid(), name: '가운데 줄', pos: [-0.3, 1.25, 2.6], target: [0, 1.1, -9] },
+    { id: uid(), name: '위에서', pos: [0.5, 24, -2], target: [0.5, 0, -2.2] },
+    { id: uid(), name: '밖에서 비스듬히', pos: [-12, 10, 9], target: [0.5, 1, -2.5] },
+  ];
+  p.report = { venue: '보광극장', notes: '극장 모델은 보광극장 홈페이지 기술자료(https://bktheater.com/posts/1)의 무대 평면도·조명 도면 그림에서 옮김. 두 그림은 축척이 정확하지 않아 적힌 치수를 먼저 쓰고, 조명 파이프 위치는 조명 도면에서 잼(±0.2m 안팎).\n가정값: 객석 단 높이(한 칸 0.22m), 파이프 높이 2.35m, 천장 보 깊이 0.25m, 투사면·프로젝터 위치(예시). 평면도의 객석 폭 4,500은 옆 치수와 맞지 않아 4.1m로 둠.' };
+  p.settings.mode = 'absolute';
+  return p;
+}
+
+export function arkoSmallProject() {
+  const p = blankProject('아르코예술극장 소극장');
+  p.objects[0].size = [50, 50];
+  p.objects[0].pos = [0, -0.25, 0];
+  p.objects.push({ id: uid(), type: 'venue', venue: 'arko-small', name: '극장 (벽·그리드·객석 영역)', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, visible: true });
+  p.objects.push({ id: uid(), type: 'plane', name: '무대 뒤 벽 투사면 (예시)', size: [8.0, 4.5], pos: [0, 0.2, -10.01], rot: [0, 0, 0], scale: 1, visible: true, color: '#e4e2dc' });
+  p.projectors.push(newProjector(p, {
+    name: '프로젝터 (예시 위치)', modelId: 'epson-eb-l1755u', lensId: 'ELPLM15', tr: 1.7, shiftV: 0,
+    pos: [0, 4.4, 3.5], rot: [-7, 0, 0],
+  }));
+  p.views = [
+    { id: uid(), name: '객석 가운데', pos: [-0.7, 1.2, 2.6], target: [0, 2, -10] },
+    { id: uid(), name: '위에서', pos: [0, 30, -2], target: [0, 0, -2.3] },
+    { id: uid(), name: '밖에서 비스듬히', pos: [-18, 15, 16], target: [0, 1.5, -2.5] },
+  ];
+  p.report = { venue: '아르코예술극장 소극장', notes: '극장 모델은 아르코예술극장 공연장 누리집의 소극장 무대 평면도·단면도 DWG에서 옮김. 높이 4.9m, 그리드 칸 0.55m(파이프 간격 0.603m).\n도면에 없는 것: 객석 단의 줄 수와 높이(영역만 표시), 조명 발코니 위치. 가정값: 그리드 높이 4.85m, 투사면·프로젝터 위치(예시).' };
+  p.settings.mode = 'absolute';
+  return p;
+}
+
 // ── IndexedDB (가져온 모델 파일) ─────────────────────────
 function idb() {
   return new Promise((res, rej) => {
