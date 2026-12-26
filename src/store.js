@@ -245,6 +245,26 @@ export function bogwangProject() {
   return p;
 }
 
+export function arkoSmallProject() {
+  const p = blankProject('아르코예술극장 소극장');
+  p.objects[0].size = [50, 50];
+  p.objects[0].pos = [0, -0.25, 0];
+  p.objects.push({ id: uid(), type: 'venue', venue: 'arko-small', name: '극장 (벽·그리드·객석 영역)', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, visible: true });
+  p.objects.push({ id: uid(), type: 'plane', name: '무대 뒤 벽 투사면 (예시)', size: [8.0, 4.5], pos: [0, 0.2, -10.01], rot: [0, 0, 0], scale: 1, visible: true, color: '#e4e2dc' });
+  p.projectors.push(newProjector(p, {
+    name: '프로젝터 (예시 위치)', modelId: 'epson-eb-l1755u', lensId: 'ELPLM15', tr: 1.7, shiftV: 0,
+    pos: [0, 4.4, 3.5], rot: [-7, 0, 0],
+  }));
+  p.views = [
+    { id: uid(), name: '객석 가운데', pos: [-0.7, 1.2, 2.6], target: [0, 2, -10] },
+    { id: uid(), name: '위에서', pos: [0, 30, -2], target: [0, 0, -2.3] },
+    { id: uid(), name: '밖에서 비스듬히', pos: [-18, 15, 16], target: [0, 1.5, -2.5] },
+  ];
+  p.report = { venue: '아르코예술극장 소극장', notes: '극장 모델은 아르코예술극장 공연장 누리집의 소극장 무대 평면도·단면도 DWG에서 옮김. 높이 4.9m, 그리드 칸 0.55m(파이프 간격 0.603m).\n도면에 없는 것: 객석 단의 줄 수와 높이(영역만 표시), 조명 발코니 위치. 가정값: 그리드 높이 4.85m, 투사면·프로젝터 위치(예시).' };
+  p.settings.mode = 'absolute';
+  return p;
+}
+
 // ── IndexedDB (가져온 모델 파일) ─────────────────────────
 function idb() {
   return new Promise((res, rej) => {
