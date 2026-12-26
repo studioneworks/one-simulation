@@ -34,7 +34,7 @@ mod mac {
             return;
         }
         let src = std::slice::from_raw_parts(data, stride * h);
-        if let Some(out) = pack(src, w, h, stride, Fmt::Bgra) {
+        if let Some(out) = pack(src, w, h, stride, Fmt::Bgra, false) {   // 아래에서부터 저장된 면이라 그대로
             put(&ctx.frame, out);
         }
     }

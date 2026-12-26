@@ -5,7 +5,7 @@ Three.js(WebGL2) 기반 정적 사이트이며 서버가 필요 없습니다.
 
 ## 기능
 
-- **프로젝트 목록** — 새 프로젝트, 샘플 씬, 저장된 프로젝트(브라우저 저장), 복제·삭제, 프로젝트 파일(.onesim) 저장·열기. 아라비안 나이트 리딩 공연 극장(도면 치수로 모델링, 좌석 646석)은 [`projects/arabian-night-2026.onesim`](projects/arabian-night-2026.onesim)을 열면 됩니다
+- **프로젝트 목록** — 새 프로젝트, 샘플 씬, 저장된 프로젝트(브라우저 저장), 복제·삭제, 프로젝트 파일(.onesim) 저장·열기. 아라비안 나이트 리딩 공연 극장(도면 치수로 모델링, 좌석 646석)은 [`projects/arabian-night-2026.onesim`](projects/arabian-night-2026.onesim)을 열면 됩니다. 서울 극장은 [`projects/seoul-theater-101.onesim`](projects/seoul-theater-101.onesim)·[`seoul-theater-202.onesim`](projects/seoul-theater-202.onesim)(서울연극창작센터)과 [`yeonhee-art-theater.onesim`](projects/yeonhee-art-theater.onesim)(연희예술극장)이 있습니다(극장이 공개한 DWG 도면 치수, 가정값은 각 파일의 리포트 메모에 적음)
 - **3D 씬** — GLB / GLTF(+ .bin·텍스처) / OBJ(+ .mtl·텍스처) / FBX / zip 묶음 모델 가져오기(여러 파일 함께 선택하거나 뷰포트에 끌어다 놓기), 스크린·박스 기본 도형, 이동·회전 기즈모
 - **프로젝터 배치** — Epson · Panasonic · Sony · Barco · Sharp/NEC · Digital Projection 51개 모델과 렌즈 DB(교환 렌즈식, 초단초점 렌즈, 렌즈 일체형 단초점 포함), 투사비(줌)·렌즈 시프트·밝기, 표면 클릭 조준, 최대 8대
 - **천장 행잉** — 프로젝터별 천장 설치 옵션: 천장 플랜지, 길이 조절 봉(0.2–3 m), 유니버설 브라켓과 4암 마운트를 실측 치수로 3D 표시, 천장 높이에 맞춰 봉 길이 자동 계산
@@ -131,7 +131,7 @@ npm run build:single   # dist-single/index.html 단일 파일
 - **프로젝트 폴더** — 프로젝트는 `문서/One Simulation` 폴더(홈 화면에서 변경 가능)에 `.onesim` 파일로 저장됩니다. 편집하면 자동 저장되고, ⌘S는 즉시 저장, ⇧⌘S는 다른 위치로 내보내기입니다.
 - **백업** — 저장할 때 10분 간격으로 이전 상태를 폴더 안 `.backups/`에 보관합니다(프로젝트당 최근 20개). 홈 화면 카드의 되돌리기 버튼으로 복원합니다. 삭제한 프로젝트는 `.trash/`로 옮겨집니다.
 - **파일 열기** — Finder에서 `.onesim`을 더블클릭하면 앱으로 열립니다. 폴더 밖의 파일은 프로젝트 폴더로 가져옵니다.
-- **처음 열 때** — Apple 개발자 서명이 없는 빌드라 "손상되었기 때문에 열 수 없습니다" 또는 "확인되지 않은 개발자" 경고가 뜹니다. 앱을 응용 프로그램 폴더로 옮긴 뒤 터미널에서 `xattr -cr "/Applications/One Simulation.app"`을 한 번 실행하면 열립니다.
+- **처음 열 때** — Apple 개발자 서명이 없는 빌드라 "손상되었기 때문에 열 수 없습니다" 또는 "확인되지 않은 개발자" 경고가 뜹니다. 앱을 응용 프로그램 폴더로 옮긴 뒤 터미널에서 `xattr -cr "/Applications/One Simulation.app"`을 한 번 실행하면 열립니다. 터미널을 쓰지 않으려면: 앱을 한 번 열어 경고를 닫은 뒤 시스템 설정 › 개인정보 보호 및 보안 맨 아래의 “그래도 열기”를 누르고 암호를 입력합니다(macOS 15부터는 우클릭 → 열기로는 넘어가지지 않습니다).
 - **업데이트** — 실행할 때 GitHub Release에서 새 버전을 확인하고, 홈 화면의 “업데이트 확인”으로도 볼 수 있습니다. 변경 내용을 확인하고 설치하면 프로젝트를 저장한 뒤 앱이 다시 시작됩니다. 업데이트 패키지는 저장소 시크릿 `TAURI_SIGNING_PRIVATE_KEY`로 서명되고 앱은 내장된 공개 키로 검증합니다(시크릿이 없으면 dmg만 빌드). 앱이 응용 프로그램 폴더에 있어야 교체할 수 있습니다. Apple 서명이 없어 업데이트 뒤 카메라·화면 기록·로컬 네트워크 권한을 다시 물을 수 있습니다. 릴리스 설명은 `RELEASE_NOTES.md`에서 가져옵니다.
 
 직접 빌드: Rust와 Xcode 명령줄 도구를 설치하고 `npm ci && npm run app:build` (개발 실행은 `npm run app:dev`). main에 푸시하면 GitHub Actions가 유니버설 `.dmg`를 빌드해 `package.json` 버전의 Release에 올립니다.

@@ -10,12 +10,47 @@ const timers = new Map();    // id → 지연 저장 타이머
 const queued = new Map();    // id → { project, thumb }
 let writing = Promise.resolve();
 const listeners = new Set();
+const beforeQuit = new Set();   // 종료 직전에 부를 함수(편집 화면이 아직 기록 전인 변경을 넘긴다)
 const emit = (ev) => listeners.forEach((fn) => fn(ev));
+
+// 모델 조각은 앱(라이브러리의 .models 폴더)에 한 번만 넘기고, 저장 때는 프로젝트 부분만 보낸다.
+// 앱이 조각을 이어 붙여 예전과 같은 .onesim을 쓴다. 어긋나면 예전처럼 파일 전체를 보낸다.
+const pushed = new Set();   // 이번 실행에서 앱에 있다고 확인한 모델 키
+async function ensureModels(keys) {
+  const { modelFragment } = await import('./store.js');
+  const todo = keys.filter((k) => !pushed.has(k));
+  if (!todo.length) return keys;
+  const have = await invoke('models_present', { keys: todo });
+  const present = new Set(keys.filter((k) => pushed.has(k)));
+  for (let i = 0; i < todo.length; i++) {
+    const k = todo[i];
+    if (!have[i]) {
+      const fragment = await modelFragment(k);
+      if (!fragment) continue;   // 작업 사본이 없는 모델은 예전처럼 빠진다
+      await invoke('put_model', { key: k, fragment });
+    }
+    pushed.add(k); present.add(k);
+  }
+  return keys.filter((k) => present.has(k));
+}
+async function writeSplit(id, project, thumb) {
+  const { bundleHead, fileKeys, exportBundle } = await import('./store.js');
+  const keys = fileKeys(project);
+  if (keys.length) {
+    try {
+      const have = await ensureModels(keys);
+      return await invoke('write_project_split', { id, name: project.name, head: bundleHead(project, { thumb }), keys: have });
+    } catch { for (const k of keys) pushed.delete(k); }   // 조각이 사라졌거나 예전 앱: 아래에서 통째로
+  }
+  const { blob } = await exportBundle(project, { thumb });
+  return invoke('write_project', { id, name: project.name, contents: await blob.text() });
+}
 
 export const desk = {
   index: () => index,
   library: () => library,
   on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+  onBeforeQuit(fn) { beforeQuit.add(fn); return () => beforeQuit.delete(fn); },
 
   async init({ onOpenFiles }) {
     invoke('ndi_reset').catch(() => {});   // 새로 고침 전에 열려 있던 NDI 수신기 정리
@@ -24,6 +59,14 @@ export const desk = {
     const drain = async () => { const paths = await invoke('take_pending'); if (paths.length) onOpenFiles(paths); };
     await T.event.listen('open-file', drain);
     await drain();
+    // ⌘Q·창 닫기: 앱이 먼저 알려 주면 남은 변경을 디스크에 쓴 뒤 끈다(앱은 몇 초 뒤엔 그냥 끈다)
+    await T.event.listen('app-quit-requested', async () => {
+      try {
+        for (const fn of beforeQuit) { try { fn(); } catch { /* 다음 것 계속 */ } }
+        await this.flushAll();
+        await writing;
+      } finally { invoke('quit_ready').catch(() => {}); }
+    });
     window.addEventListener('beforeunload', () => { this.flushAll(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.flushAll(); });
   },
@@ -53,10 +96,8 @@ export const desk = {
     queued.delete(id);
     const run = async () => {
       try {
-        const { exportBundle } = await import('./store.js');
         const thumb = job.thumb || index.find((x) => x.id === id)?.thumb || null;
-        const { blob } = await exportBundle(job.project, { thumb });
-        const file = await invoke('write_project', { id, name: job.project.name, contents: await blob.text() });
+        const file = await writeSplit(id, job.project, thumb);
         const e = index.find((x) => x.id === id);
         if (e) e.file = file;
         emit({ type: 'saved', id, file });
