@@ -1,7 +1,7 @@
 import { h, icon, I, fmt, fmtInt, toast, download, armed, fill, EMBED, IOS_APP } from './dom.js';
 import { GFX, GFX_ORDER } from '../scene/post.js';
 import { accept, TOUCH, STANDALONE } from '../platform.js';
-import { Engine, optics, fmtLux, fmtLen, SAMPLE_UV, QC_DEFAULT } from '../scene/engine.js';
+import { Engine, optics, fmtLux, fmtLen, SAMPLE_UV, QC_DEFAULT, halfGainOf } from '../scene/engine.js';
 import { MAX_PROJECTORS } from '../scene/surfaceMaterial.js';
 import { BRANDS, MODELS, SOURCES, getModel, getLens, lensesFor, shiftRange, clamp, allModels, setCustomModels, CUSTOM_BRAND, PIC_MODES, PIC_MODE_DEFAULT, EDGE_DEFAULT, LIGHT_LIFE_H } from '../data/projectors.js';
 import { openLensFinder, openCustomModel, openCompare, equipment } from './tools.js';
@@ -166,7 +166,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     setSettings({ real: on });
     if (on && !ui.stage && project.settings.mode === 'pattern' && (project.settings.lighting === false || (project.settings.work ?? 100) > 0)) {
       const w = project.settings.lighting === false ? 100 : (project.settings.work ?? 100);
-      toast(`실제 밝기: 작업등 ${w}%(약 ${Math.round(WORK_LUX * w / 100)} lx)가 영상 위에도 더해집니다. 공연 상태는 조명 설정에서 작업등을 0%로 내리거나 무대 뷰(V)로 보세요.`);
+      toast(`실제 밝기: 작업등 ${w}%(약 ${Math.round((project.settings.workLux ?? WORK_LUX) * w / 100)} lx)가 영상 위에도 더해집니다. 공연 상태는 조명 설정에서 작업등을 0%로 내리거나 무대 뷰(V)로 보세요.`);
     }
   }
   if (!readOnly) elChips.append(elSnap);
@@ -896,8 +896,21 @@ export async function openEditor(app, project, { readOnly = false }) {
       o.loss.zoom < 0.995 && `${o.lens.digitalZoom ? '디지털 줌' : '줌 위치'} ${pct(o.loss.zoom)}`,
       o.loss.mode < 1 && `화질 모드 ${pct(o.loss.mode)}`,
       o.loss.age < 0.995 && `광원 사용 ${pct(o.loss.age)}`,
+      o.calib !== 1 && `현장 측정 보정 ×${fmt(o.calib, 2)}`,
     ].filter(Boolean);
     return [h('b', `실제 광출력 약 ${fmtInt(o.flux)} lm`), ` (정격 ${fmtInt(o.model.lumens)} lm${parts.length ? ` · ${parts.join(' · ')}` : ''})`];
+  }
+  /** 현장 측정: 조도계로 잰 화면 중심 조도를 넣으면 계산값과의 비율을 광출력 보정 배율로 저장한다 */
+  function calibField(p) {
+    const own = stats?.points.get(p.id)?.list?.[4]?.own || 0, cal = p.calib > 0 ? p.calib : 1;
+    const base = own / cal;   // 보정 전 계산값
+    return h('div',
+      field('현장 측정 (화면 중심)', numInput(p.calib && own ? Math.round(own) : '', { min: 0, step: 1, allowEmpty: true, disabled: readOnly || !base,
+        onInput: (v) => { if (!base) return; setProj(p.id, { calib: v > 0 ? +clamp(v / base, 0.1, 5).toFixed(3) : 1 }, false); },
+        onCommit: () => drawRight() }), 'lx'),
+      h('p.muted.small', base
+        ? `조도계로 이 프로젝터만 켜고 화면 한가운데를 잰 값을 넣으세요. 지금 계산값은 약 ${fmtInt(base)} lx(보정 전)입니다. 넣은 값과의 비율(줌·화질 모드·광원 시간·렌즈 차이를 모두 합친 값)을 광출력에 곱하고, 칸을 비우면 보정을 지웁니다.`
+        : '화면 중심이 어떤 면에도 닿지 않아 측정값을 맞출 수 없습니다.'));
   }
   function drawProjector(p) {
     const model = getModel(p.modelId), lens = getLens(model, p.lensId), range = shiftRange(model, lens);
@@ -949,6 +962,7 @@ export async function openEditor(app, project, { readOnly = false }) {
           Object.entries(PIC_MODES).map(([k, m]) => h('option', { value: k, selected: k === (p.picMode || PIC_MODE_DEFAULT) }, `${m.name}${m.k < 1 ? ` · ${Math.round(m.k * 100)}%` : ''}`)))),
         field('광원 사용 시간', numInput(p.hours || 0, { min: 0, max: 100000, step: 500, onInput: (v) => setProj(p.id, { hours: clamp(Math.round(v), 0, 100000) }) }), '시간'),
         elFlux = h('p.small.flux-note', fluxNote(p)),
+        calibField(p),
         h('p.muted.small', `정격 광출력은 줌을 가장 넓게, 가장 밝은 모드로 잰 값입니다. 줌을 망원 쪽으로 돌리면 어두워지고(2배 줌 끝에서 약 −30%, 리뷰 실측 경향으로 추정), 흰색을 맞춘 모드는 15–30% 낮습니다. 레이저 광원은 ${fmtInt(LIGHT_LIFE_H)}시간에 처음 밝기의 50%가 됩니다.`)),
       h('div.sec', h('div.sec-head', h('span', '위치 · 방향')),
         vec3('위치 (m)', p.pos, ['X', 'Y', 'Z'], 0.1, (a) => setProj(p.id, { pos: a })),
@@ -1211,7 +1225,9 @@ export async function openEditor(app, project, { readOnly = false }) {
         raw && h('p.muted.small', `원본 크기 ${raw.map((x) => fmt(x)).join(' × ')} m → 현재 ${raw.map((x) => fmt(x * (o.scale || 1))).join(' × ')} m. mm 단위 모델이면 배율 0.001을 입력하세요.`)),
       !['ground', 'image', 'actor'].includes(o.type) && h('div.sec', h('div.sec-head', h('span', '표면')),
         field('스크린 게인', numInput(o.gain ?? 1, { min: 0.1, max: 5, step: 0.1, onInput: (v) => { if (v > 0) { setObj(o.id, { gain: +clamp(v, 0.1, 5).toFixed(2) }); engine.invalidate(); } } }), '×'),
-        h('p.muted.small', '막이나 벽의 반사 특성입니다. 무광 흰 면은 1.0, 회색 스크린은 0.6–0.9, 고게인 스크린은 1.3 이상. 조도(lx)는 그대로이고 눈에 보이는 휘도(nit)가 게인만큼 달라집니다.')),
+        h('p.muted.small', '막이나 벽의 반사 특성입니다. 무광 흰 면은 1.0, 회색 스크린은 0.6–0.9, 고게인 스크린은 1.3 이상. 조도(lx)는 그대로이고 눈에 보이는 휘도(nit)가 게인만큼 달라집니다.'),
+        (o.gain ?? 1) > 1 && field('반게인 각도', numInput(o.halfGain ?? '', { min: 5, max: 85, step: 1, allowEmpty: true, onInput: (v) => { setObj(o.id, { halfGain: v > 0 ? clamp(v, 5, 85) : undefined }); engine.invalidate(); }, onCommit: () => drawRight() }), '°'),
+        (o.gain ?? 1) > 1 && h('p.muted.small', `실제 밝기 보기에서 게인 1보다 큰 면은 보는 방향에 따라 밝기가 달라집니다(영상이 정반사되는 쪽이 가장 밝음). 스크린 사양서의 반게인 각도(정면 밝기의 절반이 되는 각)를 넣으세요. 비우면 빛의 양이 무광 흰 면과 같다고 보는 근사로 약 ${Math.round(halfGainOf(o))}°를 씁니다.`)),
       o.size && o.type !== 'image' && h('div.sec', h('div.sec-head', h('span', '크기 (m)')),
         h('div.vec', h('div.vec-row', o.size.map((v, i) =>
           h('label', h('b', (o.type === 'ground' ? ['폭', '깊이'] : ['폭', '높이', '깊이'])[i]),
@@ -1279,7 +1295,7 @@ export async function openEditor(app, project, { readOnly = false }) {
       h('div.sec', h('div.sec-head', h('span', '실제 밝기 보기')),
         h('label.check', h('input', { type: 'checkbox', checked: !!s.real, onchange: (e) => setSettings({ real: e.target.checked }) }), '투사 화면·무대 뷰를 실제 밝기로 그리기'),
         field('기준 밝기', numInput(s.refLux || REF_LUX, { min: 10, max: 5000, step: 10, onInput: (v) => v >= 10 && setSettings({ refLux: v }, false) }), 'lx'),
-        h('p.muted.small', `흰 무광면이 이 조도를 받으면 화면에서 꽉 찬 흰색이 됩니다. 기본 ${REF_LUX} lx는 게인 1 스크린에서 약 ${Math.round(REF_LUX / Math.PI)} nit로, 영화관 표준 휘도(48 nit)에 해당합니다. 투사 영상·무대 조명·작업등(100% = 약 ${WORK_LUX} lx)을 모두 이 기준으로 그리므로 광출력이 약하면 어둡게, 조명이 영상 위에 떨어지면 영상이 묻혀 보입니다. 조명이 밝은 장면에서 눈이 적응한 상태를 보려면 기준을 높이세요.`)),
+        h('p.muted.small', `흰 무광면이 이 조도를 받으면 화면에서 꽉 찬 흰색이 됩니다. 기본 ${REF_LUX} lx는 게인 1 스크린에서 약 ${Math.round(REF_LUX / Math.PI)} nit로, 영화관 표준 휘도(48 nit)에 해당합니다. 투사 영상·무대 조명·작업등(100% = 약 ${project.settings.workLux ?? WORK_LUX} lx, 조명 설정에서 바꿈)을 모두 이 기준으로 그리므로 광출력이 약하면 어둡게, 조명이 영상 위에 떨어지면 영상이 묻혀 보입니다. 기준의 절반보다 밝은 곳은 하얗게 잘리지 않게 부드럽게 눌러 기준의 약 8배에서 흰색이 됩니다. 기준은 자동으로 바뀌지 않으므로 프로젝터끼리의 밝기 차이가 그대로 보입니다. 조명이 밝은 장면에서 눈이 적응한 상태를 보려면 기준을 직접 높이세요.`)),
       h('div.sec', h('div.sec-head', h('span', '엣지 블렌딩')),
         h('label.check', h('input', { type: 'checkbox', checked: !!s.blend, disabled: readOnly, onchange: (e) => { setSettings({ blend: e.target.checked }, false); engine.invalidate(); } }), '겹친 구간에 블렌딩 적용'),
         h('p.muted.small', '배치 모드에서 두 대 이상 겹치는 구간은 빗금으로 보입니다. 블렌딩을 켜면 겹친 구간의 밝기를 영상 가장자리 쪽으로 서서히 줄여 이음매가 고르게 되고, 조도 히트맵과 수치도 블렌딩 후 값으로 바뀝니다. 끄면 겹친 만큼 그대로 더해집니다.')),
@@ -1333,7 +1349,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     const dens = project.settings.mode === 'density';
     fill(elTip, h('b', dens ? (hov.parts.length ? `${fmt(Math.min(...hov.parts.map((x) => x.px)), 1)} mm/px` : '–') : `${fmtInt(hov.total)} lx`),
       hov.parts.map((x) => { const p = P(x.id); return h('span', h('i.dot', { style: { background: p?.color } }), dens ? `${p?.name ?? ''} ${fmt(x.px, 1)} mm/px · ${fmt(x.dist, 1)} m · 입사각 ${fmt(x.angle, 0)}°` : `${p?.name ?? ''} ${fmtInt(x.lux)} lx · ${fmt(x.dist, 1)} m · 입사각 ${fmt(x.angle, 0)}°`); }),
-      !dens && hov.parts.length > 0 && h('span', `휘도 약 ${fmtInt((hov.total * hov.gain) / Math.PI)} nit${hov.gain !== 1 ? ` · 게인 ${fmt(hov.gain, 2)}` : ''}`),
+      !dens && hov.parts.length > 0 && h('span', `휘도 약 ${fmtInt((hov.total * hov.gain) / Math.PI)} nit${hov.gain !== 1 ? ` · 게인 ${fmt(hov.gain, 2)}, 정면 기준` : ''}`),
       !hov.parts.length && h('span', '투사 영역 밖'));
   }
   function drawLensBar() {

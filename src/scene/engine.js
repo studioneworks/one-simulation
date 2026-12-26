@@ -67,6 +67,18 @@ export function warpApply(m, u, v) {
   return [(e[0] * u + e[3] * v + e[6]) / w, (e[1] * u + e[4] * v + e[7]) / w];
 }
 
+/**
+ * 고게인 스크린의 각도 분포 지수 n: 게인(θ) = G·cosⁿθ. 반게인 각도(게인이 정면의 절반이 되는 각)를 넣었으면 그 값으로,
+ * 없으면 빛을 더 만들지도 버리지도 않는다고 보고(반구 적분 = 무광 흰 면) n = 2(G − 1)로 근사한다. 게인 1 이하는 각도와 무관(무광)
+ */
+export function gainExponent(o) {
+  const G = o?.gain ?? 1;
+  if (!(G > 1)) return 0;
+  if (o.halfGain > 0 && o.halfGain < 89) return Math.log(0.5) / Math.log(Math.cos(o.halfGain * D2R));
+  return 2 * (G - 1);
+}
+export const halfGainOf = (o) => { const n = gainExponent(o); return n > 0 ? Math.acos(0.5 ** (1 / n)) / D2R : 90; };
+
 export function optics(p) {
   const model = getModel(p.modelId);
   const lens = getLens(model, p.lensId);
@@ -74,8 +86,10 @@ export function optics(p) {
   const W = 1 / p.tr, H = W / aspect;               // 1m 거리에서의 화면 폭/높이
   const flip = p.mount?.type === 'ceiling' ? -1 : 1;  // 천장 설치 = 본체 상하 반전 → 시프트·오프셋 방향 반대
   const loss = { zoom: zoomFactor(lens, p.tr), mode: (PIC_MODES[p.picMode] || PIC_MODES[PIC_MODE_DEFAULT]).k, age: ageFactor(p.hours) };
-  const flux = model.lumens * (p.brightness / 100) * loss.zoom * loss.mode * loss.age;
-  return { model, lens, aspect, W, H, cx: (p.shiftH / 100) * W, cy: flip * (p.shiftV / 100) * H, flux, loss, warp: warpOf(p.qc), edge: (p.edge ?? EDGE_DEFAULT) / 100, wx: (aspect * aspect) / (1 + aspect * aspect) };
+  const calib = p.calib > 0 ? p.calib : 1;   // 현장에서 잰 조도에 맞춘 보정(없으면 1)
+  const flux = model.lumens * (p.brightness / 100) * loss.zoom * loss.mode * loss.age * calib;
+  const cx = (p.shiftH / 100) * W, cy = flip * (p.shiftV / 100) * H;
+  return { model, lens, aspect, W, H, cx, cy, ax: -2 * cx / W, ay: -2 * cy / H, flux, loss, calib, warp: warpOf(p.qc), edge: (p.edge ?? EDGE_DEFAULT) / 100, wx: (aspect * aspect) / (1 + aspect * aspect) };
 }
 
 /**
@@ -292,6 +306,7 @@ export class Engine {
       for (const mt of [].concat(m.material)) {
         if (!mt.uniforms?.uScr) continue;
         mt.uniforms.uScr.value.set(sp.front, sp.back);
+        mt.uniforms.uGain.value.set(o.gain ?? 1, gainExponent(o));
         if (mt.userData.op0 == null) mt.userData.op0 = mt.uniforms.uOpacity.value;
         const op = mt.userData.op0 * (1 - 0.85 * sp.see), blend = op < 1;
         mt.uniforms.uOpacity.value = op;
@@ -670,7 +685,7 @@ export class Engine {
     this.scene.background.set(this.stage ? 0x000000 : 0x15171b);
     this.shared.uFalloff.value = s.falloff === false ? 0 : 1;
     const ref = s.refLux || REF_LUX;
-    this.shared.uReal.value.set(s.real ? 1 : 0, ref, (s.exposure || EXPOSURE) / ref, WORK_LUX / ref);
+    this.shared.uReal.value.set(s.real ? 1 : 0, ref, (s.exposure || EXPOSURE) / ref, (s.workLux ?? WORK_LUX) / ref);
     this.shared.uBlend.value = s.blend ? 1 : 0;
     this.shared.uBounce.value = 1;
     for (const rig of this.rigs.values()) rig.frustum.visible = s.showFrustum !== false;   // 투사 범위 선
@@ -807,8 +822,8 @@ export class Engine {
       const start = point.clone().addScaledVector(toP, 0.03);
       if (this._hit(start, toP.clone(), dist - 0.06)) continue; // 가려짐
       const cosSurf = Math.abs(normal.dot(toP));
-      const r2 = (2 * u - 1) ** 2 * o.wx + (2 * v - 1) ** 2 * (1 - o.wx);
-      const fall = (1 - (1 - o.edge) * r2) / (1 - (1 - o.edge) / 3);
+      const r2 = (2 * u - 1 - o.ax) ** 2 * o.wx + (2 * v - 1 - o.ay) ** 2 * (1 - o.wx);   // 렌즈 광축 기준(셰이더와 같은 식)
+      const fall = Math.max(0.2, 1 - (1 - o.edge) * r2) / (1 - (1 - o.edge) / 3);
       const e = (o.flux / (o.W * o.H * z * z)) * cosSurf / (z / dist) * fall;
       parts.push({ id: rig.id, px: (o.W * z * 1000) / o.model.res[0] / Math.max(cosSurf, 0.2), lux: e, dist, angle: Math.acos(Math.min(1, cosSurf)) / D2R, w: Math.max(0, Math.min(iu, 1 - iu, iv, 1 - iv)) + 1e-5 });
     }
@@ -1455,7 +1470,7 @@ export class Engine {
       sh.uPV.value[i].multiplyMatrices(rig.cam.projectionMatrix, rig.cam.matrixWorldInverse);
       rig.group.getWorldPosition(sh.uPPos.value[i]);
       sh.uPInfo.value[i].set(rig.o.flux, rig.o.W * rig.o.H, NEAR, FAR);
-      sh.uPEdge.value[i].set(rig.o.edge, rig.o.wx);
+      sh.uPEdge.value[i].set(rig.o.edge, rig.o.wx, rig.o.ax, rig.o.ay);
       sh.uPPx.value[i] = (rig.o.W * 1000) / rig.o.model.res[0];
       if (rig.o.warp) sh.uPWarp.value[i].copy(rig.o.warp.inv); else sh.uPWarp.value[i].identity();
       sh.uPColor.value[i].set(this.project.projectors.find((p) => p.id === rig.id).color);
