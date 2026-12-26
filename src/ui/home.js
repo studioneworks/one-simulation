@@ -3,6 +3,7 @@ import { accept, IOS, STANDALONE } from '../platform.js';
 import { listProjects, saveProject, deleteProject, loadProject, blankProject, sampleProject, uid, importBundle, duplicateFromLibrary } from '../store.js';
 import { DESKTOP, desk } from '../desktop.js';
 import { checkForUpdate } from './update.js';
+import { openVenuePicker } from './venues.js';
 import { MODELS, BRANDS } from '../data/projectors.js';
 import { go, openShared } from '../main.js';
 
@@ -31,6 +32,7 @@ export function renderHome(app) {
           h('p', '3D 씬에 프로젝터를 배치하고 실제 지오메트리 위의 커버리지와 조도(lux)를 확인한 뒤, 읽기 전용 링크로 공유합니다.'),
           h('div.hero-actions',
             h('button.btn.primary', { onclick: () => create(blankProject()) }, icon(I.plus), '새 프로젝트'),
+            h('button.btn', { onclick: openVenuePicker }, icon(I.stage), '극장에서 시작'),
             h('button.btn', { onclick: () => create(sampleProject()) }, icon(I.box), '샘플 씬 열기'),
             !EMBED && h('button.btn.ghost', { onclick: () => fileInput.click() }, icon(I.upload), '프로젝트 파일 열기'), fileInput),
           installHint(draw)),
@@ -59,7 +61,7 @@ export function renderHome(app) {
                     DESKTOP && h('button.iconbtn', { title: '백업에서 복원', onclick: (e) => { e.stopPropagation(); openBackups(p, draw); } }, icon(I.undo)),
                     h('button.iconbtn', { title: '복제', onclick: (e) => { e.stopPropagation(); if (DESKTOP) { duplicateFromLibrary(p.id).then(draw, () => toast('복제하지 못했습니다.')); return; } const c = loadProject(p.id); if (!c) return; c.id = uid(); c.name += ' 사본'; c.objects = c.objects.filter((o) => !o.modelKey); saveProject(c, p.thumb); draw(); } }, icon(I.copy)),
                     h('button.iconbtn.danger', { title: '삭제', onclick: armed(() => { deleteProject(p.id); draw(); }) }, icon(I.trash))))))
-            : h('div.empty', '아직 저장된 프로젝트가 없습니다. 새 프로젝트를 만들거나 샘플 씬으로 시작해 보세요.')),
+            : h('div.empty', '아직 저장된 프로젝트가 없습니다. 새 프로젝트를 만들거나 극장을 골라 시작해 보세요.')),
         h('section.open-share',
           h('h2', '공유받은 씬 열기'),
           h('div.row', shareInput, h('button.btn', { onclick: () => shareInput.value.trim() && openShared(shareInput.value) }, '읽기 전용으로 열기')))));

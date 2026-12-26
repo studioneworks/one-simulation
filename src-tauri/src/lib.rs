@@ -638,6 +638,7 @@ fn mac_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
                 true,
                 &[
                     &item("new", "새 프로젝트", Some("CmdOrCtrl+N"))?,
+                    &item("venues", "극장에서 시작…", Some("CmdOrCtrl+Shift+N"))?,
                     &item("open", "프로젝트 파일 열기…", Some("CmdOrCtrl+O"))?,
                     &PredefinedMenuItem::separator(app)?,
                     &item("save", "저장", Some("CmdOrCtrl+S"))?,
@@ -701,7 +702,7 @@ pub fn run() {
         match ev.id().as_ref() {
             "quit" => request_quit(app),
             "open" => open_from_menu(app),
-            id @ ("new" | "save" | "export" | "undo" | "redo" | "keys" | "update") => {
+            id @ ("new" | "venues" | "save" | "export" | "undo" | "redo" | "keys" | "update") => {
                 let _ = app.emit("menu", id);
             }
             _ => {}

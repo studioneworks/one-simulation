@@ -1,5 +1,6 @@
 import './style.css';
 import { renderHome } from './ui/home.js';
+import { openVenuePicker } from './ui/venues.js';
 import { openEditor } from './ui/editor.js';
 import { loadProject, decodeShare, openFromLibrary, importBundle, saveProject, blankProject } from './store.js';
 import { DESKTOP, desk } from './desktop.js';
@@ -88,6 +89,7 @@ if (DESKTOP) {
   document.documentElement.classList.add('desktop');
   desk.onMenu((id) => {
     if (id === 'new') { const p = blankProject(); saveProject(p); go(`#/p/${p.id}`); }
+    else if (id === 'venues') openVenuePicker();
     else if (id === 'update') import('./ui/update.js').then((m) => m.checkForUpdate({ manual: true }));
   });
   desk.on((ev) => { if (ev.type === 'error') toast('프로젝트 폴더에 저장하지 못했습니다. 폴더 권한과 디스크 공간을 확인해 주세요.'); });
