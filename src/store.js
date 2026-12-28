@@ -231,16 +231,23 @@ export function bogwangProject() {
   p.objects.push({ id: uid(), type: 'venue', venue: 'bogwang-theater', name: '극장 (벽·객석 단·조명 파이프)', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, visible: true });
   // 무대 끝벽(폭 4.8m)을 투사면 예시로 둔다. 천장이 2.5m라 화면 높이는 2.2m까지
   p.objects.push({ id: uid(), type: 'plane', name: '끝벽 투사면 (예시)', size: [4.4, 2.2], pos: [0, 0.15, -8.98], rot: [0, 0, 0], scale: 1, visible: true, color: '#e4e2dc' });
+  // 극장 보유 장비: 옵토마 UHD35+(렌즈 고정, 시프트 없음, 오프셋 105%). 천장에 뒤집어 달면 화면이 렌즈 아래로 내려온다.
+  // 바닥에 닿지 않는 가장 큰 화면을 얻으려면 끝벽에서 약 5.5m(무대 쪽 셋째 파이프, z −3.53)에 건다: 폭 약 3.6m.
   p.projectors.push(newProjector(p, {
-    name: '프로젝터 (예시: 객석 앞 파이프)', modelId: 'epson-eb-l1755u', lensId: 'ELPLM15', tr: 1.9, shiftV: 0,
-    pos: [0, 2.15, -0.67], rot: [-6, 0, 0],
+    name: '옵토마 UHD35+ (극장 보유, 무대 위 파이프)', modelId: 'optoma-uhd35p', lensId: '내장 줌 렌즈', tr: 1.52,
+    pos: [0, 2.15, -3.53], rot: [0, 0, 0], mount: { type: 'ceiling', pole: 0.2 },
+  }));
+  // 지원님 장비: Epson EB-L730U(꺼 둠). 시프트가 있어 객석 앞 파이프에서 끝벽까지 쏠 수 있다.
+  p.projectors.push(newProjector(p, {
+    name: 'Epson EB-L730U (지원님 장비, 객석 앞 파이프)', modelId: 'epson-eb-l730u', lensId: '내장 줌 렌즈', tr: 2.2, shiftV: 40,
+    pos: [0, 2.15, -0.67], rot: [0, 0, 0], mount: { type: 'ceiling', pole: 0.2 }, visible: false,
   }));
   p.views = [
     { id: uid(), name: '가운데 줄', pos: [-0.3, 1.25, 2.6], target: [0, 1.1, -9] },
     { id: uid(), name: '위에서', pos: [0.5, 24, -2], target: [0.5, 0, -2.2] },
     { id: uid(), name: '밖에서 비스듬히', pos: [-12, 10, 9], target: [0.5, 1, -2.5] },
   ];
-  p.report = { venue: '보광극장', notes: '극장 모델은 보광극장 홈페이지 기술자료(https://bktheater.com/posts/1)의 무대 평면도·조명 도면 그림에서 옮김. 두 그림은 축척이 정확하지 않아 적힌 치수를 먼저 쓰고, 조명 파이프 위치는 조명 도면에서 잼(±0.2m 안팎).\n가정값: 객석 단 높이(한 칸 0.22m), 파이프 높이 2.35m, 천장 보 깊이 0.25m, 투사면·프로젝터 위치(예시). 평면도의 객석 폭 4,500은 옆 치수와 맞지 않아 4.1m로 둠.' };
+  p.report = { venue: '보광극장', notes: '극장 모델은 보광극장 홈페이지 기술자료(https://bktheater.com/posts/1)의 무대 평면도·조명 도면 그림에서 옮김. 두 그림은 축척이 정확하지 않아 적힌 치수를 먼저 쓰고, 조명 파이프 위치는 조명 도면에서 잼(±0.2m 안팎).\n가정값: 객석 단 높이(한 칸 0.22m), 파이프 높이 2.35m, 천장 보 깊이 0.25m, 투사면·프로젝터 위치. 프로젝터는 극장 보유 옵토마 UHD35+(켜짐)와 Epson EB-L730U(꺼짐) 두 대이고 실제 설치 위치·렌즈 높이는 극장에 확인 필요. 평면도의 객석 폭 4,500은 옆 치수와 맞지 않아 4.1m로 둠.' };
   p.settings.mode = 'absolute';
   return p;
 }
