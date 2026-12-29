@@ -1,56 +1,55 @@
-# One Simulation 언리얼 플러그인 (윈도우, UE 5.9 기준, 실험 단계)
+# One Simulation for Unreal Engine (Win64, beta)
 
-웹앱에서 계획한 극장·스크린·프로젝터·조명을 언리얼 에디터로 한 번에 불러오고, 프로젝터마다 NDI 영상을 비춥니다.
-편집과 계산(렌즈 고르기, 조도, 리포트)은 웹앱에서 하고, 언리얼은 사실적으로 "보는" 쪽입니다.
+Projection-mapping previs inside the Unreal Editor.
 
-> 2026-12-29 UE 5.9.0 + VS 2022 17.14(MSVC 14.44)에서 빌드 성공. **에디터에서 실행해 본 적은 아직 없습니다.** 아래 "처음 확인할 것"을 차례로 해 보고 막히는 곳을 알려 주세요.
+- **Real projectors.** Pick from 52 projector models and 373 lenses (Epson, Panasonic, Sony, Barco, Sharp/NEC, Optoma, Digital Projection). Throw ratio, lens shift range, resolution and brightness come from the manufacturers' spec sheets. Zoom, picture mode and light-source hours lower the output the way they do in a real projector.
+- **Project onto anything.** Each projector lights the meshes in your level with an NDI feed, a texture or a test pattern. Lens shift (off-axis projection) is exact. Actors and set pieces cast real shadows.
+- **Screens and scrims.** White and black screens, white cloth, white and black scrims, and holo gauze. The image lands on the scrim, and part of the light passes through to the stage behind it.
+- **One window.** *Tools → One Simulation Window* (or the toolbar button) opens a dockable panel. Use it to add, duplicate and delete projectors, choose model and lens, and set zoom, shift, brightness, input, position and aim. It also shows distance, image size and lux on the surface, and sets the exposure.
+- **Optional web app import.** Plans made in the One Simulation web app (venue, projectors, lights) can be imported from a `.glb` (*Tools → Import One Simulation File...*).
 
-## 흐름
+The editor UI follows the editor language: Korean when the editor is set to Korean, English otherwise.
 
-1. 웹앱에서 프로젝트를 열고 **공유 → 언리얼로 내보내기 (.glb)** 를 누릅니다.
-2. 언리얼 에디터에서 **툴 메뉴 → One Simulation 불러오기** (또는 툴바의 같은 버튼)로 그 파일을 고릅니다.
-3. 월드 아웃라이너의 `OneSimulation/<프로젝트 이름>` 폴더에 메시·프로젝터·조명이 생깁니다. 에셋은 `/Game/OneSimulation/<프로젝트 이름>/`에 저장됩니다.
-4. 프로젝터를 고르고 디테일 패널의 **Ndi Source** 칸을 눌러 목록에서 소스를 고릅니다(목록은 누를 때마다 새로 찾음, 첫 번에 1초쯤 걸림). 웹앱에서 이미 NDI를 연결해 두었다면 같은 이름이 자동으로 들어갑니다.
+## Requirements
 
-## 설치 (한 번만)
+- Windows 64-bit, Unreal Engine 5.7, 5.8 or 5.9.
+- To receive NDI video: the free **NDI Runtime** or **NDI Tools** from [ndi.video](https://ndi.video/tools/). The plugin loads the NDI runtime that is installed on the PC. It does not ship any NDI binaries.
+- Building from source: Visual Studio 2022 17.14+ with *Game development with C++* and *Desktop development with C++*, plus the Windows SDK 10.0.22621+ and the .NET Framework 4.8 SDK.
 
-필요한 것:
-- Unreal Engine 5.9 (5.8에서도 빌드되게 맞춰 둠)
-- Visual Studio 2022 17.14 이상(또는 2026), 워크로드 **C++를 사용한 게임 개발**과 **C++를 사용한 데스크톱 개발**, MSVC 14.44 이상(14.51은 미지원), Windows SDK 10.0.22621 이상(26100 권장), **.NET Framework 4.8 SDK**(없으면 UBT가 시작도 못 함). VS 2019는 지원하지 않습니다(Epic 문서).
-- NDI Tools(무료, https://ndi.video/tools/). 플러그인은 NDI Runtime DLL을 실행 중에 불러옵니다.
+## Quick start
 
-빌드:
-1. `unreal\build-plugin.bat`를 실행합니다. 언리얼이 기본 위치(`C:\Program Files\Epic Games\UE_5.9`)가 아니면 `UE_ROOT` 환경 변수로 설치 폴더를 알려 주세요.
-2. 성공하면 `unreal\Build\OneSimulation` 폴더가 생깁니다. 이 폴더를 언리얼 프로젝트의 `Plugins` 폴더(없으면 만들기)에 복사합니다.
-3. 에디터를 켜고 **편집 → 플러그인**에서 One Simulation이 켜져 있는지 확인합니다.
-4. 실패하면 `unreal\build-log.txt`를 보내 주세요.
+1. Enable the plugin (*Edit → Plugins → One Simulation*) and restart the editor.
+2. Open *Tools → One Simulation Window*.
+3. Move the viewport camera to where the projector hangs, look at the screen, and press **+ Projector**. The projector appears there, aimed where you are looking.
+4. Choose **Brand → Model → Lens**. Then drag **Throw ratio** (zoom) and **Shift V / H** until the orange frustum lines frame your surface.
+5. Under **Input**, pick an NDI source. The list shows the sources currently on the network. Leave it on *Test pattern* to check alignment.
+6. Press **Fit exposure**. This sets a manual exposure, so the projected white shows as white instead of being blown out.
+7. For a scrim: choose a type under **Screens & scrims**. Then press **+ Screen**, or select your own mesh and press **Apply to selected meshes**.
 
-C++ 프로젝트라면 `unreal\OneSimulation` 폴더를 그대로 `Plugins`에 넣고 에디터를 켜도 빌드됩니다.
+Readouts need surfaces with collision, because the image center is found with a line trace.
 
-## 프로젝터가 빛을 만드는 방식
+## How the light is made
 
-- 프로젝터 하나 = 스포트라이트 + 라이트 함수. 라이트 함수가 빛을 받는 점을 프로젝터 화면 좌표로 바꿔 영상을 읽습니다. 렌즈 시프트(비대칭 투사)가 그대로 나오고, 그림자는 언리얼이 만듭니다(배우·소품이 빛을 가림).
-- 언리얼의 "라이트 함수 아틀라스"(컬러 지원)는 칸마다 기본 128픽셀로 구워서 영상이 뭉개지므로 쓰지 않습니다. 월드 위치를 쓰는 라이트 함수는 아틀라스에서 빠지고 화면 픽셀 단위로 계산되는 기존 경로로 갑니다.
-- 기존 경로는 흑백으로 알고 있어서, 기본(**RGB 3등**)은 빨강·초록·파랑 스포트라이트 3개가 각 채널을 비춥니다. 정확하지만 그림자 조명이 3배라 무겁습니다.
-- **1등 흑백** 모드는 조명 하나라 3배 가볍지만, UE 5.9에서 흑백으로만 나옵니다. 위치·밝기 확인용입니다.
-- 밝기: 웹앱이 계산한 실제 광속(줌·화질 모드·광원 시간 손실 반영)을 칸델라로 바꿔 넣습니다. 화면 가운데 조도가 웹앱과 같아야 합니다(미검증). 노출: 자동 노출은 까만 극장에 맞춰져 투사면을 하얗게 날립니다(UE 5.9 실측). 그래서 불러오기가 고정 노출 볼륨("노출 …")을 만들어, 가장 밝은 프로젝터 화면 가운데의 흰 면이 화면 흰색이 되게 맞춥니다. 노출은 불러올 때 한 번만 계산하므로, 나중에 프로젝터를 켜고 끄거나 옮기면 그 볼륨의 Exposure Compensation을 직접 바꾸거나 다시 불러오세요(보광 옵토마 기준 약 −7).
+- A projector is three spot lights (red, green, blue) with a light function. The light function maps every lit point to the projector's image coordinates and samples the video there. Mono mode uses one light. It is 3× cheaper, but the image is greyscale, so use it for brightness checks only.
+- Intensity in candela is computed from the actual lumens, so center illuminance matches `lumens / image area`. Edge falloff is adjustable.
+- NDI is received as UYVY and converted on the GPU. Projectors that show the same source share one receiver and one texture.
+- Scrims are masked materials with a fine 4×4 dot pattern. They block `1 − Pass` of the pixels, in the camera and in the shadow maps, so roughly `Pass` of the light reaches the stage behind them. Up close you can see the dots. Shadows through a scrim can shimmer. Edit `Color`, `Pass` and `Roughness` in `Content/OneSimulation/Materials/Screens`.
 
-## 처음 확인할 것 (순서대로)
+## Known limitations
 
-1. 빌드가 되는지 (`build-log.txt`).
-2. 불러오기 후 극장 메시가 제자리·제 방향인지 (좌우가 뒤집히지 않았는지).
-3. 테스트 패턴이 스크린에 보이는지, 웹앱의 투사 화면과 같은 위치·크기인지. 투사 범위 선(주황 선)이 화면 모서리에 닿는지.
-4. 안 보이면: 프로젝트 설정 → 엔진 → 렌더링 → Light Function Atlas의 **Deferred Lighting Uses Light Function Atlas**를 끄고 다시 보기. MegaLights를 켰다면 꺼 보기.
-5. 1등 모드로 바꿔서 색이 나오는지 (나오면 그쪽이 가볍습니다).
-6. NDI 영상이 나오는지, 지연·프레임.
+- Win64 only.
+- Rear projection screens are not modeled. Holo gauze uses the same dot model and has no angle-dependent gain.
+- Lumen global illumination may bounce projector light as white (not verified).
+- Re-importing a web app file keeps the old mesh assets. Delete them in `Content/OneSimulation/<project>` if you don't need them.
 
-## 아직 안 되는 것
+## Third-party software
 
-- 재질 무늬 텍스처, 평면도 이미지, 가져온 3D 모델의 텍스처(색만 넘어감)
-- 씬 키프레임(시간에 따른 변화), 퀵 코너 보정, 조명의 고보·컷
-- 웹앱으로 다시 보내기(언리얼에서 옮긴 프로젝터 위치를 웹앱에 반영)
-- 맥(이 플러그인은 윈도우 전용으로 만듦)
+NDI® is a registered trademark of Vizrt NDI AB. NDI is used by loading the NDI runtime that the user installs from [ndi.video](https://ndi.video). Projector data comes from public manufacturer spec sheets; verify against the latest datasheet before installation.
 
-## 좌표
+## Building
 
-GLB는 glTF 그대로(미터, Y 위, 오른손). 플러그인이 언리얼(센티미터, Z 위, 왼손)로 바꿉니다: 언리얼 X = −glTF Z(앞), Y = glTF X(오른쪽), Z = glTF Y(위). 웹앱에서 객석 쪽(+Z)에서 무대(−Z)를 보던 방향이 언리얼의 +X입니다.
+Run `unreal\build-plugin.bat`. It uses `C:\Program Files\Epic Games\UE_5.9` unless `UE_ROOT` is set. The output goes to `unreal\Build\OneSimulation`. Copy that folder into your project's `Plugins` folder.
+
+The projector list is generated from the web app with `node scripts/make-unreal-catalog.mjs`. Run it again after changing `src/data/projectors.js`.
+
+Korean guide: [README.ko.md](README.ko.md)

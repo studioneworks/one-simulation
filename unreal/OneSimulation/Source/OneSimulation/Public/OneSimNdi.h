@@ -1,3 +1,4 @@
+// Copyright (c) 2026 studioneworks. All rights reserved.
 // NDI 수신. NDI SDK 헤더·DLL은 넣지 않고, 사용자가 설치한 NDI Runtime(NDI Tools에 포함)의
 // Processing.NDI.Lib.x64.dll을 실행 중에 불러온다. 구조체 배치는 NDI 6 C API와 같다(웹앱 맥 버전 src-tauri/src/ndi.rs와 같은 정의).
 #pragma once
@@ -39,6 +40,7 @@ public:
 	int32 (*RecvCapture)(void*, FVideoFrameV2*, void*, void*, uint32) = nullptr;
 	void (*RecvFreeVideo)(void*, const FVideoFrameV2*) = nullptr;
 	void (*RecvDestroy)(void*) = nullptr;
+	void (*LibDestroy)() = nullptr;
 
 private:
 	void* Dll = nullptr;
@@ -56,6 +58,8 @@ class ONESIMULATION_API FOneSimNdiReceiver : public FRunnable
 public:
 	FOneSimNdiReceiver(const FString& InSource, bool bInYuv);
 	virtual ~FOneSimNdiReceiver() override;
+	/** 수신 스레드를 끝내고 기다린다(여러 번 불러도 된다) */
+	void Finish();
 
 	const FString& SourceName() const { return Source; }
 	/** 새 프레임이 있으면 꺼내 Out에 넣고 true. 크기는 픽셀 OutW·OutH, bOutYuv면 한 줄 = OutW*2 바이트(UYVY), 아니면 OutW*4(BGRA) */
@@ -89,6 +93,8 @@ class ONESIMULATION_API FOneSimNdiFeed : public FGCObject
 {
 public:
 	static TSharedRef<FOneSimNdiFeed> Get(const FString& Source, bool bYuv);
+	/** 모든 수신 스레드를 끝낸다(에디터 종료용) */
+	static void FinishAll();
 	virtual ~FOneSimNdiFeed() override;
 
 	/** 이번 엔진 프레임에 아직 안 했으면 새 영상 프레임을 텍스처로 올린다 */

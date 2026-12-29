@@ -82,6 +82,9 @@ function projectorInfo(engine, p) {
     frustum: { left: round(o.cx - o.W / 2), right: round(o.cx + o.W / 2), bottom: round(o.cy - o.H / 2), top: round(o.cy + o.H / 2) },
     body: bodyDims(o.model).map((x) => round(x, 3)),   // 본체 폭·높이·깊이(m). 렌즈가 원점, 본체는 뒤쪽(+Z)
     lumens: Math.round(o.flux), ratedLumens: o.model.lumens, edge: o.edge,
+    // 언리얼 플러그인의 프로젝터 목록으로 다시 계산·조절할 수 있게 원래 설정도 넣는다(직접 입력 모델은 목록에 없어 frustum을 쓴다)
+    spec: { modelId: o.model.custom ? null : o.model.id, lensId: o.lens.id, tr: p.tr, shiftV: p.shiftV, shiftH: p.shiftH,
+      brightness: p.brightness, picMode: p.picMode || null, hours: p.hours || 0, calib: p.calib > 0 ? p.calib : 1 },
     // 웹앱에서 고른 입력. NDI면 같은 이름의 소스를 언리얼이 바로 잡는다
     input: src ? { kind: src.kind, name: src.label } : p.source ? { kind: 'unknown', name: p.source.label } : null,
   };

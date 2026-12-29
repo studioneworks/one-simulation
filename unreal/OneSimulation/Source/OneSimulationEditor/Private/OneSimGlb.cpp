@@ -1,3 +1,4 @@
+// Copyright (c) 2026 studioneworks. All rights reserved.
 #include "OneSimGlb.h"
 #include "Misc/FileHelper.h"
 #include "Serialization/JsonReader.h"

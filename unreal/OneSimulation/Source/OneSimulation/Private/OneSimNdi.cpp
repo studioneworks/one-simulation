@@ -1,3 +1,4 @@
+// Copyright (c) 2026 studioneworks. All rights reserved.
 #include "OneSimNdi.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/RunnableThread.h"
@@ -68,7 +69,8 @@ FOneSimNdi* FOneSimNdi::Get()
 		&& Bind(Dll, TEXT("NDIlib_recv_create_v3"), Api->RecvCreate)
 		&& Bind(Dll, TEXT("NDIlib_recv_capture_v2"), Api->RecvCapture)
 		&& Bind(Dll, TEXT("NDIlib_recv_free_video_v2"), Api->RecvFreeVideo)
-		&& Bind(Dll, TEXT("NDIlib_recv_destroy"), Api->RecvDestroy);
+		&& Bind(Dll, TEXT("NDIlib_recv_destroy"), Api->RecvDestroy)
+		&& Bind(Dll, TEXT("NDIlib_destroy"), Api->LibDestroy);
 	if (!bOk)
 	{
 		GOneSimNdiError = TEXT("NDI 런타임 버전이 맞지 않습니다(필요한 함수가 없음). NDI Tools를 최신으로 다시 설치해 주세요.");
@@ -91,11 +93,13 @@ const FString& FOneSimNdi::Error() { return GOneSimNdiError; }
 
 void FOneSimNdi::Shutdown()
 {
+	FOneSimNdiFeed::FinishAll();   // 잠그기 전에: 막 시작한 수신 스레드가 Get()에서 같은 잠금을 기다릴 수 있다
 	FScopeLock L(&GLoadLock);
 	if (GApi)
 	{
 		if (GApi->Finder) GApi->FindDestroy(GApi->Finder);
-		// DLL은 내리지 않는다: 아직 끝나지 않은 수신 스레드가 있을 수 있다
+		// 이걸 부르지 않으면 영상을 한 번이라도 받은 뒤 에디터를 닫을 때 프로세스가 끝나지 않고 남는다(NDI 6.3.1에서 확인). DLL은 내리지 않는다
+		GApi->LibDestroy();
 		delete GApi;
 		GApi = nullptr;
 	}
@@ -128,13 +132,16 @@ FOneSimNdiReceiver::FOneSimNdiReceiver(const FString& InSource, bool bInYuv) : S
 	Thread = FRunnableThread::Create(this, TEXT("OneSimNdiReceiver"), 0, TPri_AboveNormal);
 }
 
-FOneSimNdiReceiver::~FOneSimNdiReceiver()
+FOneSimNdiReceiver::~FOneSimNdiReceiver() { Finish(); }
+
+void FOneSimNdiReceiver::Finish()
 {
 	bStop = true;
 	if (Thread)
 	{
 		Thread->WaitForCompletion();
 		delete Thread;
+		Thread = nullptr;
 	}
 }
 
@@ -223,6 +230,11 @@ TSharedRef<FOneSimNdiFeed> FOneSimNdiFeed::Get(const FString& Source, bool bYuv)
 	TSharedRef<FOneSimNdiFeed> F = MakeShared<FOneSimNdiFeed>(Source, bYuv);
 	GFeeds.Add(Key, F);
 	return F;
+}
+
+void FOneSimNdiFeed::FinishAll()
+{
+	for (const TPair<FString, TWeakPtr<FOneSimNdiFeed>>& P : GFeeds) if (TSharedPtr<FOneSimNdiFeed> F = P.Value.Pin()) F->Receiver.Finish();
 }
 
 FOneSimNdiFeed::~FOneSimNdiFeed()

@@ -1,9 +1,11 @@
+// Copyright (c) 2026 studioneworks. All rights reserved.
 #include "OneSimMaterials.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Factories/MaterialFactoryNew.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionTextureObjectParameter.h"
 #include "Materials/MaterialExpressionTruncateLWC.h"
@@ -170,4 +172,67 @@ void OneSimMaterials::ProjectorGraph(UMaterial* M)
 
 	UMaterialEditingLibrary::ConnectMaterialProperty(C, TEXT(""), MP_EmissiveColor);
 	UMaterialEditingLibrary::RecompileMaterial(M);
+}
+
+const TArray<OneSimMaterials::FScreenPreset>& OneSimMaterials::ScreenPresets()
+{
+	// 반사율·투과율은 눈대중(웹앱 screens.js와 같은 출발점). 원단마다 다르니 재질 인스턴스에서 고쳐 쓴다
+	static const TArray<FScreenPreset> P = {
+		{ TEXT("White"), TEXT("White screen (solid)"), TEXT("화이트 스크린 (판)"), FLinearColor(0.80f, 0.80f, 0.80f), 0.f, 0.9f },
+		{ TEXT("Black"), TEXT("Black screen (solid)"), TEXT("블랙 스크린 (판)"), FLinearColor(0.06f, 0.06f, 0.06f), 0.f, 0.9f },
+		{ TEXT("WhiteCloth"), TEXT("White cloth"), TEXT("화이트 면막 (천)"), FLinearColor(0.75f, 0.75f, 0.73f), 0.12f, 0.95f },
+		{ TEXT("WhiteScrim"), TEXT("White scrim (sharkstooth)"), TEXT("화이트 샤막"), FLinearColor(0.75f, 0.75f, 0.75f), 0.5f, 0.95f },
+		{ TEXT("BlackScrim"), TEXT("Black scrim"), TEXT("블랙 샤막"), FLinearColor(0.03f, 0.03f, 0.03f), 0.6f, 0.95f },
+		{ TEXT("Holonet"), TEXT("Holo gauze (holonet)"), TEXT("홀로넷"), FLinearColor(0.60f, 0.60f, 0.60f), 0.85f, 0.7f },
+	};
+	return P;
+}
+
+UMaterial* OneSimMaterials::Screen(TArray<UPackage*>& NewPackages)
+{
+	if (UMaterial* M = Find(TEXT("M_OneSimScreen"))) return M;
+	UMaterial* M = Create(TEXT("M_OneSimScreen"), NewPackages);
+	M->BlendMode = BLEND_Masked;
+	M->TwoSided = true;
+	M->OpacityMaskClipValue = 0.5f;
+	UMaterialEditingLibrary::ConnectMaterialProperty(Vector(M, TEXT("Color"), FLinearColor(0.8f, 0.8f, 0.8f), 0), TEXT(""), MP_BaseColor);
+	UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(M, TEXT("Roughness"), 0.9f, 150), TEXT(""), MP_Roughness);
+	// 화면 픽셀(그림자 지도에서는 그림자 텍셀) 4×4 베이어 무늬: (1 − Pass)만큼만 막는다.
+	// 그림자도 같은 무늬로 뚫려 뒤쪽 무대에 투과율만큼 빛이 떨어진다. 고정 무늬라 가까이서 보면 점이 보인다
+	auto* C = Expr<UMaterialExpressionCustom>(M, -150, 300);
+	C->Description = TEXT("OneSimScreenDither");
+	C->OutputType = CMOT_Float1;
+	C->Code = TEXT(R"HLSL(
+const float B[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+int2 p = int2(Parameters.SvPosition.xy) & 3;
+float b = (B[p.y * 4 + p.x] + 0.5) / 16.0;
+return (1.0 - saturate(Pass)) > b ? 1.0 : 0.0;
+)HLSL");
+	C->Inputs.Reset();
+	{ FCustomInput In; In.InputName = TEXT("Pass"); C->Inputs.Add(In); }
+	UMaterialEditingLibrary::ConnectMaterialExpressions(Scalar(M, TEXT("Pass"), 0.f, 300), TEXT(""), C, TEXT("Pass"));
+	UMaterialEditingLibrary::ConnectMaterialProperty(C, TEXT(""), MP_OpacityMask);
+	UMaterialEditingLibrary::RecompileMaterial(M);
+	return M;
+}
+
+UMaterialInterface* OneSimMaterials::ScreenPreset(int32 Index, TArray<UPackage*>& NewPackages)
+{
+	const TArray<FScreenPreset>& Ps = ScreenPresets();
+	if (!Ps.IsValidIndex(Index)) return nullptr;
+	const FScreenPreset& P = Ps[Index];
+	const FString Name = FString(TEXT("MI_Screen_")) + P.Id;
+	const FString Path = FString(OneSimMaterialDir) + TEXT("Screens/") + Name;
+	if (UMaterialInterface* Found = LoadObject<UMaterialInterface>(nullptr, *(Path + TEXT(".") + Name), nullptr, LOAD_NoWarn | LOAD_Quiet)) return Found;
+	UMaterial* Parent = Screen(NewPackages);
+	UPackage* Pkg = CreatePackage(*Path);
+	UMaterialInstanceConstant* MI = NewObject<UMaterialInstanceConstant>(Pkg, *Name, RF_Public | RF_Standalone | RF_Transactional);
+	MI->SetParentEditorOnly(Parent);
+	MI->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Color")), P.Color);
+	MI->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Pass")), P.Pass);
+	MI->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Roughness")), P.Roughness);
+	MI->PostEditChange();
+	FAssetRegistryModule::AssetCreated(MI);
+	NewPackages.Add(Pkg);
+	return MI;
 }

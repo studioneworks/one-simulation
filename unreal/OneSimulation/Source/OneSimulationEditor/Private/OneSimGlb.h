@@ -1,3 +1,4 @@
+// Copyright (c) 2026 studioneworks. All rights reserved.
 // One Simulation이 내보낸 GLB(glTF 2.0 바이너리) 읽기. 우리 내보내기가 쓰는 것만 읽는다:
 // 삼각형 메시(POSITION·NORMAL·indices), pbrMetallicRoughness 색·거칠기·금속, 발광, 불투명도, scene extras.
 #pragma once

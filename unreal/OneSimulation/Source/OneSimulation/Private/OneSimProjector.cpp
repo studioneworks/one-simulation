@@ -1,5 +1,8 @@
+// Copyright (c) 2026 studioneworks. All rights reserved.
 #include "OneSimProjector.h"
 #include "OneSimNdi.h"
+#include "OneSimCatalog.h"
+#include "OneSimLocale.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -93,8 +96,102 @@ void AOneSimProjector::EnsureMids()
 	BoundYuvW = -1.f;
 }
 
+void AOneSimProjector::SetModel(const FString& InModelId, const FString& InLensId)
+{
+	const FOneSimModel* M = FOneSimCatalog::Get().Find(InModelId);
+	if (!M) { ModelId.Reset(); ApplySettings(); return; }
+	ModelId = M->Id;
+	const FOneSimLens* L = M->FindLens(InLensId);
+	LensId = L ? L->Id : FString();
+	if (L)
+	{
+		ThrowRatio = L->TrMin;   // 렌즈를 바꾸면 줌은 광각 끝, 시프트는 0(범위 안으로)
+		const FVector2D SV = M->ShiftVFor(*L), SH = M->ShiftHFor(*L);
+		ShiftV = FMath::Clamp(0.0, SV.X, SV.Y);
+		ShiftH = FMath::Clamp(0.0, SH.X, SH.Y);
+	}
+	ApplySettings();
+}
+
+void AOneSimProjector::ApplySpec()
+{
+	const FOneSimCatalog& Cat = FOneSimCatalog::Get();
+	const FOneSimModel* M = Cat.Find(ModelId);
+	if (!M) return;
+	const FOneSimLens* L = M->FindLens(LensId);
+	if (!L) return;
+	LensId = L->Id;
+	// 웹앱 optics()와 같은 계산: 1 m 앞 화면 폭 W = 1/투사비, 시프트는 화면 높이·폭 대비 %, 천장 설치면 수직 시프트 반대
+	ThrowRatio = FMath::Clamp(ThrowRatio, L->TrMin, L->TrMax);
+	const FVector2D SV = M->ShiftVFor(*L), SH = M->ShiftHFor(*L);
+	ShiftV = FMath::Clamp(ShiftV, FMath::Min(SV.X, SV.Y), FMath::Max(SV.X, SV.Y));
+	ShiftH = FMath::Clamp(ShiftH, FMath::Min(SH.X, SH.Y), FMath::Max(SH.X, SH.Y));
+	Resolution = M->Res;
+	const double Aspect = (double)M->Res.X / FMath::Max(1, M->Res.Y);
+	const double W = 1.0 / ThrowRatio, H = W / Aspect;
+	const double Flip = bCeilingMount ? -1.0 : 1.0;
+	const double Cx = ShiftH / 100.0 * W, Cy = Flip * ShiftV / 100.0 * H;
+	Frustum = FVector4(Cx - W * 0.5, Cx + W * 0.5, Cy - H * 0.5, Cy + H * 0.5);
+	const FOneSimPicMode* PM = Cat.FindPicMode(PicMode);
+	Lumens = (float)(M->Lumens * FMath::Clamp(BrightnessPercent, 0.0, 100.0) / 100.0 * Cat.ZoomFactor(*L, ThrowRatio)
+		* (PM ? PM->K : 0.85) * Cat.AgeFactor(LightHours) * FMath::Max(0.01, Calibration));
+	if (M->bDims) BodySize = FVector(M->Dims.Z, M->Dims.X, M->Dims.Y) * 100.0;   // 폭·높이·깊이(m) → X 깊이, Y 폭, Z 높이(cm)
+	ModelName = M->DisplayName();
+	LensName = L->DisplayName();
+}
+
+TArray<FString> AOneSimProjector::GetModelOptions() const
+{
+	TArray<FString> Out;
+	Out.Add(FString());   // 빈 칸: 직접 입력
+	for (const FOneSimModel& M : FOneSimCatalog::Get().Models) Out.Add(M.Id);
+	return Out;
+}
+
+TArray<FString> AOneSimProjector::GetLensOptions() const
+{
+	TArray<FString> Out;
+	if (const FOneSimModel* M = FOneSimCatalog::Get().Find(ModelId)) for (const FOneSimLens& L : M->Lenses) Out.Add(L.Id);
+	return Out;
+}
+
+TArray<FString> AOneSimProjector::GetPicModeOptions() const
+{
+	TArray<FString> Out;
+	for (const FOneSimPicMode& P : FOneSimCatalog::Get().PicModes) Out.Add(P.Id);
+	return Out;
+}
+
+bool AOneSimProjector::TraceCenter(double& OutDistanceCm, FVector& OutHit) const
+{
+	UWorld* World = GetWorld();
+	if (!World) return false;
+	const FVector O = GetActorLocation();
+	const FVector Dir = (GetActorForwardVector() + GetActorRightVector() * (Frustum.X + Frustum.Y) * 0.5 + GetActorUpVector() * (Frustum.Z + Frustum.W) * 0.5).GetSafeNormal();
+	FCollisionQueryParams Q(TEXT("OneSimCenter"), true, this);
+	FHitResult HR;
+	if (!World->LineTraceSingleByChannel(HR, O, O + Dir * 10000.0, ECC_Visibility, Q)) return false;
+	OutHit = HR.ImpactPoint;
+	OutDistanceCm = HR.Distance;
+	return true;
+}
+
+bool AOneSimProjector::CenterReadout(double& OutLux, double& OutDistanceM, FVector2D& OutImageSizeM) const
+{
+	double DistCm; FVector Hit;
+	if (!TraceCenter(DistCm, Hit)) return false;
+	const FVector Dir = (Hit - GetActorLocation()).GetSafeNormal();
+	const double Along = DistCm / 100.0 * FMath::Max(1e-3, FVector::DotProduct(Dir, GetActorForwardVector()));   // 투사 축 방향 거리(m)
+	const double W = FMath::Max(1e-4, Frustum.Y - Frustum.X), H = FMath::Max(1e-4, Frustum.W - Frustum.Z);
+	OutDistanceM = DistCm / 100.0;
+	OutImageSizeM = FVector2D(W * Along, H * Along);
+	OutLux = Lumens / (OutImageSizeM.X * OutImageSizeM.Y);
+	return true;
+}
+
 void AOneSimProjector::ApplySettings()
 {
+	ApplySpec();
 	EnsureMids();
 	const double L = Frustum.X, R = Frustum.Y, B = Frustum.Z, T = Frustum.W;
 	const double W = FMath::Max(1e-4, R - L), H = FMath::Max(1e-4, T - B);
@@ -104,7 +201,7 @@ void AOneSimProjector::ApplySettings()
 	const double Half = FMath::RadiansToDegrees(FMath::Atan(FMath::Sqrt(MaxTan2)));
 	if (Half + 1.0 > 80.0)
 	{
-		UE_LOG(LogOneSim, Warning, TEXT("%s: 투사 각이 너무 넓어(반각 %.1f°) 스포트라이트 최대 80°에서 화면 가장자리가 잘립니다."), *GetActorNameOrLabel(), Half);
+		UE_LOG(LogOneSim, Warning, TEXT("%s: projection too wide (half angle %.1f deg); spot lights stop at 80 deg, image edges are cut."), *GetActorNameOrLabel(), Half);
 	}
 	const float Cone = (float)FMath::Min(80.0, Half + 1.0);
 	const double RMax3 = FMath::Pow(1.0 + MaxTan2, 1.5);
@@ -192,11 +289,12 @@ void AOneSimProjector::PumpNdi()
 	if (NdiSource.IsEmpty())
 	{
 		Feed.Reset();
-		InputStatus = InputTexture ? TEXT("텍스처") : TEXT("테스트 패턴");
+		InputStatus = InputTexture ? OneSimLocale::S(TEXT("Texture"), TEXT("텍스처")) : OneSimLocale::S(TEXT("Test pattern"), TEXT("테스트 패턴"));
 		BindTexture(InputTexture ? InputTexture.Get() : Pattern());
 		return;
 	}
-	if (!Feed) Feed = FOneSimNdiFeed::Get(NdiSource, bMaterialYuv);
+	if (Feed && FeedSource != NdiSource) Feed.Reset();   // 창·블루프린트에서 소스를 바꿔도 따라가게
+	if (!Feed) { Feed = FOneSimNdiFeed::Get(NdiSource, bMaterialYuv); FeedSource = NdiSource; }
 	Feed->Update();   // 같은 소스의 다른 프로젝터가 이번 프레임에 이미 올렸으면 아무것도 안 한다
 	InputStatus = Feed->Status();
 	if (UTexture2D* T = Feed->Texture()) BindTexture(T, Feed->IsYuv() ? Feed->TexelWidth() * 2.f : 0.f);
@@ -261,7 +359,7 @@ void AOneSimProjector::FindNdiSources()
 	if (FOneSimNdi* Api = FOneSimNdi::Get())
 	{
 		FoundNdiSources = Api->FindSources();
-		InputStatus = FoundNdiSources.Num() ? FString::Printf(TEXT("NDI 소스 %d개"), FoundNdiSources.Num()) : TEXT("NDI 소스가 안 보입니다(같은 네트워크·방화벽 확인)");
+		InputStatus = FoundNdiSources.Num() ? FString::Printf(TEXT("%d NDI source(s)"), FoundNdiSources.Num()) : OneSimLocale::S(TEXT("No NDI sources visible (check network and firewall)"), TEXT("NDI 소스가 안 보입니다(같은 네트워크·방화벽 확인)"));
 	}
 	else
 	{

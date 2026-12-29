@@ -1,3 +1,4 @@
+// Copyright (c) 2026 studioneworks. All rights reserved.
 using UnrealBuildTool;
 
 public class OneSimulationEditor : ModuleRules
@@ -9,7 +10,7 @@ public class OneSimulationEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"OneSimulation", "UnrealEd", "Slate", "SlateCore", "ToolMenus", "DesktopPlatform",
-			"Json", "MeshDescription", "StaticMeshDescription", "MaterialEditor", "AssetRegistry", "AssetTools"
+			"Json", "InputCore", "EditorFramework", "LevelEditor", "MeshDescription", "StaticMeshDescription", "MaterialEditor", "AssetRegistry", "AssetTools"
 		});
 	}
 }

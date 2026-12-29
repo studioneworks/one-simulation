@@ -1,3 +1,4 @@
+// Copyright (c) 2026 studioneworks. All rights reserved.
 // One Simulation 프로젝터. 웹앱에서 계획한 위치·렌즈(투사비·시프트)대로 영상을 비춘다.
 // 빛은 스포트라이트 + 라이트 함수로 만든다. 라이트 함수가 월드 위치를 프로젝터 화면 좌표로 바꿔 영상을 읽으므로
 // 시프트(비대칭 투사)도 그대로 나오고, 그림자는 언리얼이 진짜로 만든다(배우·소품이 빛을 가림).
@@ -20,10 +21,15 @@ class UTexture2D;
 UENUM(BlueprintType)
 enum class EOneSimColorMode : uint8
 {
-	RGB3 UMETA(DisplayName = "RGB 3등 (확실, 무거움)"),
-	Mono UMETA(DisplayName = "1등 흑백 (가벼움, 밝기 확인용)"),
+	RGB3 UMETA(DisplayName = "Color (3 lights)"),
+	Mono UMETA(DisplayName = "Mono (1 light, brightness check)"),
 };
 
+/**
+ * Projector that projects an NDI feed, a texture or a test pattern onto any mesh in the level.
+ * Pick a model and lens from the built-in catalog (throw ratio, lens shift and brightness are computed like the One Simulation web app),
+ * or enter the frustum yourself by leaving Model empty.
+ */
 UCLASS(Blueprintable, meta = (DisplayName = "One Simulation Projector"))
 class ONESIMULATION_API AOneSimProjector : public AActor
 {
@@ -32,55 +38,101 @@ class ONESIMULATION_API AOneSimProjector : public AActor
 public:
 	AOneSimProjector();
 
-	// ── 영상 ──
-	/** 받을 NDI 소스. 칸을 누르면 지금 네트워크에서 보이는 소스 목록이 뜬다. 비우면 아래 텍스처 또는 테스트 패턴 */
+	// ── Input (영상) ──
+	/** NDI source to receive. Click to pick from the sources on the network. Empty = texture below or test pattern */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Input", meta = (GetOptions = "GetNdiSourceOptions"))
 	FString NdiSource;
 
-	/** NdiSource 드롭다운 목록: 맨 위 빈 칸(= 끄기) + 찾은 소스 + 지금 값 */
 	UFUNCTION()
 	TArray<FString> GetNdiSourceOptions() const;
 
-	/** NDI 대신 쓸 텍스처(미디어 텍스처·렌더 타깃 등). NDI 소스가 있으면 NDI가 우선 */
+	/** Texture to project when no NDI source is set (media texture, render target, ...) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Input")
 	TObjectPtr<UTexture> InputTexture;
 
-	/** 지금 연결 상태 */
+	/** Connection status */
 	UPROPERTY(VisibleAnywhere, Transient, Category = "One Simulation|Input")
 	FString InputStatus;
 
-	/** "NDI 소스 찾기"로 찾은 이름들(복사해서 NdiSource에 붙여 넣기) */
 	UPROPERTY(VisibleAnywhere, Transient, Category = "One Simulation|Input")
 	TArray<FString> FoundNdiSources;
 
-	UFUNCTION(CallInEditor, Category = "One Simulation|Input", meta = (DisplayName = "NDI 소스 찾기"))
+	UFUNCTION(CallInEditor, Category = "One Simulation|Input", meta = (DisplayName = "Find NDI Sources"))
 	void FindNdiSources();
 
-	// ── 렌즈 ──
-	/** 투사 방향 1m 앞 평면에서의 화면 경계(m): X 왼쪽, Y 오른쪽, Z 아래, W 위. 오른쪽·위가 +. 시프트가 여기 들어 있다 */
+	// ── Projector spec (모델·렌즈). 모델을 고르면 아래 Lens 값은 자동 계산 ──
+	/** Catalog model id (e.g. epson-eb-l730u). Empty = enter Frustum / Resolution / Lumens by hand */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Projector", meta = (GetOptions = "GetModelOptions"))
+	FString ModelId;
+
+	/** Lens id of the chosen model */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Projector", meta = (GetOptions = "GetLensOptions"))
+	FString LensId;
+
+	/** Throw ratio (distance / image width). Clamped to the lens zoom range */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Projector", meta = (ClampMin = "0.1"))
+	double ThrowRatio = 1.8;
+
+	/** Vertical lens shift, % of image height (+ = up) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Projector")
+	double ShiftV = 0;
+
+	/** Horizontal lens shift, % of image width (+ = right) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Projector")
+	double ShiftH = 0;
+
+	/** Ceiling (inverted) mount: vertical shift works the other way */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Projector")
+	bool bCeilingMount = false;
+
+	/** Light output setting, % */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Projector", meta = (ClampMin = "0", ClampMax = "100"))
+	double BrightnessPercent = 100;
+
+	/** Picture mode: bright (rated) / standard / accurate */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Projector", meta = (GetOptions = "GetPicModeOptions"))
+	FString PicMode = TEXT("standard");
+
+	/** Light source hours (laser: 50% at 20,000 h) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Projector", meta = (ClampMin = "0"))
+	double LightHours = 0;
+
+	/** Site calibration: measured center lux / computed lux (1 = none) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Projector", meta = (ClampMin = "0.01"))
+	double Calibration = 1;
+
+	UFUNCTION()
+	TArray<FString> GetModelOptions() const;
+	UFUNCTION()
+	TArray<FString> GetLensOptions() const;
+	UFUNCTION()
+	TArray<FString> GetPicModeOptions() const;
+
+	// ── Lens (계산 결과 또는 직접 입력) ──
+	/** Image bounds on the plane 1 m in front of the lens (m): X left, Y right, Z bottom, W top. Computed when a model is set */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Lens")
 	FVector4 Frustum = FVector4(-0.5, 0.5, -0.28125, 0.28125);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Lens")
 	FIntPoint Resolution = FIntPoint(1920, 1200);
 
-	/** 실제 광속(lm). 웹앱의 줌·화질 모드·광원 시간 손실이 반영된 값 */
+	/** Actual light output (lm) after zoom, picture mode and light-hour losses. Computed when a model is set */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Light", meta = (ClampMin = "0"))
 	float Lumens = 6000.f;
 
-	/** 주변부 밝기(가운데 대비, 0..1) */
+	/** Edge brightness relative to center (0..1) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Light", meta = (ClampMin = "0", ClampMax = "1"))
 	float EdgeBrightness = 0.85f;
 
-	/** 전체 밝기 배율(노출 맞추기용, 1 = 실제) */
+	/** Overall brightness multiplier (1 = physical) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Light", meta = (ClampMin = "0"))
 	float BrightnessScale = 1.f;
 
-	/** 간접광(루멘 GI) 세기 배율 */
+	/** Indirect (Lumen GI) intensity multiplier */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Light", meta = (ClampMin = "0"))
 	float IndirectIntensity = 1.f;
 
-	/** 끄면 빛을 내지 않는다(본체는 남고 범위 선은 숨김). 웹앱에서 숨긴 프로젝터는 꺼진 채로 불러온다 */
+	/** Off = no light (body stays, frustum lines hidden) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Light")
 	bool bProjectorOn = true;
 
@@ -90,18 +142,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Light")
 	bool bCastShadows = true;
 
-	/** 투사 범위 선(에디터·플레이 모두). 선 끝은 처음 닿는 면 */
+	/** Draw the projection frustum (to the first surface hit) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Display")
 	bool bShowFrustum = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Display")
 	FLinearColor FrustumColor = FLinearColor(1.f, 0.69f, 0.13f);
 
-	/** 본체 크기(cm): X 깊이, Y 폭, Z 높이. 렌즈가 액터 원점, 본체는 뒤쪽(-X) */
+	/** Body size (cm): X depth, Y width, Z height. The lens is at the actor origin, the body extends backwards (-X) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Display")
-	FVector BodySize = FVector(50.f, 59.f, 21.f);   // EB-L1755U 급
+	FVector BodySize = FVector(50.f, 59.f, 21.f);
 
-	/** 불러오기가 채우는 정보(참고용) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Info")
 	FString ModelName;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Info")
@@ -109,9 +160,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Info")
 	FString OneSimId;
 
-	/** 라이트 함수 재질(불러오기가 만든 M_OneSimProjectorLF). 비면 그 경로에서 찾는다 */
+	/** Light function material (M_OneSimProjectorLF). Found by path when empty */
 	UPROPERTY(EditAnywhere, Category = "One Simulation|Advanced")
 	TObjectPtr<UMaterialInterface> LightFunctionMaterial;
+
+	/** 모델·렌즈를 고르고 줌·시프트·밝기를 기본값으로(렌즈 범위 안으로) */
+	UFUNCTION(BlueprintCallable, Category = "One Simulation")
+	void SetModel(const FString& InModelId, const FString& InLensId = TEXT(""));
+
+	/** Image center ray: distance to the first surface (cm), hit point. false if nothing is hit within 100 m */
+	bool TraceCenter(double& OutDistanceCm, FVector& OutHit) const;
+	/** Center illuminance (lux) on a surface square to the axis at the traced distance, image size (m) there */
+	bool CenterReadout(double& OutLux, double& OutDistanceM, FVector2D& OutImageSizeM) const;
 
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -147,12 +207,15 @@ private:
 
 	/** 같은 NDI 소스를 비추는 프로젝터끼리 받기·올리기를 나눠 쓴다 */
 	TSharedPtr<FOneSimNdiFeed> Feed;
+	FString FeedSource;
 	UTexture* BoundTexture = nullptr;
 	float BoundYuvW = -1.f;
 	/** 라이트 함수 재질이 UYVY를 풀 줄 아는지(예전에 만든 재질이면 BGRA로 받는다) */
 	bool bMaterialYuv = false;
 
 	void EnsureMids();
+	/** 모델이 있으면 Frustum·Resolution·Lumens·BodySize를 스펙으로 계산 */
+	void ApplySpec();
 	void BindTexture(UTexture* Tex, float YuvW = 0.f);
 	void PumpNdi();
 	void DrawFrustum() const;

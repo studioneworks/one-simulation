@@ -1,7 +1,10 @@
+// Copyright (c) 2026 studioneworks. All rights reserved.
 #include "OneSimImporter.h"
 #include "OneSimGlb.h"
 #include "OneSimMaterials.h"
 #include "OneSimProjector.h"
+#include "OneSimCatalog.h"
+#include "OneSimLocale.h"
 #include "OneSimNdi.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -160,11 +163,11 @@ void OneSimImporter::ImportWithDialog()
 	if (!DP) return;
 	TArray<FString> Files;
 	const void* Parent = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
-	if (!DP->OpenFileDialog(Parent, TEXT("One Simulation 파일 불러오기"), FPaths::GetPath(FPaths::ProjectDir()), TEXT(""),
-		TEXT("One Simulation 언리얼 내보내기 (*.glb)|*.glb"), EFileDialogFlags::None, Files) || Files.Num() == 0) return;
+	if (!DP->OpenFileDialog(Parent, *OneSimLocale::S(TEXT("Import One Simulation file"), TEXT("One Simulation 파일 불러오기")), FPaths::GetPath(FPaths::ProjectDir()), TEXT(""),
+		TEXT("One Simulation export (*.glb)|*.glb"), EFileDialogFlags::None, Files) || Files.Num() == 0) return;
 	FString Msg;
 	const bool bOk = Import(Files[0], Msg);
-	FMessageDialog::Open(EAppMsgType::Ok, FText::FromString(Msg), bOk ? LOCTEXT("Done", "One Simulation") : LOCTEXT("Fail", "One Simulation 불러오기 실패"));
+	FMessageDialog::Open(EAppMsgType::Ok, FText::FromString(Msg), bOk ? LOCTEXT("Done", "One Simulation") : OneSimLocale::T(TEXT("One Simulation import failed"), TEXT("One Simulation 불러오기 실패")));
 }
 
 bool OneSimImporter::Import(const FString& Path, FString& OutMessage)
@@ -175,11 +178,11 @@ bool OneSimImporter::Import(const FString& Path, FString& OutMessage)
 	FString Format;
 	if (!Glb.SceneExtras.IsValid() || !Glb.SceneExtras->TryGetStringField(TEXT("format"), Format) || Format != TEXT("one-simulation/unreal"))
 	{
-		OutMessage = TEXT("One Simulation에서 \"언리얼로 내보내기\"로 만든 .glb가 아닙니다. (일반 GLB는 언리얼의 기본 가져오기를 쓰세요.)");
+		OutMessage = OneSimLocale::S(TEXT("This .glb was not made with \"Export for Unreal\" in One Simulation. Use Unreal's regular import for other GLB files."), TEXT("One Simulation에서 \"언리얼로 내보내기\"로 만든 .glb가 아닙니다. (일반 GLB는 언리얼의 기본 가져오기를 쓰세요.)"));
 		return false;
 	}
 	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
-	if (!World) { OutMessage = TEXT("열린 레벨이 없습니다."); return false; }
+	if (!World) { OutMessage = OneSimLocale::S(TEXT("No level is open."), TEXT("열린 레벨이 없습니다.")); return false; }
 
 	FString Project = TEXT("OneSim");
 	Glb.SceneExtras->TryGetStringField(TEXT("project"), Project);
@@ -192,12 +195,12 @@ bool OneSimImporter::Import(const FString& Path, FString& OutMessage)
 	if (Old.Num())
 	{
 		const EAppReturnType::Type R = FMessageDialog::Open(EAppMsgType::YesNoCancel,
-			FText::FromString(FString::Printf(TEXT("이 레벨에 \"%s\"를 전에 불러온 액터가 %d개 있습니다.\n\n예: 지우고 새로 놓기\n아니요: 그대로 두고 하나 더 놓기"), *Project, Old.Num())));
-		if (R == EAppReturnType::Cancel) { OutMessage = TEXT("취소했습니다."); return false; }
+			FText::FromString(FString::Printf(*OneSimLocale::S(TEXT("This level already has %d actors imported from \"%s\".\n\nYes: delete them and import again\nNo: keep them and import another copy"), TEXT("이 레벨에 전에 불러온 액터가 %d개 있습니다(\"%s\").\n\n예: 지우고 새로 놓기\n아니요: 그대로 두고 하나 더 놓기")), Old.Num(), *Project)));
+		if (R == EAppReturnType::Cancel) { OutMessage = OneSimLocale::S(TEXT("Cancelled."), TEXT("취소했습니다.")); return false; }
 		if (R == EAppReturnType::Yes) for (AActor* A : Old) World->EditorDestroyActor(A, true);
 	}
 
-	FScopedTransaction Tx(LOCTEXT("Import", "One Simulation 불러오기"));
+	FScopedTransaction Tx(LOCTEXT("Import", "Import One Simulation file"));
 	TArray<UPackage*> Pkgs;
 	UMaterial* Opaque = OneSimMaterials::Surface(Pkgs);
 	UMaterial* Translucent = OneSimMaterials::SurfaceTranslucent(Pkgs);
@@ -213,7 +216,7 @@ bool OneSimImporter::Import(const FString& Path, FString& OutMessage)
 		UStaticMesh* SM = MakeMesh(N, Dir + TEXT("Meshes/"), Mats, Opaque, Pkgs);
 		AStaticMeshActor* A = World->SpawnActor<AStaticMeshActor>(FVector::ZeroVector, FRotator::ZeroRotator);
 		A->GetStaticMeshComponent()->SetStaticMesh(SM);
-		A->SetActorLabel(N.Name.IsEmpty() ? TEXT("OneSim 메시") : N.Name);
+		A->SetActorLabel(N.Name.IsEmpty() ? TEXT("OneSim Mesh") : N.Name);
 		A->SetFolderPath(Folder);
 		A->Tags.Add(ImportTag);
 		++Meshes;
@@ -255,11 +258,26 @@ bool OneSimImporter::Import(const FString& Path, FString& OutMessage)
 				A->NdiSource = S;
 				Ndi.Add(S);
 			}
+			// 웹앱 설정이 플러그인 목록에 있는 모델이면 그 값으로(창에서 줌·시프트·렌즈를 바로 조절할 수 있게)
+			const TSharedPtr<FJsonObject>* Spec;
+			if (P->TryGetObjectField(TEXT("spec"), Spec) && (*Spec)->TryGetStringField(TEXT("modelId"), S) && FOneSimCatalog::Get().Find(S))
+			{
+				A->ModelId = S;
+				(*Spec)->TryGetStringField(TEXT("lensId"), A->LensId);
+				(*Spec)->TryGetNumberField(TEXT("tr"), A->ThrowRatio);
+				(*Spec)->TryGetNumberField(TEXT("shiftV"), A->ShiftV);
+				(*Spec)->TryGetNumberField(TEXT("shiftH"), A->ShiftH);
+				(*Spec)->TryGetNumberField(TEXT("brightness"), A->BrightnessPercent);
+				(*Spec)->TryGetStringField(TEXT("picMode"), A->PicMode);
+				(*Spec)->TryGetNumberField(TEXT("hours"), A->LightHours);
+				(*Spec)->TryGetNumberField(TEXT("calib"), A->Calibration);
+				P->TryGetBoolField(TEXT("ceiling"), A->bCeilingMount);
+			}
 			bool bVisible = true;
 			P->TryGetBoolField(TEXT("visible"), bVisible);
 			A->bProjectorOn = bVisible;   // 웹앱에서 숨긴 프로젝터는 꺼 둔다(레벨을 다시 열어도 유지)
 			A->LightFunctionMaterial = LightFn;
-			FString Name = TEXT("프로젝터");
+			FString Name = TEXT("Projector");
 			P->TryGetStringField(TEXT("name"), Name);
 			A->SetActorLabel(Name);
 			A->SetFolderPath(Folder);
@@ -309,9 +327,10 @@ bool OneSimImporter::Import(const FString& Path, FString& OutMessage)
 		S.bOverride_AutoExposureMethod = true; S.AutoExposureMethod = AEM_Manual;
 		S.bOverride_AutoExposureBias = true; S.AutoExposureBias = Bias;
 		S.bOverride_AutoExposureApplyPhysicalCameraExposure = true; S.AutoExposureApplyPhysicalCameraExposure = false;
-		V->SetActorLabel(FString::Printf(TEXT("노출 (투사면 흰색 %.0f nit 기준)"), BrightestNits));
+		V->SetActorLabel(FString::Printf(TEXT("Exposure (white %.0f nit)"), BrightestNits));
 		V->SetFolderPath(Folder);
 		V->Tags.Add(ImportTag);
+		V->Tags.Add(FName(TEXT("OneSimExposure")));   // 창의 "노출 맞추기"가 이 볼륨을 고쳐 쓴다
 	}
 
 	// 무대 조명(스팟·워시 등): 밝기(cd)·각도·색·그림자만. 고보·컷은 아직
@@ -343,7 +362,7 @@ bool OneSimImporter::Import(const FString& Path, FString& OutMessage)
 			L->TryGetBoolField(TEXT("visible"), bVisible);
 			C->SetCastShadows(bShadow);
 			C->SetVisibility(bVisible);
-			FString Name = TEXT("조명");
+			FString Name = TEXT("Light");
 			L->TryGetStringField(TEXT("name"), Name);
 			A->SetActorLabel(Name);
 			A->SetFolderPath(Folder);
@@ -358,8 +377,8 @@ bool OneSimImporter::Import(const FString& Path, FString& OutMessage)
 
 	OutMessage = FString::Printf(TEXT("\"%s\"를 불러왔습니다.\n메시 %d개, 프로젝터 %d대, 조명 %d개.\n에셋 위치: %s\n월드 아웃라이너 폴더: %s"),
 		*Project, Meshes, Projectors, Lights, *Dir, *Folder.ToString());
-	if (Ndi.Num()) OutMessage += FString::Printf(TEXT("\n\nNDI 소스 %d개를 프로젝터에 연결했습니다: %s"), Ndi.Num(), *FString::Join(Ndi, TEXT(", ")));
-	else OutMessage += TEXT("\n\n프로젝터는 테스트 패턴을 비춥니다. 디테일 패널의 \"NDI 소스 찾기\"로 영상을 연결하세요.");
+	if (Ndi.Num()) OutMessage += FString::Printf(*OneSimLocale::S(TEXT("\n\nConnected %d NDI source(s) to projectors: %s"), TEXT("\n\nNDI 소스 %d개를 프로젝터에 연결했습니다: %s")), Ndi.Num(), *FString::Join(Ndi, TEXT(", ")));
+	else OutMessage += OneSimLocale::S(TEXT("\n\nProjectors show a test pattern. Pick an NDI source in the One Simulation window."), TEXT("\n\n프로젝터는 테스트 패턴을 비춥니다. One Simulation 창에서 NDI 소스를 고르세요."));
 	if (!FOneSimNdi::Get()) OutMessage += TEXT("\n\n※ ") + FOneSimNdi::Error();
 	return true;
 }

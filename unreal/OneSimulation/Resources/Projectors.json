@@ -1,0 +1,6202 @@
+{
+ "format": "one-simulation/projectors",
+ "version": 1,
+ "note": "Generated from src/data/projectors.js. Values from manufacturer spec sheets; verify against the latest datasheet before installation.",
+ "zoomLossPerDoubling": 0.3,
+ "lightLifeHours": 20000,
+ "edgeDefault": 85,
+ "picModes": [
+  {
+   "id": "bright",
+   "k": 1,
+   "name": "가장 밝은 모드 (정격값)"
+  },
+  {
+   "id": "standard",
+   "k": 0.85,
+   "name": "표준 · 화이트 보정"
+  },
+  {
+   "id": "accurate",
+   "k": 0.7,
+   "name": "색 정확 (sRGB · Rec.709)"
+  }
+ ],
+ "models": [
+  {
+   "id": "epson-eb-pq2220b",
+   "brand": "Epson",
+   "model": "EB-PQ2220B",
+   "lumens": 20000,
+   "res": [
+    3840,
+    2160
+   ],
+   "dims": [
+    0.586,
+    0.185,
+    0.492
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -58,
+    58
+   ],
+   "shiftH": [
+    -16,
+    16
+   ],
+   "defaultLens": "ELPLM15",
+   "lenses": [
+    {
+     "id": "ELPLX02S",
+     "nameEn": "ELPLX02S",
+     "type": "초단초점 (고정)",
+     "typeEn": "Ultra short throw (fixed)",
+     "tr": [
+      0.34,
+      0.34
+     ],
+     "shiftV": [
+      0,
+      0
+     ],
+     "shiftH": [
+      0,
+      0
+     ]
+    },
+    {
+     "id": "ELPLU03S",
+     "nameEn": "ELPLU03S",
+     "type": "단초점 줌 #1",
+     "typeEn": "Short throw zoom #1",
+     "tr": [
+      0.46,
+      0.56
+     ],
+     "shiftV": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ELPLU04",
+     "nameEn": "ELPLU04",
+     "type": "단초점 줌 #2",
+     "typeEn": "Short throw zoom #2",
+     "tr": [
+      0.62,
+      0.75
+     ]
+    },
+    {
+     "id": "ELPLW05",
+     "nameEn": "ELPLW05",
+     "type": "광각 줌 #1",
+     "typeEn": "Wide zoom #1",
+     "tr": [
+      0.74,
+      1.04
+     ],
+     "shiftV": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ELPLW08",
+     "nameEn": "ELPLW08",
+     "type": "광각 줌 #3",
+     "typeEn": "Wide zoom #3",
+     "tr": [
+      0.83,
+      1.17
+     ]
+    },
+    {
+     "id": "ELPLW06",
+     "nameEn": "ELPLW06",
+     "type": "광각 줌 #2",
+     "typeEn": "Wide zoom #2",
+     "tr": [
+      1.15,
+      1.57
+     ]
+    },
+    {
+     "id": "ELPLM08",
+     "nameEn": "ELPLM08",
+     "type": "중간 줌 #1",
+     "typeEn": "Middle zoom #1",
+     "tr": [
+      1.02,
+      1.64
+     ],
+     "shiftV": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ELPLM15",
+     "nameEn": "ELPLM15",
+     "type": "중간 줌 #2 (표준)",
+     "typeEn": "Middle zoom #2 (standard)",
+     "tr": [
+      1.52,
+      2.47
+     ]
+    },
+    {
+     "id": "ELPLM10",
+     "nameEn": "ELPLM10",
+     "type": "중간 줌 #3",
+     "typeEn": "Middle zoom #3",
+     "tr": [
+      2.34,
+      3.59
+     ]
+    },
+    {
+     "id": "ELPLM11",
+     "nameEn": "ELPLM11",
+     "type": "중간 줌 #4",
+     "typeEn": "Middle zoom #4",
+     "tr": [
+      3.42,
+      5.23
+     ]
+    },
+    {
+     "id": "ELPLL08",
+     "nameEn": "ELPLL08",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      5.09,
+      7.16
+     ]
+    }
+   ]
+  },
+  {
+   "id": "epson-eb-pq2216b",
+   "brand": "Epson",
+   "model": "EB-PQ2216B",
+   "lumens": 16000,
+   "res": [
+    3840,
+    2160
+   ],
+   "dims": [
+    0.586,
+    0.185,
+    0.492
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -58,
+    58
+   ],
+   "shiftH": [
+    -16,
+    16
+   ],
+   "defaultLens": "ELPLM15",
+   "lenses": [
+    {
+     "id": "ELPLX02S",
+     "nameEn": "ELPLX02S",
+     "type": "초단초점 (고정)",
+     "typeEn": "Ultra short throw (fixed)",
+     "tr": [
+      0.34,
+      0.34
+     ],
+     "shiftV": [
+      0,
+      0
+     ],
+     "shiftH": [
+      0,
+      0
+     ]
+    },
+    {
+     "id": "ELPLU03S",
+     "nameEn": "ELPLU03S",
+     "type": "단초점 줌 #1",
+     "typeEn": "Short throw zoom #1",
+     "tr": [
+      0.46,
+      0.56
+     ],
+     "shiftV": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ELPLU04",
+     "nameEn": "ELPLU04",
+     "type": "단초점 줌 #2",
+     "typeEn": "Short throw zoom #2",
+     "tr": [
+      0.62,
+      0.75
+     ]
+    },
+    {
+     "id": "ELPLW05",
+     "nameEn": "ELPLW05",
+     "type": "광각 줌 #1",
+     "typeEn": "Wide zoom #1",
+     "tr": [
+      0.74,
+      1.04
+     ],
+     "shiftV": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ELPLW08",
+     "nameEn": "ELPLW08",
+     "type": "광각 줌 #3",
+     "typeEn": "Wide zoom #3",
+     "tr": [
+      0.83,
+      1.17
+     ]
+    },
+    {
+     "id": "ELPLW06",
+     "nameEn": "ELPLW06",
+     "type": "광각 줌 #2",
+     "typeEn": "Wide zoom #2",
+     "tr": [
+      1.15,
+      1.57
+     ]
+    },
+    {
+     "id": "ELPLM08",
+     "nameEn": "ELPLM08",
+     "type": "중간 줌 #1",
+     "typeEn": "Middle zoom #1",
+     "tr": [
+      1.02,
+      1.64
+     ],
+     "shiftV": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ELPLM15",
+     "nameEn": "ELPLM15",
+     "type": "중간 줌 #2 (표준)",
+     "typeEn": "Middle zoom #2 (standard)",
+     "tr": [
+      1.52,
+      2.47
+     ]
+    },
+    {
+     "id": "ELPLM10",
+     "nameEn": "ELPLM10",
+     "type": "중간 줌 #3",
+     "typeEn": "Middle zoom #3",
+     "tr": [
+      2.34,
+      3.59
+     ]
+    },
+    {
+     "id": "ELPLM11",
+     "nameEn": "ELPLM11",
+     "type": "중간 줌 #4",
+     "typeEn": "Middle zoom #4",
+     "tr": [
+      3.42,
+      5.23
+     ]
+    },
+    {
+     "id": "ELPLL08",
+     "nameEn": "ELPLL08",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      5.09,
+      7.16
+     ]
+    }
+   ]
+  },
+  {
+   "id": "epson-eb-pq2213b",
+   "brand": "Epson",
+   "model": "EB-PQ2213B",
+   "lumens": 13000,
+   "res": [
+    3840,
+    2160
+   ],
+   "dims": [
+    0.586,
+    0.185,
+    0.492
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -58,
+    58
+   ],
+   "shiftH": [
+    -16,
+    16
+   ],
+   "defaultLens": "ELPLM15",
+   "lenses": [
+    {
+     "id": "ELPLU03S",
+     "nameEn": "ELPLU03S",
+     "type": "단초점 줌 #1",
+     "typeEn": "Short throw zoom #1",
+     "tr": [
+      0.46,
+      0.56
+     ],
+     "shiftV": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ELPLU04",
+     "nameEn": "ELPLU04",
+     "type": "단초점 줌 #2",
+     "typeEn": "Short throw zoom #2",
+     "tr": [
+      0.62,
+      0.75
+     ]
+    },
+    {
+     "id": "ELPLW05",
+     "nameEn": "ELPLW05",
+     "type": "광각 줌 #1",
+     "typeEn": "Wide zoom #1",
+     "tr": [
+      0.74,
+      1.04
+     ],
+     "shiftV": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ELPLW08",
+     "nameEn": "ELPLW08",
+     "type": "광각 줌 #3",
+     "typeEn": "Wide zoom #3",
+     "tr": [
+      0.83,
+      1.17
+     ]
+    },
+    {
+     "id": "ELPLW06",
+     "nameEn": "ELPLW06",
+     "type": "광각 줌 #2",
+     "typeEn": "Wide zoom #2",
+     "tr": [
+      1.15,
+      1.57
+     ]
+    },
+    {
+     "id": "ELPLM08",
+     "nameEn": "ELPLM08",
+     "type": "중간 줌 #1",
+     "typeEn": "Middle zoom #1",
+     "tr": [
+      1.02,
+      1.64
+     ],
+     "shiftV": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ELPLM15",
+     "nameEn": "ELPLM15",
+     "type": "중간 줌 #2 (표준)",
+     "typeEn": "Middle zoom #2 (standard)",
+     "tr": [
+      1.52,
+      2.47
+     ]
+    },
+    {
+     "id": "ELPLM10",
+     "nameEn": "ELPLM10",
+     "type": "중간 줌 #3",
+     "typeEn": "Middle zoom #3",
+     "tr": [
+      2.34,
+      3.59
+     ]
+    },
+    {
+     "id": "ELPLM11",
+     "nameEn": "ELPLM11",
+     "type": "중간 줌 #4",
+     "typeEn": "Middle zoom #4",
+     "tr": [
+      3.42,
+      5.23
+     ]
+    },
+    {
+     "id": "ELPLL08",
+     "nameEn": "ELPLL08",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      5.09,
+      7.16
+     ]
+    }
+   ]
+  },
+  {
+   "id": "epson-eb-pu2220b",
+   "brand": "Epson",
+   "model": "EB-PU2220B",
+   "lumens": 20000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.586,
+    0.185,
+    0.492
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -60,
+    60
+   ],
+   "shiftH": [
+    -18,
+    18
+   ],
+   "defaultLens": "ELPLM15",
+   "lenses": [
+    {
+     "id": "ELPLX02S",
+     "nameEn": "ELPLX02S",
+     "type": "초단초점 (고정)",
+     "typeEn": "Ultra short throw (fixed)",
+     "tr": [
+      0.35,
+      0.35
+     ],
+     "shiftV": [
+      0,
+      0
+     ],
+     "shiftH": [
+      0,
+      0
+     ]
+    },
+    {
+     "id": "ELPLU03S",
+     "nameEn": "ELPLU03S",
+     "type": "단초점 줌 #1",
+     "typeEn": "Short throw zoom #1",
+     "tr": [
+      0.48,
+      0.57
+     ],
+     "shiftV": [
+      -24,
+      24
+     ]
+    },
+    {
+     "id": "ELPLU04",
+     "nameEn": "ELPLU04",
+     "type": "단초점 줌 #2",
+     "typeEn": "Short throw zoom #2",
+     "tr": [
+      0.64,
+      0.77
+     ]
+    },
+    {
+     "id": "ELPLW05",
+     "nameEn": "ELPLW05",
+     "type": "광각 줌 #1",
+     "typeEn": "Wide zoom #1",
+     "tr": [
+      0.77,
+      1.07
+     ],
+     "shiftV": [
+      -24,
+      24
+     ]
+    },
+    {
+     "id": "ELPLW08",
+     "nameEn": "ELPLW08",
+     "type": "광각 줌 #3",
+     "typeEn": "Wide zoom #3",
+     "tr": [
+      0.86,
+      1.21
+     ]
+    },
+    {
+     "id": "ELPLW06",
+     "nameEn": "ELPLW06",
+     "type": "광각 줌 #2",
+     "typeEn": "Wide zoom #2",
+     "tr": [
+      1.19,
+      1.62
+     ]
+    },
+    {
+     "id": "ELPLM08",
+     "nameEn": "ELPLM08",
+     "type": "중간 줌 #1",
+     "typeEn": "Middle zoom #1",
+     "tr": [
+      1.06,
+      1.69
+     ],
+     "shiftV": [
+      -24,
+      24
+     ]
+    },
+    {
+     "id": "ELPLM15",
+     "nameEn": "ELPLM15",
+     "type": "중간 줌 #2 (표준)",
+     "typeEn": "Middle zoom #2 (standard)",
+     "tr": [
+      1.57,
+      2.56
+     ]
+    },
+    {
+     "id": "ELPLM10",
+     "nameEn": "ELPLM10",
+     "type": "중간 줌 #3",
+     "typeEn": "Middle zoom #3",
+     "tr": [
+      2.42,
+      3.71
+     ]
+    },
+    {
+     "id": "ELPLM11",
+     "nameEn": "ELPLM11",
+     "type": "중간 줌 #4",
+     "typeEn": "Middle zoom #4",
+     "tr": [
+      3.54,
+      5.41
+     ]
+    },
+    {
+     "id": "ELPLL08",
+     "nameEn": "ELPLL08",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      5.27,
+      7.41
+     ]
+    }
+   ]
+  },
+  {
+   "id": "epson-eb-pu2216b",
+   "brand": "Epson",
+   "model": "EB-PU2216B",
+   "lumens": 16000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.586,
+    0.185,
+    0.492
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -60,
+    60
+   ],
+   "shiftH": [
+    -18,
+    18
+   ],
+   "defaultLens": "ELPLM15",
+   "lenses": [
+    {
+     "id": "ELPLX02S",
+     "nameEn": "ELPLX02S",
+     "type": "초단초점 (고정)",
+     "typeEn": "Ultra short throw (fixed)",
+     "tr": [
+      0.35,
+      0.35
+     ],
+     "shiftV": [
+      0,
+      0
+     ],
+     "shiftH": [
+      0,
+      0
+     ]
+    },
+    {
+     "id": "ELPLU03S",
+     "nameEn": "ELPLU03S",
+     "type": "단초점 줌 #1",
+     "typeEn": "Short throw zoom #1",
+     "tr": [
+      0.48,
+      0.57
+     ],
+     "shiftV": [
+      -24,
+      24
+     ]
+    },
+    {
+     "id": "ELPLU04",
+     "nameEn": "ELPLU04",
+     "type": "단초점 줌 #2",
+     "typeEn": "Short throw zoom #2",
+     "tr": [
+      0.64,
+      0.77
+     ]
+    },
+    {
+     "id": "ELPLW05",
+     "nameEn": "ELPLW05",
+     "type": "광각 줌 #1",
+     "typeEn": "Wide zoom #1",
+     "tr": [
+      0.77,
+      1.07
+     ],
+     "shiftV": [
+      -24,
+      24
+     ]
+    },
+    {
+     "id": "ELPLW08",
+     "nameEn": "ELPLW08",
+     "type": "광각 줌 #3",
+     "typeEn": "Wide zoom #3",
+     "tr": [
+      0.86,
+      1.21
+     ]
+    },
+    {
+     "id": "ELPLW06",
+     "nameEn": "ELPLW06",
+     "type": "광각 줌 #2",
+     "typeEn": "Wide zoom #2",
+     "tr": [
+      1.19,
+      1.62
+     ]
+    },
+    {
+     "id": "ELPLM08",
+     "nameEn": "ELPLM08",
+     "type": "중간 줌 #1",
+     "typeEn": "Middle zoom #1",
+     "tr": [
+      1.06,
+      1.69
+     ],
+     "shiftV": [
+      -24,
+      24
+     ]
+    },
+    {
+     "id": "ELPLM15",
+     "nameEn": "ELPLM15",
+     "type": "중간 줌 #2 (표준)",
+     "typeEn": "Middle zoom #2 (standard)",
+     "tr": [
+      1.57,
+      2.56
+     ]
+    },
+    {
+     "id": "ELPLM10",
+     "nameEn": "ELPLM10",
+     "type": "중간 줌 #3",
+     "typeEn": "Middle zoom #3",
+     "tr": [
+      2.42,
+      3.71
+     ]
+    },
+    {
+     "id": "ELPLM11",
+     "nameEn": "ELPLM11",
+     "type": "중간 줌 #4",
+     "typeEn": "Middle zoom #4",
+     "tr": [
+      3.54,
+      5.41
+     ]
+    },
+    {
+     "id": "ELPLL08",
+     "nameEn": "ELPLL08",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      5.27,
+      7.41
+     ]
+    }
+   ]
+  },
+  {
+   "id": "epson-eb-pu2213b",
+   "brand": "Epson",
+   "model": "EB-PU2213B",
+   "lumens": 13000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.586,
+    0.185,
+    0.492
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -60,
+    60
+   ],
+   "shiftH": [
+    -18,
+    18
+   ],
+   "defaultLens": "ELPLM15",
+   "lenses": [
+    {
+     "id": "ELPLX02S",
+     "nameEn": "ELPLX02S",
+     "type": "초단초점 (고정)",
+     "typeEn": "Ultra short throw (fixed)",
+     "tr": [
+      0.35,
+      0.35
+     ],
+     "shiftV": [
+      0,
+      0
+     ],
+     "shiftH": [
+      0,
+      0
+     ]
+    },
+    {
+     "id": "ELPLU03S",
+     "nameEn": "ELPLU03S",
+     "type": "단초점 줌 #1",
+     "typeEn": "Short throw zoom #1",
+     "tr": [
+      0.48,
+      0.57
+     ],
+     "shiftV": [
+      -24,
+      24
+     ]
+    },
+    {
+     "id": "ELPLU04",
+     "nameEn": "ELPLU04",
+     "type": "단초점 줌 #2",
+     "typeEn": "Short throw zoom #2",
+     "tr": [
+      0.64,
+      0.77
+     ]
+    },
+    {
+     "id": "ELPLW05",
+     "nameEn": "ELPLW05",
+     "type": "광각 줌 #1",
+     "typeEn": "Wide zoom #1",
+     "tr": [
+      0.77,
+      1.07
+     ],
+     "shiftV": [
+      -24,
+      24
+     ]
+    },
+    {
+     "id": "ELPLW08",
+     "nameEn": "ELPLW08",
+     "type": "광각 줌 #3",
+     "typeEn": "Wide zoom #3",
+     "tr": [
+      0.86,
+      1.21
+     ]
+    },
+    {
+     "id": "ELPLW06",
+     "nameEn": "ELPLW06",
+     "type": "광각 줌 #2",
+     "typeEn": "Wide zoom #2",
+     "tr": [
+      1.19,
+      1.62
+     ]
+    },
+    {
+     "id": "ELPLM08",
+     "nameEn": "ELPLM08",
+     "type": "중간 줌 #1",
+     "typeEn": "Middle zoom #1",
+     "tr": [
+      1.06,
+      1.69
+     ],
+     "shiftV": [
+      -24,
+      24
+     ]
+    },
+    {
+     "id": "ELPLM15",
+     "nameEn": "ELPLM15",
+     "type": "중간 줌 #2 (표준)",
+     "typeEn": "Middle zoom #2 (standard)",
+     "tr": [
+      1.57,
+      2.56
+     ]
+    },
+    {
+     "id": "ELPLM10",
+     "nameEn": "ELPLM10",
+     "type": "중간 줌 #3",
+     "typeEn": "Middle zoom #3",
+     "tr": [
+      2.42,
+      3.71
+     ]
+    },
+    {
+     "id": "ELPLM11",
+     "nameEn": "ELPLM11",
+     "type": "중간 줌 #4",
+     "typeEn": "Middle zoom #4",
+     "tr": [
+      3.54,
+      5.41
+     ]
+    },
+    {
+     "id": "ELPLL08",
+     "nameEn": "ELPLL08",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      5.27,
+      7.41
+     ]
+    }
+   ]
+  },
+  {
+   "id": "epson-eb-l1755u",
+   "brand": "Epson",
+   "model": "EB-L1755U",
+   "lumens": 15000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.586,
+    0.185,
+    0.492
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -60,
+    60
+   ],
+   "shiftH": [
+    -18,
+    18
+   ],
+   "defaultLens": "ELPLM15",
+   "lenses": [
+    {
+     "id": "ELPLU03S",
+     "nameEn": "ELPLU03S",
+     "type": "단초점 줌 #1",
+     "typeEn": "Short throw zoom #1",
+     "tr": [
+      0.48,
+      0.57
+     ],
+     "shiftV": [
+      -24,
+      24
+     ]
+    },
+    {
+     "id": "ELPLU04",
+     "nameEn": "ELPLU04",
+     "type": "단초점 줌 #2",
+     "typeEn": "Short throw zoom #2",
+     "tr": [
+      0.64,
+      0.77
+     ]
+    },
+    {
+     "id": "ELPLW05",
+     "nameEn": "ELPLW05",
+     "type": "광각 줌 #1",
+     "typeEn": "Wide zoom #1",
+     "tr": [
+      0.77,
+      1.07
+     ],
+     "shiftV": [
+      -24,
+      24
+     ]
+    },
+    {
+     "id": "ELPLW08",
+     "nameEn": "ELPLW08",
+     "type": "광각 줌 #3",
+     "typeEn": "Wide zoom #3",
+     "tr": [
+      0.86,
+      1.21
+     ]
+    },
+    {
+     "id": "ELPLW06",
+     "nameEn": "ELPLW06",
+     "type": "광각 줌 #2",
+     "typeEn": "Wide zoom #2",
+     "tr": [
+      1.19,
+      1.62
+     ]
+    },
+    {
+     "id": "ELPLM15",
+     "nameEn": "ELPLM15",
+     "type": "중간 줌 #2 (표준)",
+     "typeEn": "Middle zoom #2 (standard)",
+     "tr": [
+      1.57,
+      2.56
+     ]
+    },
+    {
+     "id": "ELPLM10",
+     "nameEn": "ELPLM10",
+     "type": "중간 줌 #3",
+     "typeEn": "Middle zoom #3",
+     "tr": [
+      2.42,
+      3.71
+     ]
+    },
+    {
+     "id": "ELPLM11",
+     "nameEn": "ELPLM11",
+     "type": "중간 줌 #4",
+     "typeEn": "Middle zoom #4",
+     "tr": [
+      3.54,
+      5.41
+     ]
+    },
+    {
+     "id": "ELPLL08",
+     "nameEn": "ELPLL08",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      5.27,
+      7.41
+     ]
+    }
+   ]
+  },
+  {
+   "id": "epson-eb-pu2010b",
+   "brand": "Epson",
+   "model": "EB-PU2010B",
+   "lumens": 10000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.545,
+    0.164,
+    0.436
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -60,
+    60
+   ],
+   "shiftH": [
+    -18,
+    18
+   ],
+   "defaultLens": "ELPLM15",
+   "lenses": [
+    {
+     "id": "ELPLX02S",
+     "nameEn": "ELPLX02S",
+     "type": "초단초점 (고정)",
+     "typeEn": "Ultra short throw (fixed)",
+     "tr": [
+      0.35,
+      0.35
+     ],
+     "shiftV": [
+      0,
+      0
+     ],
+     "shiftH": [
+      0,
+      0
+     ]
+    },
+    {
+     "id": "ELPLU03S",
+     "nameEn": "ELPLU03S",
+     "type": "단초점 줌 #1",
+     "typeEn": "Short throw zoom #1",
+     "tr": [
+      0.48,
+      0.57
+     ],
+     "shiftV": [
+      -24,
+      24
+     ]
+    },
+    {
+     "id": "ELPLU04",
+     "nameEn": "ELPLU04",
+     "type": "단초점 줌 #2",
+     "typeEn": "Short throw zoom #2",
+     "tr": [
+      0.64,
+      0.77
+     ]
+    },
+    {
+     "id": "ELPLW05",
+     "nameEn": "ELPLW05",
+     "type": "광각 줌 #1",
+     "typeEn": "Wide zoom #1",
+     "tr": [
+      0.77,
+      1.07
+     ],
+     "shiftV": [
+      -24,
+      24
+     ]
+    },
+    {
+     "id": "ELPLW08",
+     "nameEn": "ELPLW08",
+     "type": "광각 줌 #3",
+     "typeEn": "Wide zoom #3",
+     "tr": [
+      0.86,
+      1.21
+     ]
+    },
+    {
+     "id": "ELPLW06",
+     "nameEn": "ELPLW06",
+     "type": "광각 줌 #2",
+     "typeEn": "Wide zoom #2",
+     "tr": [
+      1.19,
+      1.62
+     ]
+    },
+    {
+     "id": "ELPLM08",
+     "nameEn": "ELPLM08",
+     "type": "중간 줌 #1",
+     "typeEn": "Middle zoom #1",
+     "tr": [
+      1.06,
+      1.69
+     ],
+     "shiftV": [
+      -24,
+      24
+     ]
+    },
+    {
+     "id": "ELPLM15",
+     "nameEn": "ELPLM15",
+     "type": "중간 줌 #2 (표준)",
+     "typeEn": "Middle zoom #2 (standard)",
+     "tr": [
+      1.57,
+      2.56
+     ]
+    },
+    {
+     "id": "ELPLM10",
+     "nameEn": "ELPLM10",
+     "type": "중간 줌 #3",
+     "typeEn": "Middle zoom #3",
+     "tr": [
+      2.42,
+      3.71
+     ]
+    },
+    {
+     "id": "ELPLM11",
+     "nameEn": "ELPLM11",
+     "type": "중간 줌 #4",
+     "typeEn": "Middle zoom #4",
+     "tr": [
+      3.54,
+      5.41
+     ]
+    },
+    {
+     "id": "ELPLL08",
+     "nameEn": "ELPLL08",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      5.27,
+      7.41
+     ]
+    }
+   ]
+  },
+  {
+   "id": "epson-eb-pu1008b",
+   "brand": "Epson",
+   "model": "EB-PU1008B",
+   "lumens": 8500,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.545,
+    0.164,
+    0.436
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -67,
+    67
+   ],
+   "shiftH": [
+    -30,
+    30
+   ],
+   "defaultLens": "ELPLM08",
+   "lenses": [
+    {
+     "id": "ELPLX01S",
+     "nameEn": "ELPLX01S",
+     "type": "초단초점 (고정)",
+     "typeEn": "Ultra short throw (fixed)",
+     "tr": [
+      0.35,
+      0.35
+     ],
+     "shiftV": [
+      0,
+      0
+     ],
+     "shiftH": [
+      0,
+      0
+     ]
+    },
+    {
+     "id": "ELPLU03S",
+     "nameEn": "ELPLU03S",
+     "type": "단초점 줌 #1",
+     "typeEn": "Short throw zoom #1",
+     "tr": [
+      0.65,
+      0.78
+     ]
+    },
+    {
+     "id": "ELPLU04",
+     "nameEn": "ELPLU04",
+     "type": "단초점 줌 #2",
+     "typeEn": "Short throw zoom #2",
+     "tr": [
+      0.87,
+      1.05
+     ]
+    },
+    {
+     "id": "ELPLW05",
+     "nameEn": "ELPLW05",
+     "type": "광각 줌 #1",
+     "typeEn": "Wide zoom #1",
+     "tr": [
+      1.04,
+      1.46
+     ]
+    },
+    {
+     "id": "ELPLW08",
+     "nameEn": "ELPLW08",
+     "type": "광각 줌 #3",
+     "typeEn": "Wide zoom #3",
+     "tr": [
+      1.18,
+      1.66
+     ]
+    },
+    {
+     "id": "ELPLM08",
+     "nameEn": "ELPLM08",
+     "type": "중간 줌 #1 (표준)",
+     "typeEn": "Middle zoom #1 (standard)",
+     "tr": [
+      1.44,
+      2.32
+     ]
+    },
+    {
+     "id": "ELPLW06",
+     "nameEn": "ELPLW06",
+     "type": "광각 줌 #2",
+     "typeEn": "Wide zoom #2",
+     "tr": [
+      1.62,
+      2.22
+     ]
+    },
+    {
+     "id": "ELPLM15",
+     "nameEn": "ELPLM15",
+     "type": "중간 줌 #2",
+     "typeEn": "Middle zoom #2",
+     "tr": [
+      2.16,
+      3.48
+     ]
+    },
+    {
+     "id": "ELPLM10",
+     "nameEn": "ELPLM10",
+     "type": "중간 줌 #3",
+     "typeEn": "Middle zoom #3",
+     "tr": [
+      3.32,
+      5.06
+     ]
+    },
+    {
+     "id": "ELPLM11",
+     "nameEn": "ELPLM11",
+     "type": "중간 줌 #4",
+     "typeEn": "Middle zoom #4",
+     "tr": [
+      4.85,
+      7.38
+     ]
+    },
+    {
+     "id": "ELPLL08",
+     "nameEn": "ELPLL08",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      7.21,
+      10.11
+     ]
+    }
+   ]
+  },
+  {
+   "id": "epson-eb-pu1007b",
+   "brand": "Epson",
+   "model": "EB-PU1007B",
+   "lumens": 7000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.545,
+    0.164,
+    0.436
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -67,
+    67
+   ],
+   "shiftH": [
+    -30,
+    30
+   ],
+   "defaultLens": "ELPLM08",
+   "lenses": [
+    {
+     "id": "ELPLX01S",
+     "nameEn": "ELPLX01S",
+     "type": "초단초점 (고정)",
+     "typeEn": "Ultra short throw (fixed)",
+     "tr": [
+      0.35,
+      0.35
+     ],
+     "shiftV": [
+      0,
+      0
+     ],
+     "shiftH": [
+      0,
+      0
+     ]
+    },
+    {
+     "id": "ELPLU03S",
+     "nameEn": "ELPLU03S",
+     "type": "단초점 줌 #1",
+     "typeEn": "Short throw zoom #1",
+     "tr": [
+      0.65,
+      0.78
+     ]
+    },
+    {
+     "id": "ELPLU04",
+     "nameEn": "ELPLU04",
+     "type": "단초점 줌 #2",
+     "typeEn": "Short throw zoom #2",
+     "tr": [
+      0.87,
+      1.05
+     ]
+    },
+    {
+     "id": "ELPLW05",
+     "nameEn": "ELPLW05",
+     "type": "광각 줌 #1",
+     "typeEn": "Wide zoom #1",
+     "tr": [
+      1.04,
+      1.46
+     ]
+    },
+    {
+     "id": "ELPLW08",
+     "nameEn": "ELPLW08",
+     "type": "광각 줌 #3",
+     "typeEn": "Wide zoom #3",
+     "tr": [
+      1.18,
+      1.66
+     ]
+    },
+    {
+     "id": "ELPLM08",
+     "nameEn": "ELPLM08",
+     "type": "중간 줌 #1 (표준)",
+     "typeEn": "Middle zoom #1 (standard)",
+     "tr": [
+      1.44,
+      2.32
+     ]
+    },
+    {
+     "id": "ELPLW06",
+     "nameEn": "ELPLW06",
+     "type": "광각 줌 #2",
+     "typeEn": "Wide zoom #2",
+     "tr": [
+      1.62,
+      2.22
+     ]
+    },
+    {
+     "id": "ELPLM15",
+     "nameEn": "ELPLM15",
+     "type": "중간 줌 #2",
+     "typeEn": "Middle zoom #2",
+     "tr": [
+      2.16,
+      3.48
+     ]
+    },
+    {
+     "id": "ELPLM10",
+     "nameEn": "ELPLM10",
+     "type": "중간 줌 #3",
+     "typeEn": "Middle zoom #3",
+     "tr": [
+      3.32,
+      5.06
+     ]
+    },
+    {
+     "id": "ELPLM11",
+     "nameEn": "ELPLM11",
+     "type": "중간 줌 #4",
+     "typeEn": "Middle zoom #4",
+     "tr": [
+      4.85,
+      7.38
+     ]
+    },
+    {
+     "id": "ELPLL08",
+     "nameEn": "ELPLL08",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      7.21,
+      10.11
+     ]
+    }
+   ]
+  },
+  {
+   "id": "epson-eb-pu1006w",
+   "brand": "Epson",
+   "model": "EB-PU1006W",
+   "lumens": 6000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.545,
+    0.164,
+    0.436
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -67,
+    67
+   ],
+   "shiftH": [
+    -30,
+    30
+   ],
+   "defaultLens": "ELPLM08",
+   "lenses": [
+    {
+     "id": "ELPLX01S",
+     "nameEn": "ELPLX01S",
+     "type": "초단초점 (고정)",
+     "typeEn": "Ultra short throw (fixed)",
+     "tr": [
+      0.35,
+      0.35
+     ],
+     "shiftV": [
+      0,
+      0
+     ],
+     "shiftH": [
+      0,
+      0
+     ]
+    },
+    {
+     "id": "ELPLU03S",
+     "nameEn": "ELPLU03S",
+     "type": "단초점 줌 #1",
+     "typeEn": "Short throw zoom #1",
+     "tr": [
+      0.65,
+      0.78
+     ]
+    },
+    {
+     "id": "ELPLU04",
+     "nameEn": "ELPLU04",
+     "type": "단초점 줌 #2",
+     "typeEn": "Short throw zoom #2",
+     "tr": [
+      0.87,
+      1.05
+     ]
+    },
+    {
+     "id": "ELPLW05",
+     "nameEn": "ELPLW05",
+     "type": "광각 줌 #1",
+     "typeEn": "Wide zoom #1",
+     "tr": [
+      1.04,
+      1.46
+     ]
+    },
+    {
+     "id": "ELPLW08",
+     "nameEn": "ELPLW08",
+     "type": "광각 줌 #3",
+     "typeEn": "Wide zoom #3",
+     "tr": [
+      1.18,
+      1.66
+     ]
+    },
+    {
+     "id": "ELPLM08",
+     "nameEn": "ELPLM08",
+     "type": "중간 줌 #1 (표준)",
+     "typeEn": "Middle zoom #1 (standard)",
+     "tr": [
+      1.44,
+      2.32
+     ]
+    },
+    {
+     "id": "ELPLW06",
+     "nameEn": "ELPLW06",
+     "type": "광각 줌 #2",
+     "typeEn": "Wide zoom #2",
+     "tr": [
+      1.62,
+      2.22
+     ]
+    },
+    {
+     "id": "ELPLM15",
+     "nameEn": "ELPLM15",
+     "type": "중간 줌 #2",
+     "typeEn": "Middle zoom #2",
+     "tr": [
+      2.16,
+      3.48
+     ]
+    },
+    {
+     "id": "ELPLM10",
+     "nameEn": "ELPLM10",
+     "type": "중간 줌 #3",
+     "typeEn": "Middle zoom #3",
+     "tr": [
+      3.32,
+      5.06
+     ]
+    },
+    {
+     "id": "ELPLM11",
+     "nameEn": "ELPLM11",
+     "type": "중간 줌 #4",
+     "typeEn": "Middle zoom #4",
+     "tr": [
+      4.85,
+      7.38
+     ]
+    },
+    {
+     "id": "ELPLL08",
+     "nameEn": "ELPLL08",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      7.21,
+      10.11
+     ]
+    }
+   ]
+  },
+  {
+   "id": "epson-eb-l730u",
+   "brand": "Epson",
+   "model": "EB-L730U",
+   "lumens": 7000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.44,
+    0.122,
+    0.304
+   ],
+   "tech": "3LCD 레이저 · 렌즈 일체형",
+   "techEn": "3LCD laser · integrated lens",
+   "shiftV": [
+    -50,
+    50
+   ],
+   "shiftH": [
+    -20,
+    20
+   ],
+   "defaultLens": "내장 줌 렌즈",
+   "lenses": [
+    {
+     "id": "내장 줌 렌즈",
+     "nameEn": "Built-in zoom lens",
+     "type": "표준 줌 1.6배 (F1.5–1.7, 20–31.8mm)",
+     "typeEn": "Standard zoom 1.6x (F1.5–1.7, 20–31.8mm)",
+     "tr": [
+      1.35,
+      2.2
+     ]
+    }
+   ]
+  },
+  {
+   "id": "epson-eb-l630u",
+   "brand": "Epson",
+   "model": "EB-L630U",
+   "lumens": 6200,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.44,
+    0.122,
+    0.304
+   ],
+   "tech": "3LCD 레이저 · 렌즈 일체형",
+   "techEn": "3LCD laser · integrated lens",
+   "shiftV": [
+    -50,
+    50
+   ],
+   "shiftH": [
+    -20,
+    20
+   ],
+   "defaultLens": "내장 줌 렌즈",
+   "lenses": [
+    {
+     "id": "내장 줌 렌즈",
+     "nameEn": "Built-in zoom lens",
+     "type": "표준 줌 1.6배 (F1.5–1.7, 20–31.8mm)",
+     "typeEn": "Standard zoom 1.6x (F1.5–1.7, 20–31.8mm)",
+     "tr": [
+      1.35,
+      2.2
+     ]
+    }
+   ]
+  },
+  {
+   "id": "optoma-uhd35p",
+   "brand": "Optoma",
+   "model": "UHD35+",
+   "lumens": 4000,
+   "res": [
+    3840,
+    2160
+   ],
+   "dims": [
+    0.315,
+    0.118,
+    0.27
+   ],
+   "tech": "DLP 램프 · 렌즈 일체형",
+   "techEn": "DLP lamp · integrated lens",
+   "shiftV": [
+    52.5,
+    52.5
+   ],
+   "shiftH": [
+    0,
+    0
+   ],
+   "defaultLens": "내장 줌 렌즈",
+   "lenses": [
+    {
+     "id": "내장 줌 렌즈",
+     "nameEn": "Built-in zoom lens",
+     "type": "1.1배 수동 줌 (고정 렌즈)",
+     "typeEn": "1.1x manual zoom (fixed lens)",
+     "tr": [
+      1.5,
+      1.66
+     ],
+     "shiftV": [
+      52.5,
+      52.5
+     ],
+     "shiftH": [
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "id": "epson-eb-l200sw",
+   "brand": "Epson",
+   "model": "EB-L200SW",
+   "lumens": 3800,
+   "res": [
+    1280,
+    800
+   ],
+   "dims": [
+    0.325,
+    0.09,
+    0.337
+   ],
+   "tech": "3LCD 레이저 · 단초점 일체형",
+   "techEn": "3LCD laser · integrated short-throw lens",
+   "shiftV": [
+    41,
+    41
+   ],
+   "shiftH": [
+    0,
+    0
+   ],
+   "defaultLens": "내장 단초점 렌즈",
+   "lenses": [
+    {
+     "id": "내장 단초점 렌즈",
+     "nameEn": "Built-in short-throw lens",
+     "type": "단초점 고정 렌즈 (F1.6, 6.4mm) · 디지털 줌",
+     "typeEn": "Fixed short-throw lens (F1.6, 6.4mm) · digital zoom",
+     "tr": [
+      0.48,
+      0.65
+     ],
+     "shiftV": [
+      41,
+      41
+     ],
+     "shiftH": [
+      0,
+      0
+     ],
+     "digitalZoom": true
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-rq35k",
+   "brand": "Panasonic",
+   "model": "PT-RQ35K2",
+   "lumens": 30500,
+   "res": [
+    3840,
+    2400
+   ],
+   "dims": [
+    0.598,
+    0.353,
+    0.78
+   ],
+   "tech": "3-Chip DLP 레이저",
+   "techEn": "3-Chip DLP laser",
+   "shiftV": [
+    -55,
+    55
+   ],
+   "shiftH": [
+    -20,
+    20
+   ],
+   "defaultLens": "ET-D3LES20",
+   "lenses": [
+    {
+     "id": "ET-D75LE95",
+     "nameEn": "ET-D75LE95",
+     "type": "초단초점 (미러, 고정)",
+     "typeEn": "Ultra short throw (mirror, fixed)",
+     "tr": [
+      0.364,
+      0.364
+     ],
+     "shiftV": [
+      68,
+      78
+     ],
+     "shiftH": [
+      -12,
+      12
+     ]
+    },
+    {
+     "id": "ET-D3LEU100",
+     "nameEn": "ET-D3LEU100",
+     "type": "초단초점 (고정)",
+     "typeEn": "Ultra short throw (fixed)",
+     "tr": [
+      0.37,
+      0.37
+     ],
+     "shiftH": [
+      0,
+      25
+     ]
+    },
+    {
+     "id": "ET-D3LEW50",
+     "nameEn": "ET-D3LEW50",
+     "type": "단초점 (고정)",
+     "typeEn": "Short throw (fixed)",
+     "tr": [
+      0.694,
+      0.694
+     ],
+     "shiftV": [
+      0,
+      0
+     ],
+     "shiftH": [
+      0,
+      0
+     ]
+    },
+    {
+     "id": "ET-D3LEW200",
+     "nameEn": "ET-D3LEW200",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.645,
+      0.85
+     ],
+     "shiftV": [
+      -48,
+      48
+     ],
+     "shiftH": [
+      -15,
+      15
+     ]
+    },
+    {
+     "id": "ET-D3LEW300",
+     "nameEn": "ET-D3LEW300",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.77,
+      0.933
+     ],
+     "shiftV": [
+      -44,
+      44
+     ],
+     "shiftH": [
+      -15,
+      15
+     ]
+    },
+    {
+     "id": "ET-D3LEW60",
+     "nameEn": "ET-D3LEW60",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.924,
+      1.1
+     ],
+     "shiftV": [
+      -44,
+      44
+     ],
+     "shiftH": [
+      -15,
+      15
+     ]
+    },
+    {
+     "id": "ET-D3LEW600",
+     "nameEn": "ET-D3LEW600",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.924,
+      1.28
+     ],
+     "shiftV": [
+      -44,
+      44
+     ],
+     "shiftH": [
+      -15,
+      15
+     ]
+    },
+    {
+     "id": "ET-D3LEW10",
+     "nameEn": "ET-D3LEW10",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.26,
+      1.72
+     ]
+    },
+    {
+     "id": "ET-D3LES20",
+     "nameEn": "ET-D3LES20",
+     "type": "줌 (표준)",
+     "typeEn": "Zoom (standard)",
+     "tr": [
+      1.67,
+      2.41
+     ]
+    },
+    {
+     "id": "ET-D3LET30",
+     "nameEn": "ET-D3LET30",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.4,
+      4.66
+     ]
+    },
+    {
+     "id": "ET-D3LET40",
+     "nameEn": "ET-D3LET40",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      4.61,
+      7.41
+     ]
+    },
+    {
+     "id": "ET-D3LET80",
+     "nameEn": "ET-D3LET80",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      7.34,
+      13.8
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-rz34k",
+   "brand": "Panasonic",
+   "model": "PT-RZ34K2",
+   "lumens": 30500,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.598,
+    0.353,
+    0.78
+   ],
+   "tech": "3-Chip DLP 레이저",
+   "techEn": "3-Chip DLP laser",
+   "shiftV": [
+    -55,
+    55
+   ],
+   "shiftH": [
+    -20,
+    20
+   ],
+   "defaultLens": "ET-D3LES20",
+   "lenses": [
+    {
+     "id": "ET-D75LE95",
+     "nameEn": "ET-D75LE95",
+     "type": "초단초점 (미러, 고정)",
+     "typeEn": "Ultra short throw (mirror, fixed)",
+     "tr": [
+      0.364,
+      0.364
+     ],
+     "shiftV": [
+      68,
+      78
+     ],
+     "shiftH": [
+      -12,
+      12
+     ]
+    },
+    {
+     "id": "ET-D3LEU100",
+     "nameEn": "ET-D3LEU100",
+     "type": "초단초점 (고정)",
+     "typeEn": "Ultra short throw (fixed)",
+     "tr": [
+      0.37,
+      0.37
+     ],
+     "shiftH": [
+      0,
+      25
+     ]
+    },
+    {
+     "id": "ET-D3LEW50",
+     "nameEn": "ET-D3LEW50",
+     "type": "단초점 (고정)",
+     "typeEn": "Short throw (fixed)",
+     "tr": [
+      0.694,
+      0.694
+     ],
+     "shiftV": [
+      0,
+      0
+     ],
+     "shiftH": [
+      0,
+      0
+     ]
+    },
+    {
+     "id": "ET-D3LEW200",
+     "nameEn": "ET-D3LEW200",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.645,
+      0.85
+     ],
+     "shiftV": [
+      -48,
+      48
+     ],
+     "shiftH": [
+      -15,
+      15
+     ]
+    },
+    {
+     "id": "ET-D3LEW300",
+     "nameEn": "ET-D3LEW300",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.77,
+      0.933
+     ],
+     "shiftV": [
+      -44,
+      44
+     ],
+     "shiftH": [
+      -15,
+      15
+     ]
+    },
+    {
+     "id": "ET-D3LEW60",
+     "nameEn": "ET-D3LEW60",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.924,
+      1.1
+     ],
+     "shiftV": [
+      -44,
+      44
+     ],
+     "shiftH": [
+      -15,
+      15
+     ]
+    },
+    {
+     "id": "ET-D3LEW600",
+     "nameEn": "ET-D3LEW600",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.924,
+      1.28
+     ],
+     "shiftV": [
+      -44,
+      44
+     ],
+     "shiftH": [
+      -15,
+      15
+     ]
+    },
+    {
+     "id": "ET-D3LEW10",
+     "nameEn": "ET-D3LEW10",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.26,
+      1.72
+     ]
+    },
+    {
+     "id": "ET-D3LES20",
+     "nameEn": "ET-D3LES20",
+     "type": "줌 (표준)",
+     "typeEn": "Zoom (standard)",
+     "tr": [
+      1.67,
+      2.41
+     ]
+    },
+    {
+     "id": "ET-D3LET30",
+     "nameEn": "ET-D3LET30",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.4,
+      4.66
+     ]
+    },
+    {
+     "id": "ET-D3LET40",
+     "nameEn": "ET-D3LET40",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      4.61,
+      7.41
+     ]
+    },
+    {
+     "id": "ET-D3LET80",
+     "nameEn": "ET-D3LET80",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      7.34,
+      13.8
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-rq25k",
+   "brand": "Panasonic",
+   "model": "PT-RQ25K",
+   "lumens": 20000,
+   "res": [
+    3840,
+    2400
+   ],
+   "dims": [
+    0.55,
+    0.22,
+    0.57
+   ],
+   "tech": "3-Chip DLP 레이저",
+   "techEn": "3-Chip DLP laser",
+   "shiftV": [
+    -66,
+    66
+   ],
+   "shiftH": [
+    -24,
+    24
+   ],
+   "defaultLens": "ET-D3LES20",
+   "lenses": [
+    {
+     "id": "ET-D75LE95",
+     "nameEn": "ET-D75LE95",
+     "type": "초단초점 (미러, 고정)",
+     "typeEn": "Ultra short throw (mirror, fixed)",
+     "tr": [
+      0.437,
+      0.437
+     ],
+     "shiftV": [
+      71,
+      93
+     ],
+     "shiftH": [
+      -14,
+      14
+     ]
+    },
+    {
+     "id": "ET-D3LEU100",
+     "nameEn": "ET-D3LEU100",
+     "type": "초단초점 (고정)",
+     "typeEn": "Ultra short throw (fixed)",
+     "tr": [
+      0.447,
+      0.447
+     ],
+     "shiftV": [
+      -66,
+      66
+     ],
+     "shiftH": [
+      -25,
+      30
+     ]
+    },
+    {
+     "id": "ET-D3LEW50",
+     "nameEn": "ET-D3LEW50",
+     "type": "단초점 (고정)",
+     "typeEn": "Short throw (fixed)",
+     "tr": [
+      0.838,
+      0.838
+     ],
+     "shiftV": [
+      0,
+      0
+     ],
+     "shiftH": [
+      0,
+      0
+     ]
+    },
+    {
+     "id": "ET-D3LEW200",
+     "nameEn": "ET-D3LEW200",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.779,
+      1.03
+     ],
+     "shiftV": [
+      -57,
+      57
+     ],
+     "shiftH": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ET-D3LEW300",
+     "nameEn": "ET-D3LEW300",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.924,
+      1.12
+     ],
+     "shiftV": [
+      -52,
+      52
+     ],
+     "shiftH": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ET-D3LEW60",
+     "nameEn": "ET-D3LEW60",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.11,
+      1.32
+     ],
+     "shiftV": [
+      -52,
+      52
+     ],
+     "shiftH": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ET-D3LEW600",
+     "nameEn": "ET-D3LEW600",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.12,
+      1.55
+     ],
+     "shiftV": [
+      -52,
+      52
+     ],
+     "shiftH": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ET-D3LEW10",
+     "nameEn": "ET-D3LEW10",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.52,
+      2.07
+     ]
+    },
+    {
+     "id": "ET-D3LES20",
+     "nameEn": "ET-D3LES20",
+     "type": "줌 (표준)",
+     "typeEn": "Zoom (standard)",
+     "tr": [
+      2,
+      2.9
+     ]
+    },
+    {
+     "id": "ET-D3LET30",
+     "nameEn": "ET-D3LET30",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.88,
+      5.61
+     ]
+    },
+    {
+     "id": "ET-D3LET40",
+     "nameEn": "ET-D3LET40",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      5.54,
+      8.9
+     ]
+    },
+    {
+     "id": "ET-D3LET80",
+     "nameEn": "ET-D3LET80",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      8.83,
+      16.6
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-rz24k",
+   "brand": "Panasonic",
+   "model": "PT-RZ24K",
+   "lumens": 20000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.55,
+    0.22,
+    0.57
+   ],
+   "tech": "3-Chip DLP 레이저",
+   "techEn": "3-Chip DLP laser",
+   "shiftV": [
+    -66,
+    66
+   ],
+   "shiftH": [
+    -24,
+    24
+   ],
+   "defaultLens": "ET-D3LES20",
+   "lenses": [
+    {
+     "id": "ET-D75LE95",
+     "nameEn": "ET-D75LE95",
+     "type": "초단초점 (미러, 고정)",
+     "typeEn": "Ultra short throw (mirror, fixed)",
+     "tr": [
+      0.437,
+      0.437
+     ],
+     "shiftV": [
+      71,
+      93
+     ],
+     "shiftH": [
+      -14,
+      14
+     ]
+    },
+    {
+     "id": "ET-D3LEU100",
+     "nameEn": "ET-D3LEU100",
+     "type": "초단초점 (고정)",
+     "typeEn": "Ultra short throw (fixed)",
+     "tr": [
+      0.447,
+      0.447
+     ],
+     "shiftV": [
+      -66,
+      66
+     ],
+     "shiftH": [
+      -25,
+      30
+     ]
+    },
+    {
+     "id": "ET-D3LEW50",
+     "nameEn": "ET-D3LEW50",
+     "type": "단초점 (고정)",
+     "typeEn": "Short throw (fixed)",
+     "tr": [
+      0.838,
+      0.838
+     ],
+     "shiftV": [
+      0,
+      0
+     ],
+     "shiftH": [
+      0,
+      0
+     ]
+    },
+    {
+     "id": "ET-D3LEW200",
+     "nameEn": "ET-D3LEW200",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.779,
+      1.03
+     ],
+     "shiftV": [
+      -57,
+      57
+     ],
+     "shiftH": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ET-D3LEW300",
+     "nameEn": "ET-D3LEW300",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.924,
+      1.12
+     ],
+     "shiftV": [
+      -52,
+      52
+     ],
+     "shiftH": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ET-D3LEW60",
+     "nameEn": "ET-D3LEW60",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.11,
+      1.32
+     ],
+     "shiftV": [
+      -52,
+      52
+     ],
+     "shiftH": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ET-D3LEW600",
+     "nameEn": "ET-D3LEW600",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.12,
+      1.55
+     ],
+     "shiftV": [
+      -52,
+      52
+     ],
+     "shiftH": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ET-D3LEW10",
+     "nameEn": "ET-D3LEW10",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.52,
+      2.07
+     ]
+    },
+    {
+     "id": "ET-D3LES20",
+     "nameEn": "ET-D3LES20",
+     "type": "줌 (표준)",
+     "typeEn": "Zoom (standard)",
+     "tr": [
+      2,
+      2.9
+     ]
+    },
+    {
+     "id": "ET-D3LET30",
+     "nameEn": "ET-D3LET30",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.88,
+      5.61
+     ]
+    },
+    {
+     "id": "ET-D3LET40",
+     "nameEn": "ET-D3LET40",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      5.54,
+      8.9
+     ]
+    },
+    {
+     "id": "ET-D3LET80",
+     "nameEn": "ET-D3LET80",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      8.83,
+      16.6
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-rq18k",
+   "brand": "Panasonic",
+   "model": "PT-RQ18K",
+   "lumens": 16000,
+   "res": [
+    3840,
+    2400
+   ],
+   "dims": [
+    0.55,
+    0.22,
+    0.57
+   ],
+   "tech": "3-Chip DLP 레이저",
+   "techEn": "3-Chip DLP laser",
+   "shiftV": [
+    -66,
+    66
+   ],
+   "shiftH": [
+    -24,
+    24
+   ],
+   "defaultLens": "ET-D3LES20",
+   "lenses": [
+    {
+     "id": "ET-D75LE95",
+     "nameEn": "ET-D75LE95",
+     "type": "초단초점 (미러, 고정)",
+     "typeEn": "Ultra short throw (mirror, fixed)",
+     "tr": [
+      0.437,
+      0.437
+     ],
+     "shiftV": [
+      71,
+      93
+     ],
+     "shiftH": [
+      -14,
+      14
+     ]
+    },
+    {
+     "id": "ET-D3LEU100",
+     "nameEn": "ET-D3LEU100",
+     "type": "초단초점 (고정)",
+     "typeEn": "Ultra short throw (fixed)",
+     "tr": [
+      0.447,
+      0.447
+     ],
+     "shiftV": [
+      -66,
+      66
+     ],
+     "shiftH": [
+      -25,
+      30
+     ]
+    },
+    {
+     "id": "ET-D3LEW50",
+     "nameEn": "ET-D3LEW50",
+     "type": "단초점 (고정)",
+     "typeEn": "Short throw (fixed)",
+     "tr": [
+      0.838,
+      0.838
+     ],
+     "shiftV": [
+      0,
+      0
+     ],
+     "shiftH": [
+      0,
+      0
+     ]
+    },
+    {
+     "id": "ET-D3LEW200",
+     "nameEn": "ET-D3LEW200",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.779,
+      1.03
+     ],
+     "shiftV": [
+      -57,
+      57
+     ],
+     "shiftH": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ET-D3LEW300",
+     "nameEn": "ET-D3LEW300",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.924,
+      1.12
+     ],
+     "shiftV": [
+      -52,
+      52
+     ],
+     "shiftH": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ET-D3LEW60",
+     "nameEn": "ET-D3LEW60",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.11,
+      1.32
+     ],
+     "shiftV": [
+      -52,
+      52
+     ],
+     "shiftH": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ET-D3LEW600",
+     "nameEn": "ET-D3LEW600",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.12,
+      1.55
+     ],
+     "shiftV": [
+      -52,
+      52
+     ],
+     "shiftH": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ET-D3LEW10",
+     "nameEn": "ET-D3LEW10",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.52,
+      2.07
+     ]
+    },
+    {
+     "id": "ET-D3LES20",
+     "nameEn": "ET-D3LES20",
+     "type": "줌 (표준)",
+     "typeEn": "Zoom (standard)",
+     "tr": [
+      2,
+      2.9
+     ]
+    },
+    {
+     "id": "ET-D3LET30",
+     "nameEn": "ET-D3LET30",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.88,
+      5.61
+     ]
+    },
+    {
+     "id": "ET-D3LET40",
+     "nameEn": "ET-D3LET40",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      5.54,
+      8.9
+     ]
+    },
+    {
+     "id": "ET-D3LET80",
+     "nameEn": "ET-D3LET80",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      8.83,
+      16.6
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-rz17k",
+   "brand": "Panasonic",
+   "model": "PT-RZ17K",
+   "lumens": 16000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.55,
+    0.22,
+    0.57
+   ],
+   "tech": "3-Chip DLP 레이저",
+   "techEn": "3-Chip DLP laser",
+   "shiftV": [
+    -66,
+    66
+   ],
+   "shiftH": [
+    -24,
+    24
+   ],
+   "defaultLens": "ET-D3LES20",
+   "lenses": [
+    {
+     "id": "ET-D75LE95",
+     "nameEn": "ET-D75LE95",
+     "type": "초단초점 (미러, 고정)",
+     "typeEn": "Ultra short throw (mirror, fixed)",
+     "tr": [
+      0.437,
+      0.437
+     ],
+     "shiftV": [
+      71,
+      93
+     ],
+     "shiftH": [
+      -14,
+      14
+     ]
+    },
+    {
+     "id": "ET-D3LEU100",
+     "nameEn": "ET-D3LEU100",
+     "type": "초단초점 (고정)",
+     "typeEn": "Ultra short throw (fixed)",
+     "tr": [
+      0.447,
+      0.447
+     ],
+     "shiftV": [
+      -66,
+      66
+     ],
+     "shiftH": [
+      -25,
+      30
+     ]
+    },
+    {
+     "id": "ET-D3LEW50",
+     "nameEn": "ET-D3LEW50",
+     "type": "단초점 (고정)",
+     "typeEn": "Short throw (fixed)",
+     "tr": [
+      0.838,
+      0.838
+     ],
+     "shiftV": [
+      0,
+      0
+     ],
+     "shiftH": [
+      0,
+      0
+     ]
+    },
+    {
+     "id": "ET-D3LEW200",
+     "nameEn": "ET-D3LEW200",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.779,
+      1.03
+     ],
+     "shiftV": [
+      -57,
+      57
+     ],
+     "shiftH": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ET-D3LEW300",
+     "nameEn": "ET-D3LEW300",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.924,
+      1.12
+     ],
+     "shiftV": [
+      -52,
+      52
+     ],
+     "shiftH": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ET-D3LEW60",
+     "nameEn": "ET-D3LEW60",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.11,
+      1.32
+     ],
+     "shiftV": [
+      -52,
+      52
+     ],
+     "shiftH": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ET-D3LEW600",
+     "nameEn": "ET-D3LEW600",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.12,
+      1.55
+     ],
+     "shiftV": [
+      -52,
+      52
+     ],
+     "shiftH": [
+      -18,
+      18
+     ]
+    },
+    {
+     "id": "ET-D3LEW10",
+     "nameEn": "ET-D3LEW10",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.52,
+      2.07
+     ]
+    },
+    {
+     "id": "ET-D3LES20",
+     "nameEn": "ET-D3LES20",
+     "type": "줌 (표준)",
+     "typeEn": "Zoom (standard)",
+     "tr": [
+      2,
+      2.9
+     ]
+    },
+    {
+     "id": "ET-D3LET30",
+     "nameEn": "ET-D3LET30",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.88,
+      5.61
+     ]
+    },
+    {
+     "id": "ET-D3LET40",
+     "nameEn": "ET-D3LET40",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      5.54,
+      8.9
+     ]
+    },
+    {
+     "id": "ET-D3LET80",
+     "nameEn": "ET-D3LET80",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      8.83,
+      16.6
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-req12",
+   "brand": "Panasonic",
+   "model": "PT-REQ12",
+   "lumens": 12000,
+   "res": [
+    3840,
+    2400
+   ],
+   "dims": [
+    0.498,
+    0.212,
+    0.538
+   ],
+   "tech": "1-Chip DLP 레이저",
+   "techEn": "1-Chip DLP laser",
+   "shiftV": [
+    -60,
+    60
+   ],
+   "shiftH": [
+    -29,
+    29
+   ],
+   "defaultLens": "ET-C1S600",
+   "lenses": [
+    {
+     "id": "ET-C1U100",
+     "nameEn": "ET-C1U100",
+     "type": "초단초점 줌",
+     "typeEn": "Ultra short throw zoom",
+     "tr": [
+      0.308,
+      0.33
+     ],
+     "shiftV": [
+      -50,
+      50
+     ],
+     "shiftH": [
+      -23,
+      23
+     ]
+    },
+    {
+     "id": "ET-C1U200",
+     "nameEn": "ET-C1U200",
+     "type": "초단초점 (미러, 고정)",
+     "typeEn": "Ultra short throw (mirror, fixed)",
+     "tr": [
+      0.38,
+      0.38
+     ]
+    },
+    {
+     "id": "ET-C1W300",
+     "nameEn": "ET-C1W300",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.55,
+      0.69
+     ],
+     "shiftV": [
+      -50,
+      50
+     ],
+     "shiftH": [
+      -23,
+      23
+     ]
+    },
+    {
+     "id": "ET-C1W400",
+     "nameEn": "ET-C1W400",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.68,
+      0.95
+     ]
+    },
+    {
+     "id": "ET-C1W500",
+     "nameEn": "ET-C1W500",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.94,
+      1.39
+     ]
+    },
+    {
+     "id": "ET-C1S600",
+     "nameEn": "ET-C1S600",
+     "type": "줌 (기본 제공 렌즈와 동급)",
+     "typeEn": "Zoom (equivalent to supplied lens)",
+     "tr": [
+      1.36,
+      2.1
+     ]
+    },
+    {
+     "id": "ET-C1T700",
+     "nameEn": "ET-C1T700",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.07,
+      3.38
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-req10",
+   "brand": "Panasonic",
+   "model": "PT-REQ10",
+   "lumens": 10000,
+   "res": [
+    3840,
+    2400
+   ],
+   "dims": [
+    0.498,
+    0.212,
+    0.538
+   ],
+   "tech": "1-Chip DLP 레이저",
+   "techEn": "1-Chip DLP laser",
+   "shiftV": [
+    -60,
+    60
+   ],
+   "shiftH": [
+    -29,
+    29
+   ],
+   "defaultLens": "ET-C1S600",
+   "lenses": [
+    {
+     "id": "ET-C1U100",
+     "nameEn": "ET-C1U100",
+     "type": "초단초점 줌",
+     "typeEn": "Ultra short throw zoom",
+     "tr": [
+      0.308,
+      0.33
+     ],
+     "shiftV": [
+      -50,
+      50
+     ],
+     "shiftH": [
+      -23,
+      23
+     ]
+    },
+    {
+     "id": "ET-C1U200",
+     "nameEn": "ET-C1U200",
+     "type": "초단초점 (미러, 고정)",
+     "typeEn": "Ultra short throw (mirror, fixed)",
+     "tr": [
+      0.38,
+      0.38
+     ]
+    },
+    {
+     "id": "ET-C1W300",
+     "nameEn": "ET-C1W300",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.55,
+      0.69
+     ],
+     "shiftV": [
+      -50,
+      50
+     ],
+     "shiftH": [
+      -23,
+      23
+     ]
+    },
+    {
+     "id": "ET-C1W400",
+     "nameEn": "ET-C1W400",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.68,
+      0.95
+     ]
+    },
+    {
+     "id": "ET-C1W500",
+     "nameEn": "ET-C1W500",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.94,
+      1.39
+     ]
+    },
+    {
+     "id": "ET-C1S600",
+     "nameEn": "ET-C1S600",
+     "type": "줌 (기본 제공 렌즈와 동급)",
+     "typeEn": "Zoom (equivalent to supplied lens)",
+     "tr": [
+      1.36,
+      2.1
+     ]
+    },
+    {
+     "id": "ET-C1T700",
+     "nameEn": "ET-C1T700",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.07,
+      3.38
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-rez12",
+   "brand": "Panasonic",
+   "model": "PT-REZ12",
+   "lumens": 12000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.498,
+    0.212,
+    0.538
+   ],
+   "tech": "1-Chip DLP 레이저",
+   "techEn": "1-Chip DLP laser",
+   "shiftV": [
+    -60,
+    60
+   ],
+   "shiftH": [
+    -29,
+    29
+   ],
+   "defaultLens": "ET-C1S600",
+   "lenses": [
+    {
+     "id": "ET-C1U100",
+     "nameEn": "ET-C1U100",
+     "type": "초단초점 줌",
+     "typeEn": "Ultra short throw zoom",
+     "tr": [
+      0.308,
+      0.33
+     ],
+     "shiftV": [
+      -50,
+      50
+     ],
+     "shiftH": [
+      -23,
+      23
+     ]
+    },
+    {
+     "id": "ET-C1U200",
+     "nameEn": "ET-C1U200",
+     "type": "초단초점 (미러, 고정)",
+     "typeEn": "Ultra short throw (mirror, fixed)",
+     "tr": [
+      0.38,
+      0.38
+     ]
+    },
+    {
+     "id": "ET-C1W300",
+     "nameEn": "ET-C1W300",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.55,
+      0.69
+     ],
+     "shiftV": [
+      -50,
+      50
+     ],
+     "shiftH": [
+      -23,
+      23
+     ]
+    },
+    {
+     "id": "ET-C1W400",
+     "nameEn": "ET-C1W400",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.68,
+      0.95
+     ]
+    },
+    {
+     "id": "ET-C1W500",
+     "nameEn": "ET-C1W500",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.94,
+      1.39
+     ]
+    },
+    {
+     "id": "ET-C1S600",
+     "nameEn": "ET-C1S600",
+     "type": "줌 (기본 제공 렌즈와 동급)",
+     "typeEn": "Zoom (equivalent to supplied lens)",
+     "tr": [
+      1.36,
+      2.1
+     ]
+    },
+    {
+     "id": "ET-C1T700",
+     "nameEn": "ET-C1T700",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.07,
+      3.38
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-rez80",
+   "brand": "Panasonic",
+   "model": "PT-REZ80",
+   "lumens": 8000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.498,
+    0.212,
+    0.538
+   ],
+   "tech": "1-Chip DLP 레이저",
+   "techEn": "1-Chip DLP laser",
+   "shiftV": [
+    -60,
+    60
+   ],
+   "shiftH": [
+    -29,
+    29
+   ],
+   "defaultLens": "ET-C1S600",
+   "lenses": [
+    {
+     "id": "ET-C1U100",
+     "nameEn": "ET-C1U100",
+     "type": "초단초점 줌",
+     "typeEn": "Ultra short throw zoom",
+     "tr": [
+      0.308,
+      0.33
+     ],
+     "shiftV": [
+      -50,
+      50
+     ],
+     "shiftH": [
+      -23,
+      23
+     ]
+    },
+    {
+     "id": "ET-C1U200",
+     "nameEn": "ET-C1U200",
+     "type": "초단초점 (미러, 고정)",
+     "typeEn": "Ultra short throw (mirror, fixed)",
+     "tr": [
+      0.38,
+      0.38
+     ]
+    },
+    {
+     "id": "ET-C1W300",
+     "nameEn": "ET-C1W300",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.55,
+      0.69
+     ],
+     "shiftV": [
+      -50,
+      50
+     ],
+     "shiftH": [
+      -23,
+      23
+     ]
+    },
+    {
+     "id": "ET-C1W400",
+     "nameEn": "ET-C1W400",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.68,
+      0.95
+     ]
+    },
+    {
+     "id": "ET-C1W500",
+     "nameEn": "ET-C1W500",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.94,
+      1.39
+     ]
+    },
+    {
+     "id": "ET-C1S600",
+     "nameEn": "ET-C1S600",
+     "type": "줌 (기본 제공 렌즈와 동급)",
+     "typeEn": "Zoom (equivalent to supplied lens)",
+     "tr": [
+      1.36,
+      2.1
+     ]
+    },
+    {
+     "id": "ET-C1T700",
+     "nameEn": "ET-C1T700",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.07,
+      3.38
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-mz20kl",
+   "brand": "Panasonic",
+   "model": "PT-MZ20KL",
+   "lumens": 20000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.65,
+    0.185,
+    0.44
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -60,
+    60
+   ],
+   "shiftH": [
+    -20,
+    20
+   ],
+   "defaultLens": "ET-EMS650",
+   "lenses": [
+    {
+     "id": "ET-EMU100",
+     "nameEn": "ET-EMU100",
+     "type": "초단초점 줌",
+     "typeEn": "Ultra short throw zoom",
+     "tr": [
+      0.33,
+      0.353
+     ],
+     "shiftV": [
+      -20,
+      50
+     ],
+     "shiftH": [
+      -20,
+      20
+     ]
+    },
+    {
+     "id": "ET-EMW200",
+     "nameEn": "ET-EMW200",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.48,
+      0.55
+     ],
+     "shiftV": [
+      -40,
+      40
+     ],
+     "shiftH": [
+      -19,
+      19
+     ]
+    },
+    {
+     "id": "ET-EMW300",
+     "nameEn": "ET-EMW300",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.55,
+      0.69
+     ],
+     "shiftV": [
+      -50,
+      50
+     ],
+     "shiftH": [
+      -20,
+      20
+     ]
+    },
+    {
+     "id": "ET-EMW400",
+     "nameEn": "ET-EMW400",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.69,
+      0.95
+     ]
+    },
+    {
+     "id": "ET-EMW500",
+     "nameEn": "ET-EMW500",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.95,
+      1.36
+     ]
+    },
+    {
+     "id": "ET-EMS650",
+     "nameEn": "ET-EMS650",
+     "type": "줌 (표준)",
+     "typeEn": "Zoom (standard)",
+     "tr": [
+      1.35,
+      2.1
+     ]
+    },
+    {
+     "id": "ET-EMT750",
+     "nameEn": "ET-EMT750",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.1,
+      4.14
+     ]
+    },
+    {
+     "id": "ET-EMT850",
+     "nameEn": "ET-EMT850",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      4.14,
+      7.4
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-mz17kl",
+   "brand": "Panasonic",
+   "model": "PT-MZ17KL",
+   "lumens": 16500,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.65,
+    0.185,
+    0.44
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -60,
+    60
+   ],
+   "shiftH": [
+    -20,
+    20
+   ],
+   "defaultLens": "ET-EMS650",
+   "lenses": [
+    {
+     "id": "ET-EMU100",
+     "nameEn": "ET-EMU100",
+     "type": "초단초점 줌",
+     "typeEn": "Ultra short throw zoom",
+     "tr": [
+      0.33,
+      0.353
+     ],
+     "shiftV": [
+      -20,
+      50
+     ],
+     "shiftH": [
+      -20,
+      20
+     ]
+    },
+    {
+     "id": "ET-EMW200",
+     "nameEn": "ET-EMW200",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.48,
+      0.55
+     ],
+     "shiftV": [
+      -40,
+      40
+     ],
+     "shiftH": [
+      -19,
+      19
+     ]
+    },
+    {
+     "id": "ET-EMW300",
+     "nameEn": "ET-EMW300",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.55,
+      0.69
+     ],
+     "shiftV": [
+      -50,
+      50
+     ],
+     "shiftH": [
+      -20,
+      20
+     ]
+    },
+    {
+     "id": "ET-EMW400",
+     "nameEn": "ET-EMW400",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.69,
+      0.95
+     ]
+    },
+    {
+     "id": "ET-EMW500",
+     "nameEn": "ET-EMW500",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.95,
+      1.36
+     ]
+    },
+    {
+     "id": "ET-EMS650",
+     "nameEn": "ET-EMS650",
+     "type": "줌 (표준)",
+     "typeEn": "Zoom (standard)",
+     "tr": [
+      1.35,
+      2.1
+     ]
+    },
+    {
+     "id": "ET-EMT750",
+     "nameEn": "ET-EMT750",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.1,
+      4.14
+     ]
+    },
+    {
+     "id": "ET-EMT850",
+     "nameEn": "ET-EMT850",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      4.14,
+      7.4
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-mz14kl",
+   "brand": "Panasonic",
+   "model": "PT-MZ14KL",
+   "lumens": 14000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.65,
+    0.185,
+    0.44
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -60,
+    60
+   ],
+   "shiftH": [
+    -20,
+    20
+   ],
+   "defaultLens": "ET-EMS650",
+   "lenses": [
+    {
+     "id": "ET-EMU100",
+     "nameEn": "ET-EMU100",
+     "type": "초단초점 줌",
+     "typeEn": "Ultra short throw zoom",
+     "tr": [
+      0.33,
+      0.353
+     ],
+     "shiftV": [
+      -20,
+      50
+     ],
+     "shiftH": [
+      -20,
+      20
+     ]
+    },
+    {
+     "id": "ET-EMW200",
+     "nameEn": "ET-EMW200",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.48,
+      0.55
+     ],
+     "shiftV": [
+      -40,
+      40
+     ],
+     "shiftH": [
+      -19,
+      19
+     ]
+    },
+    {
+     "id": "ET-EMW300",
+     "nameEn": "ET-EMW300",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.55,
+      0.69
+     ],
+     "shiftV": [
+      -50,
+      50
+     ],
+     "shiftH": [
+      -20,
+      20
+     ]
+    },
+    {
+     "id": "ET-EMW400",
+     "nameEn": "ET-EMW400",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.69,
+      0.95
+     ]
+    },
+    {
+     "id": "ET-EMW500",
+     "nameEn": "ET-EMW500",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.95,
+      1.36
+     ]
+    },
+    {
+     "id": "ET-EMS650",
+     "nameEn": "ET-EMS650",
+     "type": "줌 (표준)",
+     "typeEn": "Zoom (standard)",
+     "tr": [
+      1.35,
+      2.1
+     ]
+    },
+    {
+     "id": "ET-EMT750",
+     "nameEn": "ET-EMT750",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.1,
+      4.14
+     ]
+    },
+    {
+     "id": "ET-EMT850",
+     "nameEn": "ET-EMT850",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      4.14,
+      7.4
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-mz11kl",
+   "brand": "Panasonic",
+   "model": "PT-MZ11KL",
+   "lumens": 11000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.65,
+    0.185,
+    0.44
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -60,
+    60
+   ],
+   "shiftH": [
+    -20,
+    20
+   ],
+   "defaultLens": "ET-EMS650",
+   "lenses": [
+    {
+     "id": "ET-EMU100",
+     "nameEn": "ET-EMU100",
+     "type": "초단초점 줌",
+     "typeEn": "Ultra short throw zoom",
+     "tr": [
+      0.33,
+      0.353
+     ],
+     "shiftV": [
+      -20,
+      50
+     ],
+     "shiftH": [
+      -20,
+      20
+     ]
+    },
+    {
+     "id": "ET-EMW200",
+     "nameEn": "ET-EMW200",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.48,
+      0.55
+     ],
+     "shiftV": [
+      -40,
+      40
+     ],
+     "shiftH": [
+      -19,
+      19
+     ]
+    },
+    {
+     "id": "ET-EMW300",
+     "nameEn": "ET-EMW300",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.55,
+      0.69
+     ],
+     "shiftV": [
+      -50,
+      50
+     ],
+     "shiftH": [
+      -20,
+      20
+     ]
+    },
+    {
+     "id": "ET-EMW400",
+     "nameEn": "ET-EMW400",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.69,
+      0.95
+     ]
+    },
+    {
+     "id": "ET-EMW500",
+     "nameEn": "ET-EMW500",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.95,
+      1.36
+     ]
+    },
+    {
+     "id": "ET-EMS650",
+     "nameEn": "ET-EMS650",
+     "type": "줌 (표준)",
+     "typeEn": "Zoom (standard)",
+     "tr": [
+      1.35,
+      2.1
+     ]
+    },
+    {
+     "id": "ET-EMT750",
+     "nameEn": "ET-EMT750",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.1,
+      4.14
+     ]
+    },
+    {
+     "id": "ET-EMT850",
+     "nameEn": "ET-EMT850",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      4.14,
+      7.4
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-req15",
+   "brand": "Panasonic",
+   "model": "PT-REQ15",
+   "lumens": 15000,
+   "res": [
+    3840,
+    2400
+   ],
+   "dims": [
+    0.498,
+    0.212,
+    0.538
+   ],
+   "tech": "1-Chip DLP 레이저",
+   "techEn": "1-Chip DLP laser",
+   "shiftV": [
+    -60,
+    60
+   ],
+   "shiftH": [
+    -29,
+    29
+   ],
+   "defaultLens": "ET-C1S600",
+   "lenses": [
+    {
+     "id": "ET-C1U100",
+     "nameEn": "ET-C1U100",
+     "type": "초단초점 줌",
+     "typeEn": "Ultra short throw zoom",
+     "tr": [
+      0.308,
+      0.33
+     ],
+     "shiftV": [
+      -50,
+      50
+     ],
+     "shiftH": [
+      -23,
+      23
+     ]
+    },
+    {
+     "id": "ET-C1U200",
+     "nameEn": "ET-C1U200",
+     "type": "초단초점 (미러, 고정)",
+     "typeEn": "Ultra short throw (mirror, fixed)",
+     "tr": [
+      0.38,
+      0.38
+     ]
+    },
+    {
+     "id": "ET-C1W300",
+     "nameEn": "ET-C1W300",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.55,
+      0.69
+     ],
+     "shiftV": [
+      -50,
+      50
+     ],
+     "shiftH": [
+      -23,
+      23
+     ]
+    },
+    {
+     "id": "ET-C1W400",
+     "nameEn": "ET-C1W400",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.68,
+      0.95
+     ]
+    },
+    {
+     "id": "ET-C1W500",
+     "nameEn": "ET-C1W500",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.94,
+      1.39
+     ]
+    },
+    {
+     "id": "ET-C1S600",
+     "nameEn": "ET-C1S600",
+     "type": "줌 (기본 제공 렌즈와 동급)",
+     "typeEn": "Zoom (equivalent to supplied lens)",
+     "tr": [
+      1.36,
+      2.1
+     ]
+    },
+    {
+     "id": "ET-C1T700",
+     "nameEn": "ET-C1T700",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.07,
+      3.38
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-rez15",
+   "brand": "Panasonic",
+   "model": "PT-REZ15",
+   "lumens": 15000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.498,
+    0.212,
+    0.538
+   ],
+   "tech": "1-Chip DLP 레이저",
+   "techEn": "1-Chip DLP laser",
+   "shiftV": [
+    -60,
+    60
+   ],
+   "shiftH": [
+    -29,
+    29
+   ],
+   "defaultLens": "ET-C1S600",
+   "lenses": [
+    {
+     "id": "ET-C1U100",
+     "nameEn": "ET-C1U100",
+     "type": "초단초점 줌",
+     "typeEn": "Ultra short throw zoom",
+     "tr": [
+      0.308,
+      0.33
+     ],
+     "shiftV": [
+      -50,
+      50
+     ],
+     "shiftH": [
+      -23,
+      23
+     ]
+    },
+    {
+     "id": "ET-C1U200",
+     "nameEn": "ET-C1U200",
+     "type": "초단초점 (미러, 고정)",
+     "typeEn": "Ultra short throw (mirror, fixed)",
+     "tr": [
+      0.38,
+      0.38
+     ]
+    },
+    {
+     "id": "ET-C1W300",
+     "nameEn": "ET-C1W300",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.55,
+      0.69
+     ],
+     "shiftV": [
+      -50,
+      50
+     ],
+     "shiftH": [
+      -23,
+      23
+     ]
+    },
+    {
+     "id": "ET-C1W400",
+     "nameEn": "ET-C1W400",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.68,
+      0.95
+     ]
+    },
+    {
+     "id": "ET-C1W500",
+     "nameEn": "ET-C1W500",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.94,
+      1.39
+     ]
+    },
+    {
+     "id": "ET-C1S600",
+     "nameEn": "ET-C1S600",
+     "type": "줌 (기본 제공 렌즈와 동급)",
+     "typeEn": "Zoom (equivalent to supplied lens)",
+     "tr": [
+      1.36,
+      2.1
+     ]
+    },
+    {
+     "id": "ET-C1T700",
+     "nameEn": "ET-C1T700",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.07,
+      3.38
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-req80",
+   "brand": "Panasonic",
+   "model": "PT-REQ80",
+   "lumens": 8000,
+   "res": [
+    3840,
+    2400
+   ],
+   "dims": [
+    0.498,
+    0.212,
+    0.538
+   ],
+   "tech": "1-Chip DLP 레이저",
+   "techEn": "1-Chip DLP laser",
+   "shiftV": [
+    -60,
+    60
+   ],
+   "shiftH": [
+    -29,
+    29
+   ],
+   "defaultLens": "ET-C1S600",
+   "lenses": [
+    {
+     "id": "ET-C1U100",
+     "nameEn": "ET-C1U100",
+     "type": "초단초점 줌",
+     "typeEn": "Ultra short throw zoom",
+     "tr": [
+      0.308,
+      0.33
+     ],
+     "shiftV": [
+      -50,
+      50
+     ],
+     "shiftH": [
+      -23,
+      23
+     ]
+    },
+    {
+     "id": "ET-C1U200",
+     "nameEn": "ET-C1U200",
+     "type": "초단초점 (미러, 고정)",
+     "typeEn": "Ultra short throw (mirror, fixed)",
+     "tr": [
+      0.38,
+      0.38
+     ]
+    },
+    {
+     "id": "ET-C1W300",
+     "nameEn": "ET-C1W300",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.55,
+      0.69
+     ],
+     "shiftV": [
+      -50,
+      50
+     ],
+     "shiftH": [
+      -23,
+      23
+     ]
+    },
+    {
+     "id": "ET-C1W400",
+     "nameEn": "ET-C1W400",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.68,
+      0.95
+     ]
+    },
+    {
+     "id": "ET-C1W500",
+     "nameEn": "ET-C1W500",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.94,
+      1.39
+     ]
+    },
+    {
+     "id": "ET-C1S600",
+     "nameEn": "ET-C1S600",
+     "type": "줌 (기본 제공 렌즈와 동급)",
+     "typeEn": "Zoom (equivalent to supplied lens)",
+     "tr": [
+      1.36,
+      2.1
+     ]
+    },
+    {
+     "id": "ET-C1T700",
+     "nameEn": "ET-C1T700",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.07,
+      3.38
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-rez10",
+   "brand": "Panasonic",
+   "model": "PT-REZ10",
+   "lumens": 10000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.498,
+    0.212,
+    0.538
+   ],
+   "tech": "1-Chip DLP 레이저",
+   "techEn": "1-Chip DLP laser",
+   "shiftV": [
+    -60,
+    60
+   ],
+   "shiftH": [
+    -29,
+    29
+   ],
+   "defaultLens": "ET-C1S600",
+   "lenses": [
+    {
+     "id": "ET-C1U100",
+     "nameEn": "ET-C1U100",
+     "type": "초단초점 줌",
+     "typeEn": "Ultra short throw zoom",
+     "tr": [
+      0.308,
+      0.33
+     ],
+     "shiftV": [
+      -50,
+      50
+     ],
+     "shiftH": [
+      -23,
+      23
+     ]
+    },
+    {
+     "id": "ET-C1U200",
+     "nameEn": "ET-C1U200",
+     "type": "초단초점 (미러, 고정)",
+     "typeEn": "Ultra short throw (mirror, fixed)",
+     "tr": [
+      0.38,
+      0.38
+     ]
+    },
+    {
+     "id": "ET-C1W300",
+     "nameEn": "ET-C1W300",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.55,
+      0.69
+     ],
+     "shiftV": [
+      -50,
+      50
+     ],
+     "shiftH": [
+      -23,
+      23
+     ]
+    },
+    {
+     "id": "ET-C1W400",
+     "nameEn": "ET-C1W400",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.68,
+      0.95
+     ]
+    },
+    {
+     "id": "ET-C1W500",
+     "nameEn": "ET-C1W500",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      0.94,
+      1.39
+     ]
+    },
+    {
+     "id": "ET-C1S600",
+     "nameEn": "ET-C1S600",
+     "type": "줌 (기본 제공 렌즈와 동급)",
+     "typeEn": "Zoom (equivalent to supplied lens)",
+     "tr": [
+      1.36,
+      2.1
+     ]
+    },
+    {
+     "id": "ET-C1T700",
+     "nameEn": "ET-C1T700",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.07,
+      3.38
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-frq60",
+   "brand": "Panasonic",
+   "model": "PT-FRQ60",
+   "lumens": 6000,
+   "res": [
+    3840,
+    2160
+   ],
+   "dims": [
+    0.498,
+    0.168,
+    0.492
+   ],
+   "tech": "1-Chip DLP 레이저 · 렌즈 일체형",
+   "techEn": "1-Chip DLP laser · integrated lens",
+   "shiftV": [
+    -48,
+    71
+   ],
+   "shiftH": [
+    -27,
+    34
+   ],
+   "defaultLens": "내장 줌 렌즈",
+   "lenses": [
+    {
+     "id": "내장 줌 렌즈",
+     "nameEn": "Built-in zoom lens",
+     "type": "표준 줌 2.0배 (F2.0–3.4, 21.5–43.0mm)",
+     "typeEn": "Standard zoom 2.0x (F2.0–3.4, 21.5–43.0mm)",
+     "tr": [
+      1.46,
+      2.93
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-frq50",
+   "brand": "Panasonic",
+   "model": "PT-FRQ50",
+   "lumens": 5200,
+   "res": [
+    3840,
+    2160
+   ],
+   "dims": [
+    0.498,
+    0.168,
+    0.492
+   ],
+   "tech": "1-Chip DLP 레이저 · 렌즈 일체형",
+   "techEn": "1-Chip DLP laser · integrated lens",
+   "shiftV": [
+    -48,
+    71
+   ],
+   "shiftH": [
+    -27,
+    34
+   ],
+   "defaultLens": "내장 줌 렌즈",
+   "lenses": [
+    {
+     "id": "내장 줌 렌즈",
+     "nameEn": "Built-in zoom lens",
+     "type": "표준 줌 2.0배 (F2.0–3.4, 21.5–43.0mm)",
+     "typeEn": "Standard zoom 2.0x (F2.0–3.4, 21.5–43.0mm)",
+     "tr": [
+      1.46,
+      2.93
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-frz60",
+   "brand": "Panasonic",
+   "model": "PT-FRZ60",
+   "lumens": 6000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.498,
+    0.168,
+    0.492
+   ],
+   "tech": "1-Chip DLP 레이저 · 렌즈 일체형",
+   "techEn": "1-Chip DLP laser · integrated lens",
+   "shiftV": [
+    -44,
+    64
+   ],
+   "shiftH": [
+    -27,
+    34
+   ],
+   "defaultLens": "내장 줌 렌즈",
+   "lenses": [
+    {
+     "id": "내장 줌 렌즈",
+     "nameEn": "Built-in zoom lens",
+     "type": "표준 줌 2.0배 (F2.0–3.4, 21.5–43.0mm)",
+     "typeEn": "Standard zoom 2.0x (F2.0–3.4, 21.5–43.0mm)",
+     "tr": [
+      1.46,
+      2.94
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-frz50",
+   "brand": "Panasonic",
+   "model": "PT-FRZ50",
+   "lumens": 5200,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.498,
+    0.168,
+    0.492
+   ],
+   "tech": "1-Chip DLP 레이저 · 렌즈 일체형",
+   "techEn": "1-Chip DLP laser · integrated lens",
+   "shiftV": [
+    -44,
+    64
+   ],
+   "shiftH": [
+    -27,
+    34
+   ],
+   "defaultLens": "내장 줌 렌즈",
+   "lenses": [
+    {
+     "id": "내장 줌 렌즈",
+     "nameEn": "Built-in zoom lens",
+     "type": "표준 줌 2.0배 (F2.0–3.4, 21.5–43.0mm)",
+     "typeEn": "Standard zoom 2.0x (F2.0–3.4, 21.5–43.0mm)",
+     "tr": [
+      1.46,
+      2.94
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-mz882",
+   "brand": "Panasonic",
+   "model": "PT-MZ882",
+   "lumens": 8200,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.561,
+    0.224,
+    0.439
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -67,
+    67
+   ],
+   "shiftH": [
+    -35,
+    35
+   ],
+   "defaultLens": "기본 제공 줌 렌즈",
+   "lenses": [
+    {
+     "id": "기본 제공 줌 렌즈",
+     "nameEn": "Supplied zoom lens",
+     "type": "표준 줌 (F1.7–2.3, 26.8–45.5mm)",
+     "typeEn": "Standard zoom (F1.7–2.3, 26.8–45.5mm)",
+     "tr": [
+      1.6,
+      2.8
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-mz782",
+   "brand": "Panasonic",
+   "model": "PT-MZ782",
+   "lumens": 7500,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.561,
+    0.224,
+    0.439
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -67,
+    67
+   ],
+   "shiftH": [
+    -35,
+    35
+   ],
+   "defaultLens": "기본 제공 줌 렌즈",
+   "lenses": [
+    {
+     "id": "기본 제공 줌 렌즈",
+     "nameEn": "Supplied zoom lens",
+     "type": "표준 줌 (F1.7–2.3, 26.8–45.5mm)",
+     "typeEn": "Standard zoom (F1.7–2.3, 26.8–45.5mm)",
+     "tr": [
+      1.6,
+      2.8
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-mz682",
+   "brand": "Panasonic",
+   "model": "PT-MZ682",
+   "lumens": 6500,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.561,
+    0.224,
+    0.439
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -67,
+    67
+   ],
+   "shiftH": [
+    -35,
+    35
+   ],
+   "defaultLens": "기본 제공 줌 렌즈",
+   "lenses": [
+    {
+     "id": "기본 제공 줌 렌즈",
+     "nameEn": "Supplied zoom lens",
+     "type": "표준 줌 (F1.7–2.3, 26.8–45.5mm)",
+     "typeEn": "Standard zoom (F1.7–2.3, 26.8–45.5mm)",
+     "tr": [
+      1.6,
+      2.8
+     ]
+    }
+   ]
+  },
+  {
+   "id": "sony-vpl-fhz131l",
+   "brand": "Sony",
+   "model": "VPL-FHZ131L",
+   "lumens": 13000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.544,
+    0.205,
+    0.564
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -107,
+    107
+   ],
+   "shiftH": [
+    -57,
+    57
+   ],
+   "defaultLens": "VPLL-Z4111",
+   "lenses": [
+    {
+     "id": "VPLL-Z4107",
+     "nameEn": "VPLL-Z4107",
+     "type": "단초점 줌",
+     "typeEn": "Short throw zoom",
+     "tr": [
+      0.75,
+      0.94
+     ],
+     "shiftV": [
+      -50,
+      50
+     ],
+     "shiftH": [
+      -24,
+      24
+     ]
+    },
+    {
+     "id": "VPLL-4008",
+     "nameEn": "VPLL-4008",
+     "type": "단초점 (고정)",
+     "typeEn": "Short throw (fixed)",
+     "tr": [
+      1,
+      1
+     ],
+     "shiftV": [
+      -32,
+      32
+     ],
+     "shiftH": [
+      -15,
+      15
+     ]
+    },
+    {
+     "id": "VPLL-Z4111",
+     "nameEn": "VPLL-Z4111",
+     "type": "표준 줌",
+     "typeEn": "Standard zoom",
+     "tr": [
+      1.3,
+      1.96
+     ],
+     "shiftV": [
+      -99,
+      99
+     ],
+     "shiftH": [
+      -51,
+      51
+     ]
+    },
+    {
+     "id": "VPLL-Z4015",
+     "nameEn": "VPLL-Z4015",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.85,
+      2.44
+     ],
+     "shiftV": [
+      -98,
+      98
+     ],
+     "shiftH": [
+      -51,
+      51
+     ]
+    },
+    {
+     "id": "VPLL-Z4019",
+     "nameEn": "VPLL-Z4019",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.41,
+      3.07
+     ],
+     "shiftV": [
+      -107,
+      107
+     ],
+     "shiftH": [
+      -57,
+      57
+     ]
+    },
+    {
+     "id": "VPLL-Z4025",
+     "nameEn": "VPLL-Z4025",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      3.02,
+      5.58
+     ],
+     "shiftV": [
+      -107,
+      107
+     ],
+     "shiftH": [
+      -57,
+      57
+     ]
+    },
+    {
+     "id": "VPLL-Z4045",
+     "nameEn": "VPLL-Z4045",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      5.56,
+      7.5
+     ],
+     "shiftV": [
+      -107,
+      107
+     ],
+     "shiftH": [
+      -57,
+      57
+     ]
+    }
+   ]
+  },
+  {
+   "id": "sony-vpl-fhz101l",
+   "brand": "Sony",
+   "model": "VPL-FHZ101L",
+   "lumens": 10000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.544,
+    0.205,
+    0.564
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -107,
+    107
+   ],
+   "shiftH": [
+    -57,
+    57
+   ],
+   "defaultLens": "VPLL-Z4111",
+   "lenses": [
+    {
+     "id": "VPLL-Z4107",
+     "nameEn": "VPLL-Z4107",
+     "type": "단초점 줌",
+     "typeEn": "Short throw zoom",
+     "tr": [
+      0.75,
+      0.94
+     ],
+     "shiftV": [
+      -50,
+      50
+     ],
+     "shiftH": [
+      -24,
+      24
+     ]
+    },
+    {
+     "id": "VPLL-4008",
+     "nameEn": "VPLL-4008",
+     "type": "단초점 (고정)",
+     "typeEn": "Short throw (fixed)",
+     "tr": [
+      1,
+      1
+     ],
+     "shiftV": [
+      -32,
+      32
+     ],
+     "shiftH": [
+      -15,
+      15
+     ]
+    },
+    {
+     "id": "VPLL-Z4111",
+     "nameEn": "VPLL-Z4111",
+     "type": "표준 줌",
+     "typeEn": "Standard zoom",
+     "tr": [
+      1.3,
+      1.96
+     ],
+     "shiftV": [
+      -99,
+      99
+     ],
+     "shiftH": [
+      -51,
+      51
+     ]
+    },
+    {
+     "id": "VPLL-Z4015",
+     "nameEn": "VPLL-Z4015",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.85,
+      2.44
+     ],
+     "shiftV": [
+      -98,
+      98
+     ],
+     "shiftH": [
+      -51,
+      51
+     ]
+    },
+    {
+     "id": "VPLL-Z4019",
+     "nameEn": "VPLL-Z4019",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.41,
+      3.07
+     ],
+     "shiftV": [
+      -107,
+      107
+     ],
+     "shiftH": [
+      -57,
+      57
+     ]
+    },
+    {
+     "id": "VPLL-Z4025",
+     "nameEn": "VPLL-Z4025",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      3.02,
+      5.58
+     ],
+     "shiftV": [
+      -107,
+      107
+     ],
+     "shiftH": [
+      -57,
+      57
+     ]
+    },
+    {
+     "id": "VPLL-Z4045",
+     "nameEn": "VPLL-Z4045",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      5.56,
+      7.5
+     ],
+     "shiftV": [
+      -107,
+      107
+     ],
+     "shiftH": [
+      -57,
+      57
+     ]
+    }
+   ]
+  },
+  {
+   "id": "sony-vpl-fhz91l",
+   "brand": "Sony",
+   "model": "VPL-FHZ91L",
+   "lumens": 9000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.544,
+    0.205,
+    0.564
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -107,
+    107
+   ],
+   "shiftH": [
+    -57,
+    57
+   ],
+   "defaultLens": "VPLL-Z4111",
+   "lenses": [
+    {
+     "id": "VPLL-Z4107",
+     "nameEn": "VPLL-Z4107",
+     "type": "단초점 줌",
+     "typeEn": "Short throw zoom",
+     "tr": [
+      0.75,
+      0.94
+     ],
+     "shiftV": [
+      -50,
+      50
+     ],
+     "shiftH": [
+      -24,
+      24
+     ]
+    },
+    {
+     "id": "VPLL-4008",
+     "nameEn": "VPLL-4008",
+     "type": "단초점 (고정)",
+     "typeEn": "Short throw (fixed)",
+     "tr": [
+      1,
+      1
+     ],
+     "shiftV": [
+      -32,
+      32
+     ],
+     "shiftH": [
+      -15,
+      15
+     ]
+    },
+    {
+     "id": "VPLL-Z4111",
+     "nameEn": "VPLL-Z4111",
+     "type": "표준 줌",
+     "typeEn": "Standard zoom",
+     "tr": [
+      1.3,
+      1.96
+     ],
+     "shiftV": [
+      -99,
+      99
+     ],
+     "shiftH": [
+      -51,
+      51
+     ]
+    },
+    {
+     "id": "VPLL-Z4015",
+     "nameEn": "VPLL-Z4015",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.85,
+      2.44
+     ],
+     "shiftV": [
+      -98,
+      98
+     ],
+     "shiftH": [
+      -51,
+      51
+     ]
+    },
+    {
+     "id": "VPLL-Z4019",
+     "nameEn": "VPLL-Z4019",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.41,
+      3.07
+     ],
+     "shiftV": [
+      -107,
+      107
+     ],
+     "shiftH": [
+      -57,
+      57
+     ]
+    },
+    {
+     "id": "VPLL-Z4025",
+     "nameEn": "VPLL-Z4025",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      3.02,
+      5.58
+     ],
+     "shiftV": [
+      -107,
+      107
+     ],
+     "shiftH": [
+      -57,
+      57
+     ]
+    },
+    {
+     "id": "VPLL-Z4045",
+     "nameEn": "VPLL-Z4045",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      5.56,
+      7.5
+     ],
+     "shiftV": [
+      -107,
+      107
+     ],
+     "shiftH": [
+      -57,
+      57
+     ]
+    }
+   ]
+  },
+  {
+   "id": "sony-vpl-gtz380",
+   "brand": "Sony",
+   "model": "VPL-GTZ380",
+   "lumens": 10000,
+   "res": [
+    4096,
+    2160
+   ],
+   "dims": [
+    0.56,
+    0.228,
+    0.76
+   ],
+   "tech": "SXRD 레이저",
+   "techEn": "SXRD laser",
+   "shiftV": [
+    -80,
+    80
+   ],
+   "shiftH": [
+    -33,
+    33
+   ],
+   "defaultLens": "VPLL-Z8014",
+   "lenses": [
+    {
+     "id": "VPLL-Z8008",
+     "nameEn": "VPLL-Z8008",
+     "type": "단초점 줌",
+     "typeEn": "Short throw zoom",
+     "tr": [
+      0.85,
+      1.09
+     ],
+     "shiftV": [
+      -50,
+      50
+     ],
+     "shiftH": [
+      -19,
+      19
+     ]
+    },
+    {
+     "id": "VPLL-Z8014",
+     "nameEn": "VPLL-Z8014",
+     "type": "표준 줌",
+     "typeEn": "Standard zoom",
+     "tr": [
+      1.49,
+      2.91
+     ],
+     "shiftV": [
+      -80,
+      80
+     ],
+     "shiftH": [
+      -33,
+      33
+     ]
+    }
+   ]
+  },
+  {
+   "id": "barco-udx-w32",
+   "brand": "Barco",
+   "model": "UDX-W32",
+   "lumens": 32000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.66,
+    0.35,
+    0.83
+   ],
+   "tech": "3-Chip DLP 레이저",
+   "techEn": "3-Chip DLP laser",
+   "shiftV": [
+    -50,
+    65
+   ],
+   "shiftH": [
+    -20,
+    20
+   ],
+   "defaultLens": "TLD+ 1.5-2.0",
+   "lenses": [
+    {
+     "id": "TLD+ 0.37",
+     "nameEn": "TLD+ 0.37",
+     "type": "초단초점 (고정)",
+     "typeEn": "Ultra short throw (fixed)",
+     "tr": [
+      0.39,
+      0.39
+     ]
+    },
+    {
+     "id": "TLD+ 0.65-0.85",
+     "nameEn": "TLD+ 0.65-0.85",
+     "type": "단초점 줌",
+     "typeEn": "Short throw zoom",
+     "tr": [
+      0.67,
+      0.88
+     ]
+    },
+    {
+     "id": "TLD+ Ultra 0.8-1.16",
+     "nameEn": "TLD+ Ultra 0.8-1.16",
+     "type": "광각 줌",
+     "typeEn": "Wide zoom",
+     "tr": [
+      0.86,
+      1.25
+     ]
+    },
+    {
+     "id": "TLD+ Ultra 1.25-1.6",
+     "nameEn": "TLD+ Ultra 1.25-1.6",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.17,
+      1.5
+     ]
+    },
+    {
+     "id": "TLD+ 1.5-2.0",
+     "nameEn": "TLD+ 1.5-2.0",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.39,
+      1.89
+     ]
+    },
+    {
+     "id": "TLD+ 2.0-2.8",
+     "nameEn": "TLD+ 2.0-2.8",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.89,
+      2.55
+     ]
+    },
+    {
+     "id": "TLD+ 2.8-4.5",
+     "nameEn": "TLD+ 2.8-4.5",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.56,
+      4.13
+     ]
+    },
+    {
+     "id": "TLD+ 4.5-7.5",
+     "nameEn": "TLD+ 4.5-7.5",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      4.12,
+      6.97
+     ]
+    },
+    {
+     "id": "TLD+ 7.5-11.5",
+     "nameEn": "TLD+ 7.5-11.5",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      6.92,
+      10.21
+     ]
+    }
+   ]
+  },
+  {
+   "id": "barco-udx-4k22",
+   "brand": "Barco",
+   "model": "UDX-4K22",
+   "lumens": 20000,
+   "res": [
+    3840,
+    2400
+   ],
+   "dims": [
+    0.66,
+    0.35,
+    0.83
+   ],
+   "tech": "3-Chip DLP 레이저",
+   "techEn": "3-Chip DLP laser",
+   "shiftV": [
+    -50,
+    65
+   ],
+   "shiftH": [
+    -20,
+    20
+   ],
+   "defaultLens": "TLD+ 1.5-2.0",
+   "lenses": [
+    {
+     "id": "TLD+ 0.37",
+     "nameEn": "TLD+ 0.37",
+     "type": "초단초점 (고정)",
+     "typeEn": "Ultra short throw (fixed)",
+     "tr": [
+      0.42,
+      0.42
+     ]
+    },
+    {
+     "id": "TLD+ 0.65-0.85",
+     "nameEn": "TLD+ 0.65-0.85",
+     "type": "단초점 줌",
+     "typeEn": "Short throw zoom",
+     "tr": [
+      0.71,
+      0.93
+     ]
+    },
+    {
+     "id": "TLD+ Ultra 0.8-1.16",
+     "nameEn": "TLD+ Ultra 0.8-1.16",
+     "type": "광각 줌",
+     "typeEn": "Wide zoom",
+     "tr": [
+      0.93,
+      1.33
+     ]
+    },
+    {
+     "id": "TLD+ Ultra 1.25-1.6",
+     "nameEn": "TLD+ Ultra 1.25-1.6",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.25,
+      1.6
+     ]
+    },
+    {
+     "id": "TLD+ 1.5-2.0",
+     "nameEn": "TLD+ 1.5-2.0",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.49,
+      2.03
+     ]
+    },
+    {
+     "id": "TLD+ 2.0-2.8",
+     "nameEn": "TLD+ 2.0-2.8",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.02,
+      2.73
+     ]
+    },
+    {
+     "id": "TLD+ 2.8-4.5",
+     "nameEn": "TLD+ 2.8-4.5",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.74,
+      4.43
+     ]
+    },
+    {
+     "id": "TLD+ 4.5-7.5",
+     "nameEn": "TLD+ 4.5-7.5",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      4.42,
+      7.46
+     ]
+    },
+    {
+     "id": "TLD+ 7.5-11.5",
+     "nameEn": "TLD+ 7.5-11.5",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      7.41,
+      11.03
+     ]
+    }
+   ]
+  },
+  {
+   "id": "barco-udm-w22",
+   "brand": "Barco",
+   "model": "UDM-W22",
+   "lumens": 21000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.54,
+    0.339,
+    0.725
+   ],
+   "tech": "3-Chip DLP 레이저",
+   "techEn": "3-Chip DLP laser",
+   "shiftV": [
+    -75,
+    80
+   ],
+   "shiftH": [
+    -25,
+    25
+   ],
+   "defaultLens": "TLD+ 1.5-2.0",
+   "lenses": [
+    {
+     "id": "TLD+ 0.37",
+     "nameEn": "TLD+ 0.37",
+     "type": "초단초점 (고정)",
+     "typeEn": "Ultra short throw (fixed)",
+     "tr": [
+      0.39,
+      0.39
+     ]
+    },
+    {
+     "id": "TLD+ 0.65-0.85",
+     "nameEn": "TLD+ 0.65-0.85",
+     "type": "단초점 줌",
+     "typeEn": "Short throw zoom",
+     "tr": [
+      0.67,
+      0.88
+     ]
+    },
+    {
+     "id": "TLD+ Ultra 0.8-1.16",
+     "nameEn": "TLD+ Ultra 0.8-1.16",
+     "type": "광각 줌",
+     "typeEn": "Wide zoom",
+     "tr": [
+      0.86,
+      1.25
+     ]
+    },
+    {
+     "id": "TLD+ Ultra 1.25-1.6",
+     "nameEn": "TLD+ Ultra 1.25-1.6",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.17,
+      1.5
+     ]
+    },
+    {
+     "id": "TLD+ 1.5-2.0",
+     "nameEn": "TLD+ 1.5-2.0",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.39,
+      1.89
+     ]
+    },
+    {
+     "id": "TLD+ 2.0-2.8",
+     "nameEn": "TLD+ 2.0-2.8",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.89,
+      2.55
+     ]
+    },
+    {
+     "id": "TLD+ 2.8-4.5",
+     "nameEn": "TLD+ 2.8-4.5",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.56,
+      4.13
+     ]
+    },
+    {
+     "id": "TLD+ 4.5-7.5",
+     "nameEn": "TLD+ 4.5-7.5",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      4.12,
+      6.97
+     ]
+    },
+    {
+     "id": "TLD+ 7.5-11.5",
+     "nameEn": "TLD+ 7.5-11.5",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      6.92,
+      10.21
+     ]
+    }
+   ]
+  },
+  {
+   "id": "barco-udm-4k22",
+   "brand": "Barco",
+   "model": "UDM-4K22",
+   "lumens": 20000,
+   "res": [
+    3840,
+    2400
+   ],
+   "dims": [
+    0.54,
+    0.339,
+    0.725
+   ],
+   "tech": "3-Chip DLP 레이저",
+   "techEn": "3-Chip DLP laser",
+   "shiftV": [
+    -75,
+    80
+   ],
+   "shiftH": [
+    -25,
+    25
+   ],
+   "defaultLens": "TLD+ 1.5-2.0",
+   "lenses": [
+    {
+     "id": "TLD+ 0.37",
+     "nameEn": "TLD+ 0.37",
+     "type": "초단초점 (고정)",
+     "typeEn": "Ultra short throw (fixed)",
+     "tr": [
+      0.42,
+      0.42
+     ]
+    },
+    {
+     "id": "TLD+ 0.65-0.85",
+     "nameEn": "TLD+ 0.65-0.85",
+     "type": "단초점 줌",
+     "typeEn": "Short throw zoom",
+     "tr": [
+      0.71,
+      0.93
+     ]
+    },
+    {
+     "id": "TLD+ Ultra 0.8-1.16",
+     "nameEn": "TLD+ Ultra 0.8-1.16",
+     "type": "광각 줌",
+     "typeEn": "Wide zoom",
+     "tr": [
+      0.93,
+      1.33
+     ]
+    },
+    {
+     "id": "TLD+ Ultra 1.25-1.6",
+     "nameEn": "TLD+ Ultra 1.25-1.6",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.25,
+      1.6
+     ]
+    },
+    {
+     "id": "TLD+ 1.5-2.0",
+     "nameEn": "TLD+ 1.5-2.0",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.49,
+      2.03
+     ]
+    },
+    {
+     "id": "TLD+ 2.0-2.8",
+     "nameEn": "TLD+ 2.0-2.8",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.02,
+      2.73
+     ]
+    },
+    {
+     "id": "TLD+ 2.8-4.5",
+     "nameEn": "TLD+ 2.8-4.5",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.74,
+      4.43
+     ]
+    },
+    {
+     "id": "TLD+ 4.5-7.5",
+     "nameEn": "TLD+ 4.5-7.5",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      4.42,
+      7.46
+     ]
+    },
+    {
+     "id": "TLD+ 7.5-11.5",
+     "nameEn": "TLD+ 7.5-11.5",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      7.41,
+      11.03
+     ]
+    }
+   ]
+  },
+  {
+   "id": "nec-np-px2201ul",
+   "brand": "Sharp/NEC",
+   "model": "NP-PX2201UL",
+   "lumens": 20000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.53,
+    0.275,
+    0.748
+   ],
+   "tech": "1-Chip DLP 레이저",
+   "techEn": "1-Chip DLP laser",
+   "shiftV": [
+    -10,
+    50
+   ],
+   "shiftH": [
+    -30,
+    30
+   ],
+   "defaultLens": "NP47ZL",
+   "lenses": [
+    {
+     "id": "NP45ZL",
+     "nameEn": "NP45ZL",
+     "type": "광각 줌",
+     "typeEn": "Wide zoom",
+     "tr": [
+      0.9,
+      1.2
+     ]
+    },
+    {
+     "id": "NP46ZL",
+     "nameEn": "NP46ZL",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.2,
+      1.56
+     ]
+    },
+    {
+     "id": "NP47ZL",
+     "nameEn": "NP47ZL",
+     "type": "표준 줌",
+     "typeEn": "Standard zoom",
+     "tr": [
+      1.5,
+      2
+     ]
+    },
+    {
+     "id": "NP48ZL",
+     "nameEn": "NP48ZL",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      2,
+      4
+     ]
+    },
+    {
+     "id": "NP49ZL",
+     "nameEn": "NP49ZL",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      4,
+      7
+     ]
+    }
+   ]
+  },
+  {
+   "id": "nec-np-pa1505ul",
+   "brand": "Sharp/NEC",
+   "model": "NP-PA1505UL",
+   "lumens": 14000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.599,
+    0.238,
+    0.49
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -65,
+    65
+   ],
+   "shiftH": [
+    -25,
+    25
+   ],
+   "defaultLens": "NP54ZL",
+   "lenses": [
+    {
+     "id": "NP51ZL",
+     "nameEn": "NP51ZL",
+     "type": "단초점 줌",
+     "typeEn": "Short throw zoom",
+     "tr": [
+      0.53,
+      0.65
+     ]
+    },
+    {
+     "id": "NP52ZL",
+     "nameEn": "NP52ZL",
+     "type": "단초점 줌",
+     "typeEn": "Short throw zoom",
+     "tr": [
+      0.65,
+      0.86
+     ]
+    },
+    {
+     "id": "NP53ZL",
+     "nameEn": "NP53ZL",
+     "type": "광각 줌",
+     "typeEn": "Wide zoom",
+     "tr": [
+      0.86,
+      1.25
+     ]
+    },
+    {
+     "id": "NP54ZL",
+     "nameEn": "NP54ZL",
+     "type": "표준 줌",
+     "typeEn": "Standard zoom",
+     "tr": [
+      1.24,
+      2.01
+     ]
+    },
+    {
+     "id": "NP55ZL",
+     "nameEn": "NP55ZL",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      1.98,
+      3.95
+     ]
+    },
+    {
+     "id": "NP56ZL",
+     "nameEn": "NP56ZL",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      3.92,
+      7.5
+     ]
+    }
+   ]
+  },
+  {
+   "id": "nec-np-pa1004ul",
+   "brand": "Sharp/NEC",
+   "model": "NP-PA1004UL",
+   "lumens": 9000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.599,
+    0.208,
+    0.49
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -10,
+    50
+   ],
+   "shiftH": [
+    -20,
+    20
+   ],
+   "defaultLens": "NP41ZL",
+   "lenses": [
+    {
+     "id": "NP44ML",
+     "nameEn": "NP44ML",
+     "type": "초단초점 (미러, 고정)",
+     "typeEn": "Ultra short throw (mirror, fixed)",
+     "tr": [
+      0.32,
+      0.32
+     ]
+    },
+    {
+     "id": "NP50ZL",
+     "nameEn": "NP50ZL",
+     "type": "단초점 줌",
+     "typeEn": "Short throw zoom",
+     "tr": [
+      0.6,
+      0.75
+     ]
+    },
+    {
+     "id": "NP40ZL",
+     "nameEn": "NP40ZL",
+     "type": "광각 줌",
+     "typeEn": "Wide zoom",
+     "tr": [
+      0.79,
+      1.11
+     ]
+    },
+    {
+     "id": "NP41ZL",
+     "nameEn": "NP41ZL",
+     "type": "표준 줌",
+     "typeEn": "Standard zoom",
+     "tr": [
+      1.3,
+      3.02
+     ]
+    },
+    {
+     "id": "NP43ZL",
+     "nameEn": "NP43ZL",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      2.99,
+      5.93
+     ]
+    }
+   ]
+  },
+  {
+   "id": "dp-titan-37000-wu",
+   "brand": "Digital Projection",
+   "model": "TITAN Laser 37000 WU",
+   "lumens": 37000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.65,
+    0.397,
+    0.969
+   ],
+   "tech": "3-Chip DLP 레이저",
+   "techEn": "3-Chip DLP laser",
+   "shiftV": [
+    -45,
+    56.7
+   ],
+   "shiftH": [
+    -27.3,
+    27.3
+   ],
+   "defaultLens": "1.39-1.87:1 HB",
+   "lenses": [
+    {
+     "id": "0.37:1",
+     "nameEn": "0.37:1",
+     "type": "초단초점 (직각, 고정)",
+     "typeEn": "Ultra short throw (right-angle, fixed)",
+     "tr": [
+      0.37,
+      0.37
+     ],
+     "shiftV": [
+      -60,
+      60
+     ],
+     "shiftH": [
+      -31,
+      31
+     ]
+    },
+    {
+     "id": "0.65-0.85:1",
+     "nameEn": "0.65-0.85:1",
+     "type": "단초점 줌 (직각)",
+     "typeEn": "Short throw zoom (right-angle)",
+     "tr": [
+      0.65,
+      0.85
+     ],
+     "shiftV": [
+      -51,
+      51
+     ],
+     "shiftH": [
+      -24,
+      24
+     ]
+    },
+    {
+     "id": "0.67:1 HB",
+     "nameEn": "0.67:1 HB",
+     "type": "단초점 (고정)",
+     "typeEn": "Short throw (fixed)",
+     "tr": [
+      0.67,
+      0.67
+     ],
+     "shiftV": [
+      -10.8,
+      10.8
+     ],
+     "shiftH": [
+      -4.4,
+      4.4
+     ]
+    },
+    {
+     "id": "1.12:1 HB",
+     "nameEn": "1.12:1 HB",
+     "type": "고정",
+     "typeEn": "Fixed",
+     "tr": [
+      1.12,
+      1.12
+     ],
+     "shiftV": [
+      -56.7,
+      56.7
+     ],
+     "shiftH": [
+      -27.3,
+      27.3
+     ]
+    },
+    {
+     "id": "1.39-1.87:1 HB",
+     "nameEn": "1.39-1.87:1 HB",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.39,
+      1.87
+     ],
+     "shiftV": [
+      -45,
+      56.7
+     ],
+     "shiftH": [
+      -27.3,
+      27.3
+     ]
+    },
+    {
+     "id": "1.87-2.56:1 HB",
+     "nameEn": "1.87-2.56:1 HB",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.87,
+      2.56
+     ],
+     "shiftV": [
+      -45,
+      56.7
+     ],
+     "shiftH": [
+      -27.3,
+      27.3
+     ]
+    },
+    {
+     "id": "2.56-4.16:1 HB",
+     "nameEn": "2.56-4.16:1 HB",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.56,
+      4.16
+     ],
+     "shiftV": [
+      -45,
+      56.7
+     ],
+     "shiftH": [
+      -27.3,
+      27.3
+     ]
+    },
+    {
+     "id": "4.16-6.96:1 HB",
+     "nameEn": "4.16-6.96:1 HB",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      4.16,
+      6.96
+     ],
+     "shiftV": [
+      -45,
+      56.7
+     ],
+     "shiftH": [
+      -27.3,
+      27.3
+     ]
+    },
+    {
+     "id": "6.92-10.36:1 HB",
+     "nameEn": "6.92-10.36:1 HB",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      6.92,
+      10.36
+     ],
+     "shiftV": [
+      -45,
+      56.7
+     ],
+     "shiftH": [
+      -27.3,
+      27.3
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,11 +1,15 @@
 {
 	"FileVersion": 3,
-	"Version": 1,
-	"VersionName": "0.1.0",
+	"Version": 2,
+	"VersionName": "0.2.0",
 	"FriendlyName": "One Simulation",
-	"Description": "Imports One Simulation projection plans (.glb from the web app) and projects NDI video from the planned projectors.",
+	"Description": "Projection mapping previs: place real projector models (lens, zoom, shift, brightness from spec sheets), project NDI video or textures onto any mesh, and add screens and scrims that let light through. Can also import plans from the One Simulation web app.",
 	"Category": "Virtual Production",
 	"CreatedBy": "studioneworks",
+	"DocsURL": "",
+	"SupportURL": "",
+	"FabURL": "",
+	"EngineVersion": "5.9.0",
 	"CanContainContent": true,
 	"IsBetaVersion": true,
 	"Installed": false,
@@ -14,13 +18,17 @@
 			"Name": "OneSimulation",
 			"Type": "Runtime",
 			"LoadingPhase": "Default",
-			"PlatformAllowList": [ "Win64" ]
+			"PlatformAllowList": [
+				"Win64"
+			]
 		},
 		{
 			"Name": "OneSimulationEditor",
 			"Type": "Editor",
 			"LoadingPhase": "PostEngineInit",
-			"PlatformAllowList": [ "Win64" ]
+			"PlatformAllowList": [
+				"Win64"
+			]
 		}
 	]
 }
