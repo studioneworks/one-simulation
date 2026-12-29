@@ -201,7 +201,7 @@ const TArray<OneSimMaterials::FScreenPreset>& OneSimMaterials::ScreenPresets()
 // 화면 픽셀(그림자 지도에서는 그림자 텍셀) 8×8 베이어 무늬: (1 − Pass)만큼만 막는다.
 // 그림자도 같은 무늬로 뚫려 뒤쪽 무대에 투과율만큼 빛이 떨어진다. 고정 무늬라 가까이서 보면 점이 보인다.
 // 가상 그림자 지도의 부드러운 그림자(SMRT)가 무늬를 번지게 해 빛이 더 샌다(UE 5.9 실측: 50%→약 80%).
-// 그래서 그림자 패스에서만 Pass를 1 − (1 − Pass)^(1/ShadowK)로 줄여 맞춘다(실측 맞춤 k≈2.4). 화면에 보이는 무늬는 그대로.
+// 그래서 그림자 패스에서만 Pass를 1 − (1 − Pass)^(1/ShadowK)로 줄여 맞춘다(8×8 무늬 UE 5.9 실측 맞춤 k=2.2, 세 종류 모두 ±3%p). 화면에 보이는 무늬는 그대로.
 static UMaterialExpressionCustom* Dither(UMaterial* M, int32 Y)
 {
 	auto* C = Expr<UMaterialExpressionCustom>(M, -150, Y);
@@ -212,7 +212,7 @@ static UMaterialExpressionCustom* Dither(UMaterial* M, int32 Y)
 uint2 q = uint2(Parameters.SvPosition.xy) & 7u;
 uint v = q.x ^ q.y, w = q.y;
 uint r = ((v & 1u) << 5) | ((w & 1u) << 4) | ((v & 2u) << 2) | ((w & 2u) << 1) | ((v & 4u) >> 1) | ((w & 4u) >> 2);
-float b = (float(r) + 0.5) / 64.0;
+float b = (float(r) + 0.5) / 64.0;   // OneSimScreen v3
 float a = saturate(Pass);
 if (K > 1.0) a = 1.0 - pow(1.0 - a, 1.0 / K);
 return (1.0 - a) > b ? 1.0 : 0.0;
@@ -229,7 +229,7 @@ static void ScreenGraph(UMaterial* M)
 	UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(M, TEXT("Roughness"), 0.9f, 150), TEXT(""), MP_Roughness);
 	auto* Pass = Scalar(M, TEXT("Pass"), 0.f, 300);
 	auto* One = Scalar(M, TEXT("ViewK"), 1.f, 450);        // 화면 패스: 보정 없음
-	auto* K = Scalar(M, TEXT("ShadowK"), 2.4f, 600);       // 그림자 패스: SMRT 번짐 보정
+	auto* K = Scalar(M, TEXT("ShadowK"), 2.2f, 600);       // 그림자 패스: SMRT 번짐 보정
 	auto* View = Dither(M, 300);
 	auto* Shadow = Dither(M, 600);
 	UMaterialEditingLibrary::ConnectMaterialExpressions(Pass, TEXT(""), View, TEXT("Pass"));
@@ -248,7 +248,7 @@ UMaterial* OneSimMaterials::Screen(TArray<UPackage*>& NewPackages)
 	{
 		// 이전 버전(그림자 패스 보정 없음)이면 그래프를 새로 짠다
 		bool bCurrent = false;
-		for (UMaterialExpression* E : Old->GetExpressions()) if (const UMaterialExpressionCustom* C = Cast<UMaterialExpressionCustom>(E)) bCurrent |= C->Code.Contains(TEXT("/ 64.0"));
+		for (UMaterialExpression* E : Old->GetExpressions()) if (const UMaterialExpressionCustom* C = Cast<UMaterialExpressionCustom>(E)) bCurrent |= C->Code.Contains(TEXT("OneSimScreen v3"));
 		if (bCurrent) return Old;
 		UMaterialEditingLibrary::DeleteAllMaterialExpressions(Old);
 		ScreenGraph(Old);
