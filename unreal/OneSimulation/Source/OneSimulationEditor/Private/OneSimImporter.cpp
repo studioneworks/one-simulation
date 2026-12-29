@@ -195,7 +195,9 @@ bool OneSimImporter::Import(const FString& Path, FString& OutMessage)
 	if (Old.Num())
 	{
 		const EAppReturnType::Type R = FMessageDialog::Open(EAppMsgType::YesNoCancel,
-			FText::FromString(FString::Printf(*OneSimLocale::S(TEXT("This level already has %d actors imported from \"%s\".\n\nYes: delete them and import again\nNo: keep them and import another copy"), TEXT("이 레벨에 전에 불러온 액터가 %d개 있습니다(\"%s\").\n\n예: 지우고 새로 놓기\n아니요: 그대로 두고 하나 더 놓기")), Old.Num(), *Project)));
+			FText::FromString(OneSimLocale::IsKorean()
+				? FString::Printf(TEXT("이 레벨에 전에 불러온 액터가 %d개 있습니다(\"%s\").\n\n예: 지우고 새로 놓기\n아니요: 그대로 두고 하나 더 놓기"), Old.Num(), *Project)
+				: FString::Printf(TEXT("This level already has %d actors imported from \"%s\".\n\nYes: delete them and import again\nNo: keep them and import another copy"), Old.Num(), *Project)));
 		if (R == EAppReturnType::Cancel) { OutMessage = OneSimLocale::S(TEXT("Cancelled."), TEXT("취소했습니다.")); return false; }
 		if (R == EAppReturnType::Yes) for (AActor* A : Old) World->EditorDestroyActor(A, true);
 	}
@@ -375,9 +377,14 @@ bool OneSimImporter::Import(const FString& Path, FString& OutMessage)
 	for (UPackage* P : Pkgs) P->MarkPackageDirty();
 	UEditorLoadingAndSavingUtils::SavePackages(Pkgs, true);
 
-	OutMessage = FString::Printf(TEXT("\"%s\"를 불러왔습니다.\n메시 %d개, 프로젝터 %d대, 조명 %d개.\n에셋 위치: %s\n월드 아웃라이너 폴더: %s"),
-		*Project, Meshes, Projectors, Lights, *Dir, *Folder.ToString());
-	if (Ndi.Num()) OutMessage += FString::Printf(*OneSimLocale::S(TEXT("\n\nConnected %d NDI source(s) to projectors: %s"), TEXT("\n\nNDI 소스 %d개를 프로젝터에 연결했습니다: %s")), Ndi.Num(), *FString::Join(Ndi, TEXT(", ")));
+	OutMessage = OneSimLocale::IsKorean()
+		? FString::Printf(TEXT("\"%s\"를 불러왔습니다.\n메시 %d개, 프로젝터 %d대, 조명 %d개.\n에셋 위치: %s\n월드 아웃라이너 폴더: %s"),
+			*Project, Meshes, Projectors, Lights, *Dir, *Folder.ToString())
+		: FString::Printf(TEXT("Imported \"%s\".\n%d meshes, %d projectors, %d lights.\nAssets: %s\nOutliner folder: %s"),
+			*Project, Meshes, Projectors, Lights, *Dir, *Folder.ToString());
+	if (Ndi.Num()) OutMessage += OneSimLocale::IsKorean()
+		? FString::Printf(TEXT("\n\nNDI 소스 %d개를 프로젝터에 연결했습니다: %s"), Ndi.Num(), *FString::Join(Ndi, TEXT(", ")))
+		: FString::Printf(TEXT("\n\nConnected %d NDI source(s) to projectors: %s"), Ndi.Num(), *FString::Join(Ndi, TEXT(", ")));
 	else OutMessage += OneSimLocale::S(TEXT("\n\nProjectors show a test pattern. Pick an NDI source in the One Simulation window."), TEXT("\n\n프로젝터는 테스트 패턴을 비춥니다. One Simulation 창에서 NDI 소스를 고르세요."));
 	if (!FOneSimNdi::Get()) OutMessage += TEXT("\n\n※ ") + FOneSimNdi::Error();
 	return true;

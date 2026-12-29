@@ -259,8 +259,8 @@ TSharedRef<SWidget> SOneSimPanel::Number(TFunction<double(const AOneSimProjector
 {
 	return SNew(SSpinBox<double>)
 		.Value_Lambda([this, Get]() { return P() ? Get(*P()) : 0.0; })
-		.MinValue_Lambda(Min).MaxValue_Lambda(Max)
-		.MinSliderValue_Lambda(Min).MaxSliderValue_Lambda(Max)
+		.MinValue_Lambda([Min]() { return Min(); }).MaxValue_Lambda([Max]() { return Max(); })
+		.MinSliderValue_Lambda([Min]() { return Min(); }).MaxSliderValue_Lambda([Max]() { return Max(); })
 		.Delta(Delta)
 		.MinFractionalDigits(Decimals).MaxFractionalDigits(Decimals)
 		.OnBeginSliderMovement_Lambda([this]()
@@ -574,7 +574,8 @@ TSharedRef<SWidget> SOneSimPanel::Details()
 						if (Id == TEXT("custom")) return T(TEXT("Custom (fields below)"), TEXT("직접 입력 (아래 칸)"));
 						int32 K = 0, N = 0;
 						FString A, B; Id.Split(TEXT("/"), &A, &B); K = FCString::Atoi(*A); N = FCString::Atoi(*B);
-						return FText::FromString(FString::Printf(*S(TEXT("Split across %d, part %d (from left)"), TEXT("가로 %d등분 중 %d번째 (왼쪽부터)")), N, K));
+						return FText::FromString(OneSimLocale::IsKorean() ? FString::Printf(TEXT("가로 %d등분 중 %d번째 (왼쪽부터)"), N, K)
+							: FString::Printf(TEXT("Split across %d, part %d (from left)"), N, K));
 					})
 					.OnPick([this](const FString& Id)
 					{
