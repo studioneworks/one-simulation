@@ -23,6 +23,8 @@ public:
 
 	/** 네트워크에서 보이는 소스 이름들. 처음 부르면 최대 WaitMs 동안 찾는다 */
 	TArray<FString> FindSources(uint32 WaitMs = 1500);
+	/** 찾은 소스의 주소("ip:port"). 모르면 빈 문자열. 주소를 같이 넘기면 수신기가 다시 찾지 않아 첫 화면이 빨리 뜬다 */
+	FString UrlFor(const FString& Name);
 
 	struct FSource { const char* Name; const char* Url; };
 	struct FRecvCreateV3 { FSource Source; int32 ColorFormat; int32 Bandwidth; bool bAllowVideoFields; const char* RecvName; };
@@ -46,6 +48,7 @@ private:
 	void* Dll = nullptr;
 	void* Finder = nullptr;
 	FCriticalSection FinderLock;
+	TMap<FString, FString> Urls;   // 소스 이름 → 주소 (FinderLock)
 };
 
 /**

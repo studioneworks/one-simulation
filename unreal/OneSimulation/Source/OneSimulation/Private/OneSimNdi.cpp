@@ -123,7 +123,10 @@ TArray<FString> FOneSimNdi::FindSources(uint32 WaitMs)
 	const FSource* List = FindGetSources(Finder, &N);
 	for (uint32 i = 0; List && i < FMath::Min<uint32>(N, 64); ++i)
 	{
-		if (List[i].Name) Names.Add(UTF8_TO_TCHAR(List[i].Name));
+		if (!List[i].Name) continue;
+		const FString Nm = UTF8_TO_TCHAR(List[i].Name);
+		Names.Add(Nm);
+		if (List[i].Url) Urls.Add(Nm, UTF8_TO_TCHAR(List[i].Url));
 	}
 	Names.Sort();
 	return Names;
@@ -163,6 +166,18 @@ FString FOneSimNdiReceiver::Status() const
 	return Frames ? FString::Printf(TEXT("%s · %d×%d %s · %llu 프레임"), *State, W, H, bFrameYuv ? TEXT("UYVY") : TEXT("BGRA"), Frames) : State;
 }
 
+FString FOneSimNdi::UrlFor(const FString& Name)
+{
+	{
+		FScopeLock L(&FinderLock);
+		if (const FString* U = Urls.Find(Name)) return *U;
+	}
+	FindSources(0);   // 기다리지 않고 지금까지 찾은 목록만
+	FScopeLock L(&FinderLock);
+	const FString* U = Urls.Find(Name);
+	return U ? *U : FString();
+}
+
 uint32 FOneSimNdiReceiver::Run()
 {
 	FOneSimNdi* Api = FOneSimNdi::Get();
@@ -173,9 +188,11 @@ uint32 FOneSimNdiReceiver::Run()
 		return 1;
 	}
 	const FTCHARToUTF8 Name(*Source);
+	const FString UrlStr = Api->UrlFor(Source);
+	const FTCHARToUTF8 Url(*UrlStr);
 	const FTCHARToUTF8 RecvName(TEXT("One Simulation (Unreal)"));
 	FOneSimNdi::FRecvCreateV3 Cfg;
-	Cfg.Source = { Name.Get(), nullptr };
+	Cfg.Source = { Name.Get(), UrlStr.IsEmpty() ? nullptr : Url.Get() };   // 주소를 알면 같이(UE 5.7·5.8에서 첫 화면 약 4초 늦던 문제)
 	Cfg.ColorFormat = bYuvWanted ? RecvColorUyvyBgra : RecvColorBgrxBgra;
 	Cfg.Bandwidth = RecvBandwidthHighest;
 	Cfg.bAllowVideoFields = false;
