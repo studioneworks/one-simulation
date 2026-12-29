@@ -117,10 +117,11 @@ namespace
 				UVs.Set(I, 0, FVector2f::ZeroVector);
 				Inst[v] = I;
 			}
-			// 오른손 → 왼손 변환(행렬식 −1)으로 감기 방향이 뒤집히므로 두 점을 바꿔 앞면을 유지한다
+			// 점 순서는 glTF 그대로 둔다. 좌표 변환(행렬식 −1)과 언리얼의 앞면 규약(시계 방향)이 서로 상쇄된다.
+			// 순서를 바꾸면 모든 면이 뒤집혀 빛을 받지 못한다(2026-12-29 UE 5.9 실측)
 			for (int32 t = 0; t + 2 < Prim.Indices.Num(); t += 3)
 			{
-				const FVertexInstanceID Tri[3] = { Inst[Prim.Indices[t]], Inst[Prim.Indices[t + 2]], Inst[Prim.Indices[t + 1]] };
+				const FVertexInstanceID Tri[3] = { Inst[Prim.Indices[t]], Inst[Prim.Indices[t + 1]], Inst[Prim.Indices[t + 2]] };
 				if (Tri[0] == Tri[1] || Tri[1] == Tri[2] || Tri[0] == Tri[2]) continue;
 				MD.CreateTriangle(G, MakeArrayView(Tri));
 			}
@@ -250,8 +251,7 @@ bool OneSimImporter::Import(const FString& Path, FString& OutMessage)
 			}
 			bool bVisible = true;
 			P->TryGetBoolField(TEXT("visible"), bVisible);
-			A->SetIsTemporarilyHiddenInEditor(!bVisible);
-			A->SetActorHiddenInGame(!bVisible);
+			A->bProjectorOn = bVisible;   // 웹앱에서 숨긴 프로젝터는 꺼 둔다(레벨을 다시 열어도 유지)
 			A->LightFunctionMaterial = LightFn;
 			FString Name = TEXT("프로젝터");
 			P->TryGetStringField(TEXT("name"), Name);

@@ -113,7 +113,7 @@ void AOneSimProjector::ApplySettings()
 	for (int32 i = 0; i < 3; ++i)
 	{
 		USpotLightComponent* Li = Lights[i];
-		const bool bOn = i == 0 || !bMono;
+		const bool bOn = bProjectorOn && (i == 0 || !bMono);
 		Li->SetVisibility(bOn);
 		Li->SetLightColor(Colors[i], false);   // 선형 색 그대로
 		Li->SetIntensityUnits(ELightUnits::Candelas);
@@ -226,7 +226,7 @@ void AOneSimProjector::Tick(float DeltaSeconds)
 		M->SetVectorParameterValue(PRight, FLinearColor(Rt.X, Rt.Y, Rt.Z, 0));
 		M->SetVectorParameterValue(PUp, FLinearColor(U.X, U.Y, U.Z, 0));
 	}
-	if (bShowFrustum) DrawFrustum();
+	if (bShowFrustum && bProjectorOn && !IsHidden()) DrawFrustum();
 }
 
 void AOneSimProjector::DrawFrustum() const

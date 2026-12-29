@@ -370,7 +370,7 @@ function buildFlexSpace(d, mat) {
   // 벽: 안쪽 선의 각 변을 바깥으로 0.2m 두께, 천장 높이까지
   let area = 0;
   for (let i = 0; i < pts.length; i++) { const [x0, z0] = pts[i], [x1, z1] = pts[(i + 1) % pts.length]; area += x0 * z1 - x1 * z0; }
-  const out = area > 0 ? -1 : 1;
+  const out = area > 0 ? 1 : -1;   // 벽 두께(0.2m)는 안쪽 선 바깥으로
   for (let i = 0; i < pts.length; i++) {
     const [x0, z0] = pts[i], [x1, z1] = pts[(i + 1) % pts.length];
     const len = Math.hypot(x1 - x0, z1 - z0);
@@ -437,7 +437,7 @@ function buildBogwang(d, mat) {
   g.add(new THREE.Mesh(geo, mat(floorC, null, { rough: 0.55 })));   // 검은 댄스플로어
   let area = 0;
   for (let i = 0; i < pts.length; i++) { const [x0, z0] = pts[i], [x1, z1] = pts[(i + 1) % pts.length]; area += x0 * z1 - x1 * z0; }
-  const out = area > 0 ? -1 : 1;
+  const out = area > 0 ? 1 : -1;   // 벽 두께(0.2m)는 안쪽 선 바깥으로
   for (let i = 0; i < pts.length; i++) {
     const [x0, z0] = pts[i], [x1, z1] = pts[(i + 1) % pts.length];
     const len = Math.hypot(x1 - x0, z1 - z0);
@@ -497,7 +497,7 @@ function buildStudio(d, mat) {
   g.add(new THREE.Mesh(geo, mat(0x202022, null, { rough: 0.55 })));
   let area = 0;
   for (let i = 0; i < pts.length; i++) { const [x0, z0] = pts[i], [x1, z1] = pts[(i + 1) % pts.length]; area += x0 * z1 - x1 * z0; }
-  const out = area > 0 ? -1 : 1;
+  const out = area > 0 ? 1 : -1;   // 벽 두께(0.2m)는 안쪽 선 바깥으로
   for (let i = 0; i < pts.length; i++) {
     const [x0, z0] = pts[i], [x1, z1] = pts[(i + 1) % pts.length];
     const len = Math.hypot(x1 - x0, z1 - z0);
@@ -584,7 +584,7 @@ function buildStageOnly(d, mat) {
   g.add(new THREE.Mesh(geo, mat(0x2a2826, null, { rough: 0.6 })));   // 무대 바닥(윗면 0, 객석 바닥까지 채움)
   let area = 0;
   for (let i = 0; i < pts.length; i++) { const [x0, z0] = pts[i], [x1, z1] = pts[(i + 1) % pts.length]; area += x0 * z1 - x1 * z0; }
-  const out = area > 0 ? -1 : 1;
+  const out = area > 0 ? 1 : -1;   // 벽 두께(0.2m)는 안쪽 선 바깥으로
   for (let i = 0; i < pts.length - 1; i++) {   // 마지막 변(객석 쪽)은 프로시니엄 벽으로 따로
     const [x0, z0] = pts[i], [x1, z1] = pts[i + 1];
     const len = Math.hypot(x1 - x0, z1 - z0);

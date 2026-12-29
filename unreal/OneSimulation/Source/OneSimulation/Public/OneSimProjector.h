@@ -2,7 +2,7 @@
 // 빛은 스포트라이트 + 라이트 함수로 만든다. 라이트 함수가 월드 위치를 프로젝터 화면 좌표로 바꿔 영상을 읽으므로
 // 시프트(비대칭 투사)도 그대로 나오고, 그림자는 언리얼이 진짜로 만든다(배우·소품이 빛을 가림).
 // 색: 기본(RGB 3등)은 빨강·초록·파랑 스포트라이트 3개가 각 채널을 비춘다. 기존 라이트 함수 경로가 흑백이라서다.
-//     1등(Mono)은 조명 하나에 영상 색을 그대로 넣는다. 언리얼이 이 경우 색을 살리는지 시험하는 용도(살리면 이쪽이 3배 가볍다).
+//     1등(Mono)은 조명 하나. UE 5.9 실측에서 흑백으로만 나왔다(기존 라이트 함수 경로는 흑백). 밝기·위치 확인용으로 3배 가볍다.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -21,7 +21,7 @@ UENUM(BlueprintType)
 enum class EOneSimColorMode : uint8
 {
 	RGB3 UMETA(DisplayName = "RGB 3등 (확실, 무거움)"),
-	Mono UMETA(DisplayName = "1등 (가벼움, 색이 나오는지 시험)"),
+	Mono UMETA(DisplayName = "1등 흑백 (가벼움, 밝기 확인용)"),
 };
 
 UCLASS(Blueprintable, meta = (DisplayName = "One Simulation Projector"))
@@ -75,6 +75,10 @@ public:
 	/** 간접광(루멘 GI) 세기 배율 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Light", meta = (ClampMin = "0"))
 	float IndirectIntensity = 1.f;
+
+	/** 끄면 빛을 내지 않는다(본체는 남고 범위 선은 숨김). 웹앱에서 숨긴 프로젝터는 꺼진 채로 불러온다 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Light")
+	bool bProjectorOn = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Light")
 	EOneSimColorMode ColorMode = EOneSimColorMode::RGB3;
