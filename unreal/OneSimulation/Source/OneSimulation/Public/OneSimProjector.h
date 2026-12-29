@@ -143,16 +143,17 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> Mids;
 	UPROPERTY(Transient)
-	TObjectPtr<UTexture2D> NdiTexture;
-	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> PatternTexture;
 
-	TUniquePtr<FOneSimNdiReceiver> Receiver;
-	TArray<uint8> FrameBuf;
+	/** 같은 NDI 소스를 비추는 프로젝터끼리 받기·올리기를 나눠 쓴다 */
+	TSharedPtr<FOneSimNdiFeed> Feed;
 	UTexture* BoundTexture = nullptr;
+	float BoundYuvW = -1.f;
+	/** 라이트 함수 재질이 UYVY를 풀 줄 아는지(예전에 만든 재질이면 BGRA로 받는다) */
+	bool bMaterialYuv = false;
 
 	void EnsureMids();
-	void BindTexture(UTexture* Tex);
+	void BindTexture(UTexture* Tex, float YuvW = 0.f);
 	void PumpNdi();
 	void DrawFrustum() const;
 	UTexture2D* Pattern();

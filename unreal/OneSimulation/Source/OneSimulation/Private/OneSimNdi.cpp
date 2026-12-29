@@ -2,6 +2,8 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/RunnableThread.h"
 #include "Misc/Paths.h"
+#include "Engine/Texture2D.h"
+#include "TextureResource.h"
 
 namespace
 {
@@ -11,6 +13,8 @@ namespace
 	FCriticalSection GLoadLock;
 
 	constexpr int32 RecvColorBgrxBgra = 0;   // NDIlib_recv_color_format_BGRX_BGRA
+	constexpr int32 RecvColorUyvyBgra = 1;   // NDIlib_recv_color_format_UYVY_BGRA: 알파 없으면 UYVY, 있으면 BGRA
+	constexpr int32 FourCCUyvy = 'U' | 'Y' << 8 | 'V' << 16 | 'Y' << 24;
 	constexpr int32 RecvBandwidthHighest = 100;
 	constexpr int32 FrameTypeVideo = 1;
 	constexpr int32 FrameTypeError = 4;
@@ -119,7 +123,7 @@ TArray<FString> FOneSimNdi::FindSources(uint32 WaitMs)
 	return Names;
 }
 
-FOneSimNdiReceiver::FOneSimNdiReceiver(const FString& InSource) : Source(InSource)
+FOneSimNdiReceiver::FOneSimNdiReceiver(const FString& InSource, bool bInYuv) : Source(InSource), bYuvWanted(bInYuv)
 {
 	Thread = FRunnableThread::Create(this, TEXT("OneSimNdiReceiver"), 0, TPri_AboveNormal);
 }
@@ -134,12 +138,12 @@ FOneSimNdiReceiver::~FOneSimNdiReceiver()
 	}
 }
 
-bool FOneSimNdiReceiver::TakeFrame(TArray<uint8>& Out, int32& OutW, int32& OutH)
+bool FOneSimNdiReceiver::TakeFrame(TArray<uint8>& Out, int32& OutW, int32& OutH, bool& bOutYuv)
 {
 	FScopeLock L(&Lock);
 	if (!bNew) return false;
 	Swap(Out, Pixels);
-	OutW = W; OutH = H;
+	OutW = W; OutH = H; bOutYuv = bFrameYuv;
 	bNew = false;
 	return true;
 }
@@ -147,7 +151,7 @@ bool FOneSimNdiReceiver::TakeFrame(TArray<uint8>& Out, int32& OutW, int32& OutH)
 FString FOneSimNdiReceiver::Status() const
 {
 	FScopeLock L(&Lock);
-	return Frames ? FString::Printf(TEXT("%s · %d×%d · %llu 프레임"), *State, W, H, Frames) : State;
+	return Frames ? FString::Printf(TEXT("%s · %d×%d %s · %llu 프레임"), *State, W, H, bFrameYuv ? TEXT("UYVY") : TEXT("BGRA"), Frames) : State;
 }
 
 uint32 FOneSimNdiReceiver::Run()
@@ -163,7 +167,7 @@ uint32 FOneSimNdiReceiver::Run()
 	const FTCHARToUTF8 RecvName(TEXT("One Simulation (Unreal)"));
 	FOneSimNdi::FRecvCreateV3 Cfg;
 	Cfg.Source = { Name.Get(), nullptr };
-	Cfg.ColorFormat = RecvColorBgrxBgra;
+	Cfg.ColorFormat = bYuvWanted ? RecvColorUyvyBgra : RecvColorBgrxBgra;
 	Cfg.Bandwidth = RecvBandwidthHighest;
 	Cfg.bAllowVideoFields = false;
 	Cfg.RecvName = RecvName.Get();
@@ -188,20 +192,64 @@ uint32 FOneSimNdiReceiver::Run()
 		}
 		if (Type != FrameTypeVideo || !F.Data) continue;
 		const int32 FW = F.XRes, FH = F.YRes, Stride = F.LineStride;
-		if (FW > 0 && FH > 0 && FW <= 16384 && FH <= 16384 && Stride >= FW * 4)
+		const bool bYuv = F.FourCC == FourCCUyvy;
+		const int32 Row = FW * (bYuv ? 2 : 4);
+		if (FW > 1 && FH > 0 && FW <= 16384 && FH <= 16384 && Stride >= Row && (!bYuv || FW % 2 == 0))
 		{
-			Back.SetNumUninitialized(FW * FH * 4, EAllowShrinking::No);
-			for (int32 Y = 0; Y < FH; ++Y)
-			{
-				FMemory::Memcpy(Back.GetData() + Y * FW * 4, F.Data + int64(Y) * Stride, FW * 4);
-			}
+			Back.SetNumUninitialized(Row * FH, EAllowShrinking::No);
+			if (Stride == Row) FMemory::Memcpy(Back.GetData(), F.Data, int64(Row) * FH);   // 한 번에
+			else for (int32 Y = 0; Y < FH; ++Y) FMemory::Memcpy(Back.GetData() + int64(Y) * Row, F.Data + int64(Y) * Stride, Row);
 			FScopeLock L(&Lock);
 			Swap(Back, Pixels);
-			W = FW; H = FH; bNew = true; ++Frames;
+			W = FW; H = FH; bFrameYuv = bYuv; bNew = true; ++Frames;
 			State = TEXT("받는 중");
 		}
 		Api->RecvFreeVideo(Recv, &F);
 	}
 	Api->RecvDestroy(Recv);
 	return 0;
+}
+
+namespace
+{
+	TMap<FString, TWeakPtr<FOneSimNdiFeed>> GFeeds;
+}
+
+TSharedRef<FOneSimNdiFeed> FOneSimNdiFeed::Get(const FString& Source, bool bYuv)
+{
+	check(IsInGameThread());
+	const FString Key = Source + (bYuv ? TEXT("|yuv") : TEXT("|bgra"));
+	if (TSharedPtr<FOneSimNdiFeed> F = GFeeds.FindRef(Key).Pin()) return F.ToSharedRef();
+	TSharedRef<FOneSimNdiFeed> F = MakeShared<FOneSimNdiFeed>(Source, bYuv);
+	GFeeds.Add(Key, F);
+	return F;
+}
+
+FOneSimNdiFeed::~FOneSimNdiFeed()
+{
+	for (auto It = GFeeds.CreateIterator(); It; ++It) if (!It->Value.IsValid()) It.RemoveCurrent();
+}
+
+void FOneSimNdiFeed::Update()
+{
+	if (LastFrame == GFrameCounter) return;
+	LastFrame = GFrameCounter;
+	int32 FW = 0, FH = 0;
+	bool bYuv = false;
+	if (!Receiver.TakeFrame(Buf, FW, FH, bYuv)) return;
+	const int32 TW = bYuv ? FW / 2 : FW;
+	if (!Tex || bTexYuv != bYuv || TexW != TW || Tex->GetSizeY() != FH)
+	{
+		Tex = UTexture2D::CreateTransient(TW, FH, PF_B8G8R8A8);
+		// UYVY는 날것 그대로(색 공간 변환·보간 없이) 읽어 라이트 함수가 RGB로 푼다
+		Tex->SRGB = !bYuv;
+		Tex->Filter = bYuv ? TF_Nearest : TF_Bilinear;
+		Tex->UpdateResource();
+		bTexYuv = bYuv; TexW = TW;
+	}
+	// 버퍼를 렌더 스레드로 넘기고(복사 없음) 다 쓰면 지운다
+	TArray<uint8>* Owned = new TArray<uint8>(MoveTemp(Buf));
+	FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(0, 0, 0, 0, TW, FH);
+	Tex->UpdateTextureRegions(0, 1, Region, TW * 4, 4, Owned->GetData(),
+		[Owned](uint8*, const FUpdateTextureRegion2D* R) { delete Owned; delete R; });
 }

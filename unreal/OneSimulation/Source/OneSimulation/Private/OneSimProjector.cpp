@@ -17,7 +17,7 @@ namespace
 {
 	// 라이트 함수 재질의 파라미터 이름(에디터 모듈의 재질 생성 코드와 같아야 한다)
 	const FName PPos(TEXT("ProjPos")), PFwd(TEXT("ProjFwd")), PRight(TEXT("ProjRight")), PUp(TEXT("ProjUp"));
-	const FName PFL(TEXT("FrustumL")), PFR(TEXT("FrustumR")), PFB(TEXT("FrustumB")), PFT(TEXT("FrustumT")), PChannel(TEXT("Channel")), PMono(TEXT("Mono")), PEdge(TEXT("Edge")), PRMax(TEXT("RMax3")), PVideo(TEXT("Video"));
+	const FName PFL(TEXT("FrustumL")), PFR(TEXT("FrustumR")), PFB(TEXT("FrustumB")), PFT(TEXT("FrustumT")), PChannel(TEXT("Channel")), PMono(TEXT("Mono")), PEdge(TEXT("Edge")), PRMax(TEXT("RMax3")), PVideo(TEXT("Video")), PYuvW(TEXT("YuvW"));
 
 	USpotLightComponent* MakeLight(AActor* Owner, USceneComponent* Parent, const TCHAR* Name)
 	{
@@ -69,7 +69,7 @@ void AOneSimProjector::OnConstruction(const FTransform& Transform)
 void AOneSimProjector::PostEditChangeProperty(FPropertyChangedEvent& E)
 {
 	Super::PostEditChangeProperty(E);
-	if (E.GetPropertyName() == GET_MEMBER_NAME_CHECKED(AOneSimProjector, NdiSource)) Receiver.Reset();
+	if (E.GetPropertyName() == GET_MEMBER_NAME_CHECKED(AOneSimProjector, NdiSource)) Feed.Reset();
 	ApplySettings();
 }
 #endif
@@ -87,7 +87,10 @@ void AOneSimProjector::EnsureMids()
 		Mids.Add(M);
 		Lights[i]->SetLightFunctionMaterial(M);
 	}
+	float Dummy = 0.f;
+	bMaterialYuv = Mids[0] && Mids[0]->GetScalarParameterValue(FHashedMaterialParameterInfo(PYuvW), Dummy);
 	BoundTexture = nullptr;
+	BoundYuvW = -1.f;
 }
 
 void AOneSimProjector::ApplySettings()
@@ -171,43 +174,33 @@ UTexture2D* AOneSimProjector::Pattern()
 	return PatternTexture;
 }
 
-void AOneSimProjector::BindTexture(UTexture* Tex)
+void AOneSimProjector::BindTexture(UTexture* Tex, float YuvW)
 {
-	if (Tex == BoundTexture) return;
-	for (UMaterialInstanceDynamic* M : Mids) if (M) M->SetTextureParameterValue(PVideo, Tex);
+	if (Tex == BoundTexture && YuvW == BoundYuvW) return;
+	for (UMaterialInstanceDynamic* M : Mids)
+	{
+		if (!M) continue;
+		M->SetTextureParameterValue(PVideo, Tex);
+		if (bMaterialYuv) M->SetScalarParameterValue(PYuvW, YuvW);
+	}
 	BoundTexture = Tex;
+	BoundYuvW = YuvW;
 }
 
 void AOneSimProjector::PumpNdi()
 {
 	if (NdiSource.IsEmpty())
 	{
-		Receiver.Reset();
+		Feed.Reset();
 		InputStatus = InputTexture ? TEXT("텍스처") : TEXT("테스트 패턴");
 		BindTexture(InputTexture ? InputTexture.Get() : Pattern());
 		return;
 	}
-	if (!Receiver || Receiver->SourceName() != NdiSource) Receiver = MakeUnique<FOneSimNdiReceiver>(NdiSource);
-	InputStatus = Receiver->Status();
-	int32 FW = 0, FH = 0;
-	if (!Receiver->TakeFrame(FrameBuf, FW, FH))
-	{
-		BindTexture(NdiTexture ? static_cast<UTexture*>(NdiTexture.Get()) : static_cast<UTexture*>(Pattern()));
-		return;
-	}
-	if (!NdiTexture || NdiTexture->GetSizeX() != FW || NdiTexture->GetSizeY() != FH)
-	{
-		NdiTexture = UTexture2D::CreateTransient(FW, FH, PF_B8G8R8A8);
-		NdiTexture->SRGB = true;
-		NdiTexture->Filter = TF_Bilinear;
-		NdiTexture->UpdateResource();
-	}
-	// 프레임 버퍼를 렌더 스레드로 넘기고(복사 없음) 다 쓰면 지운다
-	TArray<uint8>* Owned = new TArray<uint8>(MoveTemp(FrameBuf));
-	FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(0, 0, 0, 0, FW, FH);
-	NdiTexture->UpdateTextureRegions(0, 1, Region, FW * 4, 4, Owned->GetData(),
-		[Owned](uint8*, const FUpdateTextureRegion2D* R) { delete Owned; delete R; });
-	BindTexture(NdiTexture);
+	if (!Feed) Feed = FOneSimNdiFeed::Get(NdiSource, bMaterialYuv);
+	Feed->Update();   // 같은 소스의 다른 프로젝터가 이번 프레임에 이미 올렸으면 아무것도 안 한다
+	InputStatus = Feed->Status();
+	if (UTexture2D* T = Feed->Texture()) BindTexture(T, Feed->IsYuv() ? Feed->TexelWidth() * 2.f : 0.f);
+	else BindTexture(Pattern());
 }
 
 void AOneSimProjector::Tick(float DeltaSeconds)
@@ -252,13 +245,13 @@ void AOneSimProjector::DrawFrustum() const
 
 void AOneSimProjector::EndPlay(const EEndPlayReason::Type Reason)
 {
-	Receiver.Reset();
+	Feed.Reset();
 	Super::EndPlay(Reason);
 }
 
 void AOneSimProjector::BeginDestroy()
 {
-	Receiver.Reset();
+	Feed.Reset();
 	Super::BeginDestroy();
 }
 

@@ -14,4 +14,6 @@ namespace OneSimMaterials
 	UMaterial* SurfaceTranslucent(TArray<UPackage*>& NewPackages);
 	/** 프로젝터 라이트 함수 */
 	UMaterial* ProjectorLightFunction(TArray<UPackage*>& NewPackages);
+	/** 라이트 함수 그래프 짜기(이전 버전 재질을 고칠 때도) */
+	void ProjectorGraph(UMaterial* M);
 }

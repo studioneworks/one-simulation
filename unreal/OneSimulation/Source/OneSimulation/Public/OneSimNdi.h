@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "HAL/Runnable.h"
 #include "HAL/ThreadSafeBool.h"
+#include "UObject/GCObject.h"
 
 ONESIMULATION_API DECLARE_LOG_CATEGORY_EXTERN(LogOneSim, Log, All);
 
@@ -45,16 +46,20 @@ private:
 	FCriticalSection FinderLock;
 };
 
-/** 소스 하나를 받는 작업 스레드. 최신 프레임(BGRA) 한 장만 들고 있다 */
+/**
+ * 소스 하나를 받는 작업 스레드. 최신 프레임 한 장만 들고 있다.
+ * bYuv면 NDI가 푼 UYVY(픽셀당 2바이트)를 그대로 받는다: NDI의 CPU 색 변환이 없고 올리는 양도 절반이다(색 변환은 GPU 라이트 함수에서).
+ * 알파가 있는 소스는 그래도 BGRA로 온다.
+ */
 class ONESIMULATION_API FOneSimNdiReceiver : public FRunnable
 {
 public:
-	explicit FOneSimNdiReceiver(const FString& InSource);
+	FOneSimNdiReceiver(const FString& InSource, bool bInYuv);
 	virtual ~FOneSimNdiReceiver() override;
 
 	const FString& SourceName() const { return Source; }
-	/** 새 프레임이 있으면 꺼내 Out에 넣고 true. 크기는 OutW·OutH, 한 줄 = OutW*4 바이트 */
-	bool TakeFrame(TArray<uint8>& Out, int32& OutW, int32& OutH);
+	/** 새 프레임이 있으면 꺼내 Out에 넣고 true. 크기는 픽셀 OutW·OutH, bOutYuv면 한 줄 = OutW*2 바이트(UYVY), 아니면 OutW*4(BGRA) */
+	bool TakeFrame(TArray<uint8>& Out, int32& OutW, int32& OutH, bool& bOutYuv);
 	/** 연결 상태 문구(디테일 패널 표시용) */
 	FString Status() const;
 
@@ -63,12 +68,47 @@ public:
 
 private:
 	FString Source;
+	bool bYuvWanted = true;
 	FRunnableThread* Thread = nullptr;
 	FThreadSafeBool bStop = false;
 	mutable FCriticalSection Lock;
 	TArray<uint8> Pixels;
 	int32 W = 0, H = 0;
-	bool bNew = false;
+	bool bNew = false, bFrameYuv = false;
 	uint64 Frames = 0;
 	FString State = TEXT("연결 중");
+};
+
+class UTexture2D;
+
+/**
+ * NDI 소스 하나 = 수신 스레드 하나 + 텍스처 하나. 같은 소스를 비추는 프로젝터들이 함께 쓴다
+ * (프로젝터마다 받고 올리면 네트워크·CPU·GPU 업로드가 대수만큼 든다). 한 프레임에 한 번만 올린다.
+ */
+class ONESIMULATION_API FOneSimNdiFeed : public FGCObject
+{
+public:
+	static TSharedRef<FOneSimNdiFeed> Get(const FString& Source, bool bYuv);
+	virtual ~FOneSimNdiFeed() override;
+
+	/** 이번 엔진 프레임에 아직 안 했으면 새 영상 프레임을 텍스처로 올린다 */
+	void Update();
+	UTexture2D* Texture() const { return Tex; }
+	bool IsYuv() const { return bTexYuv; }
+	/** 텍스처 가로 텍셀 수(UYVY면 픽셀의 절반) */
+	int32 TexelWidth() const { return TexW; }
+	FString Status() const { return Receiver.Status(); }
+
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override { Collector.AddReferencedObject(Tex); }
+	virtual FString GetReferencerName() const override { return TEXT("FOneSimNdiFeed"); }
+
+	FOneSimNdiFeed(const FString& Source, bool bYuv) : Receiver(Source, bYuv) {}
+
+private:
+	FOneSimNdiReceiver Receiver;
+	TObjectPtr<UTexture2D> Tex = nullptr;
+	bool bTexYuv = false;
+	int32 TexW = 0;
+	uint64 LastFrame = MAX_uint64;
+	TArray<uint8> Buf;
 };

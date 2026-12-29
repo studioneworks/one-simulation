@@ -74,7 +74,18 @@ float v = dot(D, Up.xyz) / z;
 float s = (u - FL) / max(FR - FL, 1e-5);
 float t = (FT - v) / max(FT - FB, 1e-5);
 if (s < 0 || s > 1 || t < 0 || t > 1) return 0;
-float3 c = Texture2DSampleLevel(Tex, TexSampler, float2(s, t), 0).rgb;
+float3 c;
+if (YuvW > 0.5)
+{
+	// NDI UYVY: 텍셀 하나 = 픽셀 두 개 (B=U, G=Y0, R=V, A=Y1). BT.709 제한 범위 → 감마 RGB → 선형
+	float px = min(floor(s * YuvW), YuvW - 1);
+	float4 q4 = Texture2DSampleLevel(Tex, TexSampler, float2((floor(px * 0.5) + 0.5) / (YuvW * 0.5), t), 0);
+	float yy = (fmod(px, 2.0) < 0.5 ? q4.g : q4.a) * 1.164384 - 0.073059;
+	float cb = q4.b * 1.138393 - 0.571429, cr = q4.r * 1.138393 - 0.571429;
+	float3 g = saturate(float3(yy + 1.5748 * cr, yy - 0.1873 * cb - 0.4681 * cr, yy + 1.8556 * cb));
+	c = g <= 0.04045 ? g / 12.92 : pow((g + 0.055) / 1.055, 2.4);
+}
+else c = Texture2DSampleLevel(Tex, TexSampler, float2(s, t), 0).rgb;
 float2 q = float2(s, t) * 2 - 1;
 float k = lerp(1, Edge, saturate(dot(q, q) * 0.5)) * pow(1 + u * u + v * v, 1.5) / max(RMax3, 1e-4);
 return (Mono > 0.5 ? c : dot(c, Ch.xyz).xxx) * k;
@@ -99,8 +110,26 @@ UMaterial* OneSimMaterials::SurfaceTranslucent(TArray<UPackage*>& NewPackages)
 
 UMaterial* OneSimMaterials::ProjectorLightFunction(TArray<UPackage*>& NewPackages)
 {
-	if (UMaterial* M = Find(TEXT("M_OneSimProjectorLF"))) return M;
+	if (UMaterial* Old = Find(TEXT("M_OneSimProjectorLF")))
+	{
+		// 이전 버전(UYVY 풀기 없음)이면 그래프를 새로 짠다
+		bool bCurrent = false;
+		for (UMaterialExpression* E : Old->GetExpressions())
+			if (const UMaterialExpressionCustom* C = Cast<UMaterialExpressionCustom>(E)) bCurrent |= C->Code.Contains(TEXT("YuvW"));
+		if (bCurrent) return Old;
+		UMaterialEditingLibrary::DeleteAllMaterialExpressions(Old);
+		ProjectorGraph(Old);
+		Old->MarkPackageDirty();
+		NewPackages.AddUnique(Old->GetOutermost());
+		return Old;
+	}
 	UMaterial* M = Create(TEXT("M_OneSimProjectorLF"), NewPackages);
+	ProjectorGraph(M);
+	return M;
+}
+
+void OneSimMaterials::ProjectorGraph(UMaterial* M)
+{
 	M->MaterialDomain = MD_LightFunction;
 
 	auto* C = Expr<UMaterialExpressionCustom>(M, -150, 0);
@@ -108,7 +137,7 @@ UMaterial* OneSimMaterials::ProjectorLightFunction(TArray<UPackage*>& NewPackage
 	C->OutputType = CMOT_Float3;
 	C->Code = ProjectionHlsl;
 	C->Inputs.Reset();
-	const TCHAR* InputNames[] = { TEXT("WP"), TEXT("ProjPos"), TEXT("Fwd"), TEXT("Rt"), TEXT("Up"), TEXT("FL"), TEXT("FR"), TEXT("FB"), TEXT("FT"), TEXT("Ch"), TEXT("Mono"), TEXT("Edge"), TEXT("RMax3"), TEXT("Tex") };
+	const TCHAR* InputNames[] = { TEXT("WP"), TEXT("ProjPos"), TEXT("Fwd"), TEXT("Rt"), TEXT("Up"), TEXT("FL"), TEXT("FR"), TEXT("FB"), TEXT("FT"), TEXT("Ch"), TEXT("Mono"), TEXT("Edge"), TEXT("RMax3"), TEXT("YuvW"), TEXT("Tex") };
 	for (const TCHAR* N : InputNames) { FCustomInput In; In.InputName = N; C->Inputs.Add(In); }
 
 	// 월드 위치는 큰 좌표용 형식(LWC)이라 Custom 노드에 넣기 전에 float로 줄인다(극장 크기에서는 정밀도 문제 없음)
@@ -132,6 +161,7 @@ UMaterial* OneSimMaterials::ProjectorLightFunction(TArray<UPackage*>& NewPackage
 	Link(Scalar(M, TEXT("Mono"), 0.f, Y), TEXT("Mono"));
 	Link(Scalar(M, TEXT("Edge"), 0.85f, Y), TEXT("Edge"));
 	Link(Scalar(M, TEXT("RMax3"), 1.f, Y), TEXT("RMax3"));
+	Link(Scalar(M, TEXT("YuvW"), 0.f, Y), TEXT("YuvW"));   // 0이면 RGB 텍스처, 아니면 UYVY 영상의 픽셀 가로 수
 	auto* Tex = Expr<UMaterialExpressionTextureObjectParameter>(M, -500, Y);
 	Tex->ParameterName = TEXT("Video");
 	Tex->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
@@ -140,5 +170,4 @@ UMaterial* OneSimMaterials::ProjectorLightFunction(TArray<UPackage*>& NewPackage
 
 	UMaterialEditingLibrary::ConnectMaterialProperty(C, TEXT(""), MP_EmissiveColor);
 	UMaterialEditingLibrary::RecompileMaterial(M);
-	return M;
 }
