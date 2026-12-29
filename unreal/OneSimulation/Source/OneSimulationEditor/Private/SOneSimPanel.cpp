@@ -525,6 +525,8 @@ TSharedRef<SWidget> SOneSimPanel::Details()
 				[ Check([](const AOneSimProjector& A) { return A.bCastShadows; }, [](AOneSimProjector& A, bool b) { A.bCastShadows = b; }, T(TEXT("Shadows"), TEXT("그림자"))) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 2, 12, 2)
 				[ Check([](const AOneSimProjector& A) { return A.bShowFrustum; }, [](AOneSimProjector& A, bool b) { A.bShowFrustum = b; }, T(TEXT("Frustum lines"), TEXT("범위 선"))) ]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 2, 12, 2)
+				[ Check([](const AOneSimProjector& A) { return A.bShowBody; }, [](AOneSimProjector& A, bool b) { A.bShowBody = b; }, T(TEXT("Body"), TEXT("본체"))) ]
 			]
 
 			// ── 입력 ──

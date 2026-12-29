@@ -157,6 +157,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Display")
 	FVector BodySize = FVector(50.f, 59.f, 21.f);
 
+	/** Body color (set from the brand when a model is picked) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Display")
+	FLinearColor BodyColor = FLinearColor(0.75f, 0.75f, 0.75f);
+
+	/** Show the body, lens barrel and ceiling bracket */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Display")
+	bool bShowBody = true;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Info")
 	FString ModelName;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Info")
@@ -198,6 +206,16 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "One Simulation")
 	TObjectPtr<UStaticMeshComponent> Body;
 	UPROPERTY(VisibleAnywhere, Category = "One Simulation")
+	TObjectPtr<UStaticMeshComponent> LensBarrel;
+	UPROPERTY(VisibleAnywhere, Category = "One Simulation")
+	TObjectPtr<UStaticMeshComponent> Bracket;
+	UPROPERTY(VisibleAnywhere, Category = "One Simulation")
+	TObjectPtr<UStaticMeshComponent> Pipe;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> BodyMid;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> DarkMid;
+	UPROPERTY(VisibleAnywhere, Category = "One Simulation")
 	TObjectPtr<USpotLightComponent> LightR;
 	UPROPERTY(VisibleAnywhere, Category = "One Simulation")
 	TObjectPtr<USpotLightComponent> LightG;
@@ -212,6 +230,8 @@ private:
 	/** 같은 NDI 소스를 비추는 프로젝터끼리 받기·올리기를 나눠 쓴다 */
 	TSharedPtr<FOneSimNdiFeed> Feed;
 	FString FeedSource;
+	UPROPERTY()
+	FString BodyColorModel;
 	UTexture* BoundTexture = nullptr;
 	float BoundYuvW = -1.f;
 	/** 라이트 함수 재질이 UYVY를 풀 줄 아는지(예전에 만든 재질이면 BGRA로 받는다) */
@@ -220,6 +240,7 @@ private:
 	void EnsureMids();
 	/** 모델이 있으면 Frustum·Resolution·Lumens·BodySize를 스펙으로 계산 */
 	void ApplySpec();
+	void ApplyBody();
 	void BindTexture(UTexture* Tex, float YuvW = 0.f);
 	void PumpNdi();
 	void DrawFrustum() const;

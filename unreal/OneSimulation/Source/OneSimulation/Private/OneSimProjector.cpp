@@ -57,6 +57,24 @@ AOneSimProjector::AOneSimProjector()
 	Body->bVisibleInRayTracing = false;
 	Body->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 
+	// 렌즈 통·천장 브래킷·파이프: 그림자·충돌 없이 보이기만(빛을 가리지 않게)
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cyl(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	auto Part = [this](const TCHAR* Name, UStaticMesh* Mesh)
+	{
+		UStaticMeshComponent* C = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		C->SetupAttachment(Root);
+		if (Mesh) C->SetStaticMesh(Mesh);
+		C->SetCastShadow(false);
+		C->bAffectDistanceFieldLighting = false;
+		C->bAffectDynamicIndirectLighting = false;
+		C->bVisibleInRayTracing = false;
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		return C;
+	};
+	LensBarrel = Part(TEXT("LensBarrel"), Cyl.Succeeded() ? Cyl.Object : nullptr);
+	Bracket = Part(TEXT("Bracket"), Cube.Succeeded() ? Cube.Object : nullptr);
+	Pipe = Part(TEXT("Pipe"), Cyl.Succeeded() ? Cyl.Object : nullptr);
+
 	LightR = MakeLight(this, Root, TEXT("LightR"));
 	LightG = MakeLight(this, Root, TEXT("LightG"));
 	LightB = MakeLight(this, Root, TEXT("LightB"));
@@ -136,6 +154,12 @@ void AOneSimProjector::ApplySpec()
 	Lumens = (float)(M->Lumens * FMath::Clamp(BrightnessPercent, 0.0, 100.0) / 100.0 * Cat.ZoomFactor(*L, ThrowRatio)
 		* (PM ? PM->K : 0.85) * Cat.AgeFactor(LightHours) * FMath::Max(0.01, Calibration));
 	if (M->bDims) BodySize = FVector(M->Dims.Z, M->Dims.X, M->Dims.Y) * 100.0;   // 폭·높이·깊이(m) → X 깊이, Y 폭, Z 높이(cm)
+	if (ModelId != BodyColorModel)   // 기종을 바꿀 때만 브랜드 색으로(사용자가 고친 색은 유지)
+	{
+		BodyColorModel = ModelId;
+		const bool bWhite = M->Brand == TEXT("Epson") || M->Brand == TEXT("Sony") || M->Brand == TEXT("Optoma");
+		BodyColor = bWhite ? FLinearColor(0.80f, 0.80f, 0.78f) : FLinearColor(0.03f, 0.03f, 0.035f);
+	}
 	ModelName = M->DisplayName();
 	LensName = L->DisplayName();
 }
@@ -189,6 +213,43 @@ bool AOneSimProjector::CenterReadout(double& OutLux, double& OutDistanceM, FVect
 	return true;
 }
 
+void AOneSimProjector::ApplyBody()
+{
+	// 렌즈(빛이 나오는 점)가 액터 원점. 렌즈 통은 본체 앞면에서 조금 나오고, 본체는 그 뒤
+	const FVector Sz = BodySize.ComponentMax(FVector(5.0));
+	const double R = FMath::Min(Sz.Z * 0.42, 11.0);                               // 반지름(cm), 웹앱과 같은 비율
+	const double Len = FMath::Min(16.0, Sz.X * 0.3);
+	const double Front = -Len * 0.4;                                              // 본체 앞면(렌즈 통이 60% 나옴)
+	Body->SetRelativeLocation(FVector(Front - Sz.X * 0.5, 0, 0));
+	Body->SetRelativeScale3D(Sz / 100.0);
+	// 원기둥(지름 100, 높이 100, Z축)을 앞쪽(X)으로 눕힌다
+	LensBarrel->SetRelativeRotation(FRotator(-90.0, 0, 0));
+	LensBarrel->SetRelativeLocation(FVector(Front + Len * 0.5 - 0.5, 0, 0));
+	LensBarrel->SetRelativeScale3D(FVector(R * 2.0 / 100.0, R * 2.0 / 100.0, Len / 100.0));
+	// 천장 설치: 본체 위 브래킷 판 + 위로 올라가는 파이프
+	Bracket->SetRelativeLocation(FVector(Front - Sz.X * 0.5, 0, Sz.Z * 0.5 + 1.5));
+	Bracket->SetRelativeScale3D(FVector(Sz.X * 0.6, Sz.Y * 0.6, 3.0) / 100.0);
+	Pipe->SetRelativeLocation(FVector(Front - Sz.X * 0.5, 0, Sz.Z * 0.5 + 3.0 + 25.0));
+	Pipe->SetRelativeScale3D(FVector(5.0, 5.0, 50.0) / 100.0);
+
+	Body->SetVisibility(bShowBody);
+	LensBarrel->SetVisibility(bShowBody);
+	Bracket->SetVisibility(bShowBody && bCeilingMount);
+	Pipe->SetVisibility(bShowBody && bCeilingMount);
+
+	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	if (Base)
+	{
+		if (!BodyMid) BodyMid = UMaterialInstanceDynamic::Create(Base, this);
+		if (!DarkMid) { DarkMid = UMaterialInstanceDynamic::Create(Base, this); DarkMid->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.02f, 0.02f, 0.02f)); }
+		BodyMid->SetVectorParameterValue(TEXT("Color"), BodyColor);
+		Body->SetMaterial(0, BodyMid);
+		LensBarrel->SetMaterial(0, DarkMid);
+		Bracket->SetMaterial(0, DarkMid);
+		Pipe->SetMaterial(0, DarkMid);
+	}
+}
+
 void AOneSimProjector::ApplySettings()
 {
 	ApplySpec();
@@ -235,8 +296,7 @@ void AOneSimProjector::ApplySettings()
 				(float)FMath::Clamp(InputRegion.Z, 0.001, FMath::Max(0.001, 1.0 - CX)), (float)FMath::Clamp(InputRegion.W, 0.001, FMath::Max(0.001, 1.0 - CY))));
 		}
 	}
-	Body->SetRelativeLocation(FVector(-BodySize.X * 0.5, 0, 0));
-	Body->SetRelativeScale3D(BodySize / 100.0);
+	ApplyBody();
 }
 
 UTexture2D* AOneSimProjector::Pattern()
