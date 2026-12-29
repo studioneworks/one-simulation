@@ -83,7 +83,7 @@ if (YuvW > 0.5)
 	float yy = (fmod(px, 2.0) < 0.5 ? q4.g : q4.a) * 1.164384 - 0.073059;
 	float cb = q4.b * 1.138393 - 0.571429, cr = q4.r * 1.138393 - 0.571429;
 	float3 g = saturate(float3(yy + 1.5748 * cr, yy - 0.1873 * cb - 0.4681 * cr, yy + 1.8556 * cb));
-	c = g <= 0.04045 ? g / 12.92 : pow((g + 0.055) / 1.055, 2.4);
+	c = lerp(g / 12.92, pow((g + 0.055) / 1.055, 2.4), step(0.04045, g));   // 벡터 삼항은 HLSL 2021에서 오류라 lerp로
 }
 else c = Texture2DSampleLevel(Tex, TexSampler, float2(s, t), 0).rgb;
 float2 q = float2(s, t) * 2 - 1;
