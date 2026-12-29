@@ -4,7 +4,9 @@
 #include "Factories/MaterialFactoryNew.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialExpressionAppendVector.h"
 #include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionShadowReplace.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionTextureObjectParameter.h"
@@ -119,8 +121,7 @@ UMaterial* OneSimMaterials::ProjectorLightFunction(TArray<UPackage*>& NewPackage
 	{
 		// 이전 버전(UYVY 풀기·영역 자르기 없음)이면 그래프를 새로 짠다
 		bool bCurrent = false;
-		for (UMaterialExpression* E : Old->GetExpressions())
-			if (const UMaterialExpressionCustom* C = Cast<UMaterialExpressionCustom>(E)) bCurrent |= C->Code.Contains(TEXT("Crop.z"));
+		for (UMaterialExpression* E : Old->GetExpressions()) bCurrent |= E && E->IsA<UMaterialExpressionAppendVector>();
 		if (bCurrent) return Old;
 		UMaterialEditingLibrary::DeleteAllMaterialExpressions(Old);
 		ProjectorGraph(Old);
@@ -167,7 +168,12 @@ void OneSimMaterials::ProjectorGraph(UMaterial* M)
 	Link(Scalar(M, TEXT("Edge"), 0.85f, Y), TEXT("Edge"));
 	Link(Scalar(M, TEXT("RMax3"), 1.f, Y), TEXT("RMax3"));
 	Link(Scalar(M, TEXT("YuvW"), 0.f, Y), TEXT("YuvW"));
-	Link(Vector(M, TEXT("Crop"), FLinearColor(0, 0, 1, 1), Y), TEXT("Crop"));   // 0이면 RGB 텍스처, 아니면 UYVY 영상의 픽셀 가로 수
+	// 벡터 파라미터 기본 출력은 float3라 알파(높이)를 붙여 float4로 넘긴다
+	auto* Crop = Vector(M, TEXT("Crop"), FLinearColor(0, 0, 1, 1), Y);
+	auto* Crop4 = Expr<UMaterialExpressionAppendVector>(M, -300, Y);
+	UMaterialEditingLibrary::ConnectMaterialExpressions(Crop, TEXT(""), Crop4, TEXT("A"));
+	UMaterialEditingLibrary::ConnectMaterialExpressions(Crop, TEXT("A"), Crop4, TEXT("B"));
+	Link(Crop4, TEXT("Crop"));
 	auto* Tex = Expr<UMaterialExpressionTextureObjectParameter>(M, -500, Y);
 	Tex->ParameterName = TEXT("Video");
 	Tex->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
@@ -192,30 +198,68 @@ const TArray<OneSimMaterials::FScreenPreset>& OneSimMaterials::ScreenPresets()
 	return P;
 }
 
-UMaterial* OneSimMaterials::Screen(TArray<UPackage*>& NewPackages)
+// 화면 픽셀(그림자 지도에서는 그림자 텍셀) 4×4 베이어 무늬: (1 − Pass)만큼만 막는다.
+// 그림자도 같은 무늬로 뚫려 뒤쪽 무대에 투과율만큼 빛이 떨어진다. 고정 무늬라 가까이서 보면 점이 보인다.
+// 가상 그림자 지도의 부드러운 그림자(SMRT)가 무늬를 번지게 해 빛이 더 샌다(UE 5.9 실측: 50%→약 80%).
+// 그래서 그림자 패스에서만 Pass를 1 − (1 − Pass)^(1/ShadowK)로 줄여 맞춘다(실측 맞춤 k≈2.4). 화면에 보이는 무늬는 그대로.
+static UMaterialExpressionCustom* Dither(UMaterial* M, int32 Y)
 {
-	if (UMaterial* M = Find(TEXT("M_OneSimScreen"))) return M;
-	UMaterial* M = Create(TEXT("M_OneSimScreen"), NewPackages);
-	M->BlendMode = BLEND_Masked;
-	M->TwoSided = true;
-	M->OpacityMaskClipValue = 0.5f;
-	UMaterialEditingLibrary::ConnectMaterialProperty(Vector(M, TEXT("Color"), FLinearColor(0.8f, 0.8f, 0.8f), 0), TEXT(""), MP_BaseColor);
-	UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(M, TEXT("Roughness"), 0.9f, 150), TEXT(""), MP_Roughness);
-	// 화면 픽셀(그림자 지도에서는 그림자 텍셀) 4×4 베이어 무늬: (1 − Pass)만큼만 막는다.
-	// 그림자도 같은 무늬로 뚫려 뒤쪽 무대에 투과율만큼 빛이 떨어진다. 고정 무늬라 가까이서 보면 점이 보인다
-	auto* C = Expr<UMaterialExpressionCustom>(M, -150, 300);
+	auto* C = Expr<UMaterialExpressionCustom>(M, -150, Y);
 	C->Description = TEXT("OneSimScreenDither");
 	C->OutputType = CMOT_Float1;
 	C->Code = TEXT(R"HLSL(
 const float B[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
 int2 p = int2(Parameters.SvPosition.xy) & 3;
 float b = (B[p.y * 4 + p.x] + 0.5) / 16.0;
-return (1.0 - saturate(Pass)) > b ? 1.0 : 0.0;
+float a = saturate(Pass);
+if (K > 1.0) a = 1.0 - pow(1.0 - a, 1.0 / K);
+return (1.0 - a) > b ? 1.0 : 0.0;
 )HLSL");
 	C->Inputs.Reset();
 	{ FCustomInput In; In.InputName = TEXT("Pass"); C->Inputs.Add(In); }
-	UMaterialEditingLibrary::ConnectMaterialExpressions(Scalar(M, TEXT("Pass"), 0.f, 300), TEXT(""), C, TEXT("Pass"));
-	UMaterialEditingLibrary::ConnectMaterialProperty(C, TEXT(""), MP_OpacityMask);
+	{ FCustomInput In; In.InputName = TEXT("K"); C->Inputs.Add(In); }
+	return C;
+}
+
+static void ScreenGraph(UMaterial* M)
+{
+	UMaterialEditingLibrary::ConnectMaterialProperty(Vector(M, TEXT("Color"), FLinearColor(0.8f, 0.8f, 0.8f), 0), TEXT(""), MP_BaseColor);
+	UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(M, TEXT("Roughness"), 0.9f, 150), TEXT(""), MP_Roughness);
+	auto* Pass = Scalar(M, TEXT("Pass"), 0.f, 300);
+	auto* One = Scalar(M, TEXT("ViewK"), 1.f, 450);        // 화면 패스: 보정 없음
+	auto* K = Scalar(M, TEXT("ShadowK"), 2.4f, 600);       // 그림자 패스: SMRT 번짐 보정
+	auto* View = Dither(M, 300);
+	auto* Shadow = Dither(M, 600);
+	UMaterialEditingLibrary::ConnectMaterialExpressions(Pass, TEXT(""), View, TEXT("Pass"));
+	UMaterialEditingLibrary::ConnectMaterialExpressions(One, TEXT(""), View, TEXT("K"));
+	UMaterialEditingLibrary::ConnectMaterialExpressions(Pass, TEXT(""), Shadow, TEXT("Pass"));
+	UMaterialEditingLibrary::ConnectMaterialExpressions(K, TEXT(""), Shadow, TEXT("K"));
+	auto* Sw = Expr<UMaterialExpressionShadowReplace>(M, 0, 450);
+	UMaterialEditingLibrary::ConnectMaterialExpressions(View, TEXT(""), Sw, TEXT("Default"));
+	UMaterialEditingLibrary::ConnectMaterialExpressions(Shadow, TEXT(""), Sw, TEXT("Shadow"));
+	UMaterialEditingLibrary::ConnectMaterialProperty(Sw, TEXT(""), MP_OpacityMask);
+}
+
+UMaterial* OneSimMaterials::Screen(TArray<UPackage*>& NewPackages)
+{
+	if (UMaterial* Old = Find(TEXT("M_OneSimScreen")))
+	{
+		// 이전 버전(그림자 패스 보정 없음)이면 그래프를 새로 짠다
+		bool bCurrent = false;
+		for (UMaterialExpression* E : Old->GetExpressions()) bCurrent |= E && E->IsA<UMaterialExpressionShadowReplace>();
+		if (bCurrent) return Old;
+		UMaterialEditingLibrary::DeleteAllMaterialExpressions(Old);
+		ScreenGraph(Old);
+		UMaterialEditingLibrary::RecompileMaterial(Old);
+		Old->MarkPackageDirty();
+		NewPackages.AddUnique(Old->GetOutermost());
+		return Old;
+	}
+	UMaterial* M = Create(TEXT("M_OneSimScreen"), NewPackages);
+	M->BlendMode = BLEND_Masked;
+	M->TwoSided = true;
+	M->OpacityMaskClipValue = 0.5f;
+	ScreenGraph(M);
 	UMaterialEditingLibrary::RecompileMaterial(M);
 	return M;
 }

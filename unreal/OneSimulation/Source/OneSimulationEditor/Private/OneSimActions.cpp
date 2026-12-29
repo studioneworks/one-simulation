@@ -41,7 +41,7 @@ namespace
 
 	FString UniqueLabel(UWorld* W, const FString& Base)
 	{
-		int32 N = 1;
+		int32 N = 0;   // 방금 만든 것까지 세므로 0부터
 		for (TActorIterator<AOneSimProjector> It(W); It; ++It) ++N;
 		return FString::Printf(TEXT("%s %d"), *Base, N);
 	}

@@ -99,7 +99,7 @@ void AOneSimProjector::EnsureMids()
 {
 	if (!LightFunctionMaterial) LightFunctionMaterial = LoadObject<UMaterialInterface>(nullptr, LightFunctionPath);
 	if (!LightFunctionMaterial) return;
-	if (Mids.Num() == 3 && Mids[0] && Mids[0]->Parent == LightFunctionMaterial) return;
+	if (Mids.Num() == 3 && Mids[0] && Mids[0]->GetOuter() == this && Mids[0]->Parent == LightFunctionMaterial) return;   // 복제본이 원본 재질을 같이 쓰지 않게
 	Mids.Reset();
 	USpotLightComponent* Lights[3] = { LightR, LightG, LightB };
 	for (int32 i = 0; i < 3; ++i)
@@ -240,8 +240,8 @@ void AOneSimProjector::ApplyBody()
 	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 	if (Base)
 	{
-		if (!BodyMid) BodyMid = UMaterialInstanceDynamic::Create(Base, this);
-		if (!DarkMid) { DarkMid = UMaterialInstanceDynamic::Create(Base, this); DarkMid->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.02f, 0.02f, 0.02f)); }
+		if (!BodyMid || BodyMid->GetOuter() != this) BodyMid = UMaterialInstanceDynamic::Create(Base, this);
+		if (!DarkMid || DarkMid->GetOuter() != this) { DarkMid = UMaterialInstanceDynamic::Create(Base, this); DarkMid->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.02f, 0.02f, 0.02f)); }
 		BodyMid->SetVectorParameterValue(TEXT("Color"), BodyColor);
 		Body->SetMaterial(0, BodyMid);
 		LensBarrel->SetMaterial(0, DarkMid);
