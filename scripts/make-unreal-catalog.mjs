@@ -8,7 +8,7 @@ const WORDS = [
   ['기본 제공 렌즈와 동급', 'equivalent to supplied lens'], ['내장 단초점 렌즈', 'Built-in short-throw lens'], ['내장 줌 렌즈', 'Built-in zoom lens'],
   ['기본 제공 줌 렌즈', 'Supplied zoom lens'], ['단초점 고정 렌즈', 'Fixed short-throw lens'], ['고정 렌즈', 'fixed lens'],
   ['렌즈 일체형', 'integrated lens'], ['단초점 일체형', 'integrated short-throw lens'],
-  ['초단초점', 'Ultra short throw'], ['단초점', 'Short throw'], ['장초점', 'Long throw'], ['광각', 'Wide'], ['중간', 'Middle'],
+  ['후면 투사', 'Rear projection'], ['초단초점', 'Ultra short throw'], ['단초점', 'Short throw'], ['장초점', 'Long throw'], ['광각', 'Wide'], ['중간', 'Middle'],
   ['표준', 'standard'], ['미러', 'mirror'], ['직각', 'right-angle'], ['수동', 'manual'], ['디지털', 'digital'], ['고정', 'fixed'],
   ['줌', 'zoom'], ['레이저', 'laser'], ['램프', 'lamp'], ['배', 'x'],
 ];

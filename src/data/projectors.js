@@ -99,6 +99,13 @@ export const SOURCES = {
     url: 'https://assets.sharpnecdisplays.us/documents/colorbrochures/px2201ul-specbrochure.pdf',
     url2: 'https://assets.sharpnecdisplays.us/documents/whats-new/0625-sharp-aag-pj.pdf',
   },
+  panaRZ120: { label: 'Panasonic PT-RZ120 Series Specifications', url: 'https://docs.connect.panasonic.com/projector/products/rz120/spec' },
+  epsonL1075: { label: 'Epson EB-L1075U/L1070U Series Specifications (Rev.1.10)', url: 'https://download3.ebz.epson.net/' },
+  barcoG62: { label: 'Barco G62 User Manual (R5914653) · ProjectorCentral G62-W14 lens list', url: 'https://www.barco.com/manuals/R5914653/fn6bqkmcefbg.html', url2: 'https://www.projectorcentral.com/Barco-G62-W14.htm' },
+  christieGriffyn: { label: 'Christie Griffyn Series Technical Reference (020-103422-08) · ProjectorCentral Griffyn 4K35-RGB', url: 'https://www.christiedigital.com/globalassets/resources/public/020-103422-08-Christie-LIT-TECH-REF-Griffyn-Series-LTR.pdf', url2: 'https://www.projectorcentral.com/Christie-Griffyn-4K35-RGB.htm' },
+  christieGS: { label: 'Christie GS Series Datasheet', url: 'https://www.christiedigital.com/globalassets/resources/public/Christie-GS-Series-Datasheet.pdf' },
+  sonyPHZ61: { label: 'Sony VPL-PHZ61 Specifications', url: 'https://pro.sony/en_IN/pdf/products/laser-projectors/vpl-phz61' },
+  necPV: { label: 'Sharp/NEC NP-PV710UL/PV800UL Spec Sheet', url: 'https://productadmin.sharp.ca/uploads/product_downloads/NPPV710UL_NPPV800UL_SpecSheet_EN.pdf' },
   dpTitan: { label: 'Digital Projection TITAN Laser 37000 WU Spec Sheet (2024)', url: 'https://www.procom-me.com/wp-content/uploads/2024/01/TITAN-Laser-37000-WUXGA.pdf' },
 };
 
@@ -225,6 +232,74 @@ export const LENS_SETS = {
     L('VPLL-Z8008', '단초점 줌', [0.85, 1.09], s(50, 19)),
     L('VPLL-Z8014', '표준 줌', [1.49, 2.91], s(80, 33)),
   ],
+  // 렌즈 일체형 (1.7–2.4, F1.7–1.9). 시프트 V +50/−16%, H +30/−10%.
+  'pana-rz120': [
+    L('내장 줌 렌즈', '표준 줌 (F1.7–1.9)', [1.7, 2.4], { note: '렌즈 교체 불가' }),
+  ],
+  // EB-L1075U/L1070U 교환 렌즈(16:10 투사비). 시프트는 본체 범위(렌즈별 제한은 데이터시트).
+  'epson-l1000': [
+    L('ELPLX01', '초단초점 (고정)', 0.35, s(17, 10)),
+    L('ELPLU03', '단초점 줌', [0.65, 0.78]),
+    L('ELPLU04', '단초점 줌', [0.87, 1.05]),
+    L('ELPLR04', '후면 투사 (고정)', 0.95, s(0, 0)),
+    L('ELPLW05', '광각 줌', [1.04, 1.46]),
+    L('ELPLW08', '광각 줌', [1.18, 1.66]),
+    L('ELPLM08', '표준 줌', [1.44, 2.32]),
+    L('ELPLW06', '줌', [1.62, 2.22]),
+    L('ELPLM15', '중간 줌', [2.16, 3.48]),
+    L('ELPLM10', '중간 줌', [3.32, 5.06]),
+    L('ELPLM11', '장초점 줌', [4.85, 7.38]),
+    L('ELPLL08', '장초점 줌', [7.21, 10.11]),
+  ],
+  // Barco G 렌즈. 렌즈별 시프트 표를 못 찾아 본체 최대(V 100%, H 30%)를 씀 — 실제는 렌즈마다 더 좁음.
+  'barco-g': [
+    L('R9801840', '단초점 줌', [0.75, 0.95], { note: '시프트는 본체 최대값 — 렌즈별 제한 확인 필요' }),
+    L('R9802300', '단초점 줌', [0.65, 0.75], { note: '시프트는 본체 최대값 — 렌즈별 제한 확인 필요' }),
+    L('R9801785', '초단초점 (고정)', 0.36, s(0, 0)),
+    L('R9832755', '광각 줌', [0.95, 1.22], { note: '시프트는 본체 최대값 — 렌즈별 제한 확인 필요' }),
+    L('R9801784', '표준 줌', [1.22, 1.53]),
+    L('R9832756', '줌', [1.52, 2.92]),
+    L('R9832778', '장초점 줌', [2.90, 5.50]),
+  ],
+  // Christie GS 렌즈(Barco G와 같은 투사비 계열). 시프트는 본체 범위.
+  'christie-gs': [
+    L('140-133108', '초단초점 (고정)', 0.36, s(0, 0)),
+    L('140-143109', '단초점 줌', [0.65, 0.75]),
+    L('140-119102', '단초점 줌', [0.75, 0.95]),
+    L('140-101103', '광각 줌', [0.95, 1.22]),
+    L('140-100102', '표준 줌', [1.22, 1.53]),
+    L('140-102104', '줌', [1.52, 2.89]),
+    L('140-107109', '장초점 줌', [2.90, 5.50]),
+  ],
+  // Christie Griffyn 렌즈(기술 참조서 표의 렌즈별 오프셋).
+  'christie-griffyn': [
+    L('0.38:1 HB', '초단초점 (고정)', 0.38, s([-60, 85], [-35, 15])),
+    L('0.72:1', '단초점 (고정)', 0.72, s(0, 0)),
+    L('0.9:1', '단초점 (고정)', 0.90, s(45, 15)),
+    L('1.13-1.66:1', '광각 줌', [1.13, 1.66], s(45, 20)),
+    L('1.45-2.17:1', '표준 줌', [1.45, 2.17], s(55, 20)),
+    L('1.95-3.26:1', '줌', [1.95, 3.26], s(45, 30)),
+    L('2.71-3.89:1', '줌', [2.71, 3.89], s(45, 15)),
+    L('3.89-5.43:1', '장초점 줌', [3.89, 5.43], s(85, 25)),
+    L('4.98-7.69:1 HB', '장초점 줌', [4.98, 7.69], s(90, 40)),
+  ],
+  // 렌즈 일체형 1.6배 줌. 시프트 V −35/+55%, H ±15%.
+  'sony-phz61': [
+    L('내장 줌 렌즈', '표준 줌 1.6배', [1.23, 1.97], { note: '렌즈 교체 불가' }),
+  ],
+  // PV710UL/PV800UL 교환 렌즈. 렌즈별 시프트 표 미확인 → 본체 범위(V +50/−10, H ±30).
+  'nec-pv': [
+    L('NP44ML-01LK', '초단초점 (미러, 고정)', 0.32, s(0, 0)),
+    L('NP50ZL', '단초점 줌', [0.60, 0.76]),
+    L('NP11FL', '단초점 (고정)', 0.79),
+    L('NP40ZL', '광각 줌', [0.79, 1.11]),
+    L('NP12ZL', '표준 줌', [1.16, 1.52]),
+    L('NP41ZL', '줌', [1.30, 3.02]),
+    L('NP13ZL', '줌', [1.46, 2.95]),
+    L('NP14ZL', '장초점 줌', [2.90, 4.64]),
+    L('NP43ZL', '장초점 줌', [2.99, 5.93]),
+    L('NP15ZL', '장초점 줌', [4.59, 7.02]),
+  ],
   // Barco TLD+ 렌즈: 같은 렌즈라도 DMD 크기에 따라 투사비가 달라 WUXGA(0.96")용과 4K UHD(0.9" WQ)용을 나눈다.
   'barco-tld-wu': [
     L('TLD+ 0.37', '초단초점 (고정)', 0.39),
@@ -346,6 +421,16 @@ export const MODELS = [
   M({ id: 'nec-np-pa1004ul', brand: 'Sharp/NEC', model: 'NP-PA1004UL', dims: [0.599, 0.208, 0.49], lumens: 9000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 24.4, shiftV: [-10, 50], shiftH: [-20, 20], lensSet: 'nec-pa10', defaultLens: 'NP41ZL', sources: ['necPA'] }),
   // ── Digital Projection ────────────────────────────────
   M({ id: 'dp-titan-37000-wu', brand: 'Digital Projection', model: 'TITAN Laser 37000 WU', dims: [0.65, 0.397, 0.969], lumens: 37000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3-Chip DLP 레이저', weightKg: 95, shiftV: [-45, 56.7], shiftH: [-27.3, 27.3], lensSet: 'dp-titan', defaultLens: '1.39-1.87:1 HB', sources: ['dpTitan'] }),
+  // ── 2026-12-29 추가: 공연·전시에서 많이 쓰는 기종 ─────────
+  M({ id: 'epson-eb-l1075u', brand: 'Epson', model: 'EB-L1075U', dims: [0.545, 0.164, 0.436], lumens: 7000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 16.9, shiftV: [-67, 67], shiftH: [-30, 30], lensSet: 'epson-l1000', defaultLens: 'ELPLM08', sources: ['epsonL1075'] }),
+  M({ id: 'epson-eb-l1070u', brand: 'Epson', model: 'EB-L1070U', dims: [0.545, 0.164, 0.436], lumens: 6000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 16.9, shiftV: [-67, 67], shiftH: [-30, 30], lensSet: 'epson-l1000', defaultLens: 'ELPLM08', sources: ['epsonL1075'] }),
+  M({ id: 'pana-pt-rz120', brand: 'Panasonic', model: 'PT-RZ120', dims: [0.498, 0.200, 0.581], dimsNote: '렌즈 포함', lumens: 12000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '1-Chip DLP 레이저 · 렌즈 일체형', weightKg: 23.6, shiftV: [-16, 50], shiftH: [-10, 30], lensSet: 'pana-rz120', defaultLens: '내장 줌 렌즈', sources: ['panaRZ120'] }),
+  M({ id: 'sony-vpl-phz61', brand: 'Sony', model: 'VPL-PHZ61', dims: [0.422, 0.129, 0.338], lumens: 6400, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저 · 렌즈 일체형', weightKg: 7.0, shiftV: [-35, 55], shiftH: [-15, 15], lensSet: 'sony-phz61', defaultLens: '내장 줌 렌즈', sources: ['sonyPHZ61'] }),
+  M({ id: 'barco-g62-w14', brand: 'Barco', model: 'G62-W14', dims: [0.484, 0.195, 0.529], lumens: 11500, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '1-Chip DLP 레이저', weightKg: 22.7, shiftV: [-100, 100], shiftH: [-30, 30], lensSet: 'barco-g', defaultLens: 'R9801784', sources: ['barcoG62'] }),
+  M({ id: 'christie-dwu1075-gs', brand: 'Christie', model: 'DWU1075-GS', dims: [0.480, 0.190, 0.555], lumens: 9500, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '1-Chip DLP 레이저', weightKg: 24.9, shiftV: [-100, 100], shiftH: [-30, 30], lensSet: 'christie-gs', defaultLens: '140-100102', sources: ['christieGS'] }),
+  M({ id: 'christie-griffyn-4k35', brand: 'Christie', model: 'Griffyn 4K35-RGB', dims: [0.635, 0.381, 0.922], lumens: 32500, res: [4096, 2160], resLabel: '4K (4096×2160)', tech: '3-Chip DLP RGB 레이저', weightKg: 81.2, shiftV: [-90, 90], shiftH: [-40, 40], lensSet: 'christie-griffyn', defaultLens: '1.45-2.17:1', sources: ['christieGriffyn'] }),
+  M({ id: 'nec-np-pv800ul', brand: 'Sharp/NEC', model: 'NP-PV800UL', dims: [0.503, 0.168, 0.411], lumens: 8000, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 11.2, shiftV: [-10, 50], shiftH: [-30, 30], lensSet: 'nec-pv', defaultLens: 'NP13ZL', sources: ['necPV'] }),
+  M({ id: 'nec-np-pv710ul', brand: 'Sharp/NEC', model: 'NP-PV710UL', dims: [0.503, 0.168, 0.411], lumens: 7100, res: [1920, 1200], resLabel: 'WUXGA (1920×1200)', tech: '3LCD 레이저', weightKg: 11.2, shiftV: [-10, 50], shiftH: [-30, 30], lensSet: 'nec-pv', defaultLens: 'NP13ZL', sources: ['necPV'] }),
 ];
 
 export const BRANDS = [...new Set(MODELS.map((m) => m.brand))];

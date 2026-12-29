@@ -6197,6 +6197,1084 @@
      ]
     }
    ]
+  },
+  {
+   "id": "epson-eb-l1075u",
+   "brand": "Epson",
+   "model": "EB-L1075U",
+   "lumens": 7000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.545,
+    0.164,
+    0.436
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -67,
+    67
+   ],
+   "shiftH": [
+    -30,
+    30
+   ],
+   "defaultLens": "ELPLM08",
+   "lenses": [
+    {
+     "id": "ELPLX01",
+     "nameEn": "ELPLX01",
+     "type": "초단초점 (고정)",
+     "typeEn": "Ultra short throw (fixed)",
+     "tr": [
+      0.35,
+      0.35
+     ],
+     "shiftV": [
+      -17,
+      17
+     ],
+     "shiftH": [
+      -10,
+      10
+     ]
+    },
+    {
+     "id": "ELPLU03",
+     "nameEn": "ELPLU03",
+     "type": "단초점 줌",
+     "typeEn": "Short throw zoom",
+     "tr": [
+      0.65,
+      0.78
+     ]
+    },
+    {
+     "id": "ELPLU04",
+     "nameEn": "ELPLU04",
+     "type": "단초점 줌",
+     "typeEn": "Short throw zoom",
+     "tr": [
+      0.87,
+      1.05
+     ]
+    },
+    {
+     "id": "ELPLR04",
+     "nameEn": "ELPLR04",
+     "type": "후면 투사 (고정)",
+     "typeEn": "Rear projection (fixed)",
+     "tr": [
+      0.95,
+      0.95
+     ],
+     "shiftV": [
+      0,
+      0
+     ],
+     "shiftH": [
+      0,
+      0
+     ]
+    },
+    {
+     "id": "ELPLW05",
+     "nameEn": "ELPLW05",
+     "type": "광각 줌",
+     "typeEn": "Wide zoom",
+     "tr": [
+      1.04,
+      1.46
+     ]
+    },
+    {
+     "id": "ELPLW08",
+     "nameEn": "ELPLW08",
+     "type": "광각 줌",
+     "typeEn": "Wide zoom",
+     "tr": [
+      1.18,
+      1.66
+     ]
+    },
+    {
+     "id": "ELPLM08",
+     "nameEn": "ELPLM08",
+     "type": "표준 줌",
+     "typeEn": "Standard zoom",
+     "tr": [
+      1.44,
+      2.32
+     ]
+    },
+    {
+     "id": "ELPLW06",
+     "nameEn": "ELPLW06",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.62,
+      2.22
+     ]
+    },
+    {
+     "id": "ELPLM15",
+     "nameEn": "ELPLM15",
+     "type": "중간 줌",
+     "typeEn": "Middle zoom",
+     "tr": [
+      2.16,
+      3.48
+     ]
+    },
+    {
+     "id": "ELPLM10",
+     "nameEn": "ELPLM10",
+     "type": "중간 줌",
+     "typeEn": "Middle zoom",
+     "tr": [
+      3.32,
+      5.06
+     ]
+    },
+    {
+     "id": "ELPLM11",
+     "nameEn": "ELPLM11",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      4.85,
+      7.38
+     ]
+    },
+    {
+     "id": "ELPLL08",
+     "nameEn": "ELPLL08",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      7.21,
+      10.11
+     ]
+    }
+   ]
+  },
+  {
+   "id": "epson-eb-l1070u",
+   "brand": "Epson",
+   "model": "EB-L1070U",
+   "lumens": 6000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.545,
+    0.164,
+    0.436
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -67,
+    67
+   ],
+   "shiftH": [
+    -30,
+    30
+   ],
+   "defaultLens": "ELPLM08",
+   "lenses": [
+    {
+     "id": "ELPLX01",
+     "nameEn": "ELPLX01",
+     "type": "초단초점 (고정)",
+     "typeEn": "Ultra short throw (fixed)",
+     "tr": [
+      0.35,
+      0.35
+     ],
+     "shiftV": [
+      -17,
+      17
+     ],
+     "shiftH": [
+      -10,
+      10
+     ]
+    },
+    {
+     "id": "ELPLU03",
+     "nameEn": "ELPLU03",
+     "type": "단초점 줌",
+     "typeEn": "Short throw zoom",
+     "tr": [
+      0.65,
+      0.78
+     ]
+    },
+    {
+     "id": "ELPLU04",
+     "nameEn": "ELPLU04",
+     "type": "단초점 줌",
+     "typeEn": "Short throw zoom",
+     "tr": [
+      0.87,
+      1.05
+     ]
+    },
+    {
+     "id": "ELPLR04",
+     "nameEn": "ELPLR04",
+     "type": "후면 투사 (고정)",
+     "typeEn": "Rear projection (fixed)",
+     "tr": [
+      0.95,
+      0.95
+     ],
+     "shiftV": [
+      0,
+      0
+     ],
+     "shiftH": [
+      0,
+      0
+     ]
+    },
+    {
+     "id": "ELPLW05",
+     "nameEn": "ELPLW05",
+     "type": "광각 줌",
+     "typeEn": "Wide zoom",
+     "tr": [
+      1.04,
+      1.46
+     ]
+    },
+    {
+     "id": "ELPLW08",
+     "nameEn": "ELPLW08",
+     "type": "광각 줌",
+     "typeEn": "Wide zoom",
+     "tr": [
+      1.18,
+      1.66
+     ]
+    },
+    {
+     "id": "ELPLM08",
+     "nameEn": "ELPLM08",
+     "type": "표준 줌",
+     "typeEn": "Standard zoom",
+     "tr": [
+      1.44,
+      2.32
+     ]
+    },
+    {
+     "id": "ELPLW06",
+     "nameEn": "ELPLW06",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.62,
+      2.22
+     ]
+    },
+    {
+     "id": "ELPLM15",
+     "nameEn": "ELPLM15",
+     "type": "중간 줌",
+     "typeEn": "Middle zoom",
+     "tr": [
+      2.16,
+      3.48
+     ]
+    },
+    {
+     "id": "ELPLM10",
+     "nameEn": "ELPLM10",
+     "type": "중간 줌",
+     "typeEn": "Middle zoom",
+     "tr": [
+      3.32,
+      5.06
+     ]
+    },
+    {
+     "id": "ELPLM11",
+     "nameEn": "ELPLM11",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      4.85,
+      7.38
+     ]
+    },
+    {
+     "id": "ELPLL08",
+     "nameEn": "ELPLL08",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      7.21,
+      10.11
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pana-pt-rz120",
+   "brand": "Panasonic",
+   "model": "PT-RZ120",
+   "lumens": 12000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.498,
+    0.2,
+    0.581
+   ],
+   "tech": "1-Chip DLP 레이저 · 렌즈 일체형",
+   "techEn": "1-Chip DLP laser · integrated lens",
+   "shiftV": [
+    -16,
+    50
+   ],
+   "shiftH": [
+    -10,
+    30
+   ],
+   "defaultLens": "내장 줌 렌즈",
+   "lenses": [
+    {
+     "id": "내장 줌 렌즈",
+     "nameEn": "Built-in zoom lens",
+     "type": "표준 줌 (F1.7–1.9)",
+     "typeEn": "Standard zoom (F1.7–1.9)",
+     "tr": [
+      1.7,
+      2.4
+     ]
+    }
+   ]
+  },
+  {
+   "id": "sony-vpl-phz61",
+   "brand": "Sony",
+   "model": "VPL-PHZ61",
+   "lumens": 6400,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.422,
+    0.129,
+    0.338
+   ],
+   "tech": "3LCD 레이저 · 렌즈 일체형",
+   "techEn": "3LCD laser · integrated lens",
+   "shiftV": [
+    -35,
+    55
+   ],
+   "shiftH": [
+    -15,
+    15
+   ],
+   "defaultLens": "내장 줌 렌즈",
+   "lenses": [
+    {
+     "id": "내장 줌 렌즈",
+     "nameEn": "Built-in zoom lens",
+     "type": "표준 줌 1.6배",
+     "typeEn": "Standard zoom 1.6x",
+     "tr": [
+      1.23,
+      1.97
+     ]
+    }
+   ]
+  },
+  {
+   "id": "barco-g62-w14",
+   "brand": "Barco",
+   "model": "G62-W14",
+   "lumens": 11500,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.484,
+    0.195,
+    0.529
+   ],
+   "tech": "1-Chip DLP 레이저",
+   "techEn": "1-Chip DLP laser",
+   "shiftV": [
+    -100,
+    100
+   ],
+   "shiftH": [
+    -30,
+    30
+   ],
+   "defaultLens": "R9801784",
+   "lenses": [
+    {
+     "id": "R9801840",
+     "nameEn": "R9801840",
+     "type": "단초점 줌",
+     "typeEn": "Short throw zoom",
+     "tr": [
+      0.75,
+      0.95
+     ]
+    },
+    {
+     "id": "R9802300",
+     "nameEn": "R9802300",
+     "type": "단초점 줌",
+     "typeEn": "Short throw zoom",
+     "tr": [
+      0.65,
+      0.75
+     ]
+    },
+    {
+     "id": "R9801785",
+     "nameEn": "R9801785",
+     "type": "초단초점 (고정)",
+     "typeEn": "Ultra short throw (fixed)",
+     "tr": [
+      0.36,
+      0.36
+     ],
+     "shiftV": [
+      0,
+      0
+     ],
+     "shiftH": [
+      0,
+      0
+     ]
+    },
+    {
+     "id": "R9832755",
+     "nameEn": "R9832755",
+     "type": "광각 줌",
+     "typeEn": "Wide zoom",
+     "tr": [
+      0.95,
+      1.22
+     ]
+    },
+    {
+     "id": "R9801784",
+     "nameEn": "R9801784",
+     "type": "표준 줌",
+     "typeEn": "Standard zoom",
+     "tr": [
+      1.22,
+      1.53
+     ]
+    },
+    {
+     "id": "R9832756",
+     "nameEn": "R9832756",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.52,
+      2.92
+     ]
+    },
+    {
+     "id": "R9832778",
+     "nameEn": "R9832778",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      2.9,
+      5.5
+     ]
+    }
+   ]
+  },
+  {
+   "id": "christie-dwu1075-gs",
+   "brand": "Christie",
+   "model": "DWU1075-GS",
+   "lumens": 9500,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.48,
+    0.19,
+    0.555
+   ],
+   "tech": "1-Chip DLP 레이저",
+   "techEn": "1-Chip DLP laser",
+   "shiftV": [
+    -100,
+    100
+   ],
+   "shiftH": [
+    -30,
+    30
+   ],
+   "defaultLens": "140-100102",
+   "lenses": [
+    {
+     "id": "140-133108",
+     "nameEn": "140-133108",
+     "type": "초단초점 (고정)",
+     "typeEn": "Ultra short throw (fixed)",
+     "tr": [
+      0.36,
+      0.36
+     ],
+     "shiftV": [
+      0,
+      0
+     ],
+     "shiftH": [
+      0,
+      0
+     ]
+    },
+    {
+     "id": "140-143109",
+     "nameEn": "140-143109",
+     "type": "단초점 줌",
+     "typeEn": "Short throw zoom",
+     "tr": [
+      0.65,
+      0.75
+     ]
+    },
+    {
+     "id": "140-119102",
+     "nameEn": "140-119102",
+     "type": "단초점 줌",
+     "typeEn": "Short throw zoom",
+     "tr": [
+      0.75,
+      0.95
+     ]
+    },
+    {
+     "id": "140-101103",
+     "nameEn": "140-101103",
+     "type": "광각 줌",
+     "typeEn": "Wide zoom",
+     "tr": [
+      0.95,
+      1.22
+     ]
+    },
+    {
+     "id": "140-100102",
+     "nameEn": "140-100102",
+     "type": "표준 줌",
+     "typeEn": "Standard zoom",
+     "tr": [
+      1.22,
+      1.53
+     ]
+    },
+    {
+     "id": "140-102104",
+     "nameEn": "140-102104",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.52,
+      2.89
+     ]
+    },
+    {
+     "id": "140-107109",
+     "nameEn": "140-107109",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      2.9,
+      5.5
+     ]
+    }
+   ]
+  },
+  {
+   "id": "christie-griffyn-4k35",
+   "brand": "Christie",
+   "model": "Griffyn 4K35-RGB",
+   "lumens": 32500,
+   "res": [
+    4096,
+    2160
+   ],
+   "dims": [
+    0.635,
+    0.381,
+    0.922
+   ],
+   "tech": "3-Chip DLP RGB 레이저",
+   "techEn": "3-Chip DLP RGB laser",
+   "shiftV": [
+    -90,
+    90
+   ],
+   "shiftH": [
+    -40,
+    40
+   ],
+   "defaultLens": "1.45-2.17:1",
+   "lenses": [
+    {
+     "id": "0.38:1 HB",
+     "nameEn": "0.38:1 HB",
+     "type": "초단초점 (고정)",
+     "typeEn": "Ultra short throw (fixed)",
+     "tr": [
+      0.38,
+      0.38
+     ],
+     "shiftV": [
+      -60,
+      85
+     ],
+     "shiftH": [
+      -35,
+      15
+     ]
+    },
+    {
+     "id": "0.72:1",
+     "nameEn": "0.72:1",
+     "type": "단초점 (고정)",
+     "typeEn": "Short throw (fixed)",
+     "tr": [
+      0.72,
+      0.72
+     ],
+     "shiftV": [
+      0,
+      0
+     ],
+     "shiftH": [
+      0,
+      0
+     ]
+    },
+    {
+     "id": "0.9:1",
+     "nameEn": "0.9:1",
+     "type": "단초점 (고정)",
+     "typeEn": "Short throw (fixed)",
+     "tr": [
+      0.9,
+      0.9
+     ],
+     "shiftV": [
+      -45,
+      45
+     ],
+     "shiftH": [
+      -15,
+      15
+     ]
+    },
+    {
+     "id": "1.13-1.66:1",
+     "nameEn": "1.13-1.66:1",
+     "type": "광각 줌",
+     "typeEn": "Wide zoom",
+     "tr": [
+      1.13,
+      1.66
+     ],
+     "shiftV": [
+      -45,
+      45
+     ],
+     "shiftH": [
+      -20,
+      20
+     ]
+    },
+    {
+     "id": "1.45-2.17:1",
+     "nameEn": "1.45-2.17:1",
+     "type": "표준 줌",
+     "typeEn": "Standard zoom",
+     "tr": [
+      1.45,
+      2.17
+     ],
+     "shiftV": [
+      -55,
+      55
+     ],
+     "shiftH": [
+      -20,
+      20
+     ]
+    },
+    {
+     "id": "1.95-3.26:1",
+     "nameEn": "1.95-3.26:1",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.95,
+      3.26
+     ],
+     "shiftV": [
+      -45,
+      45
+     ],
+     "shiftH": [
+      -30,
+      30
+     ]
+    },
+    {
+     "id": "2.71-3.89:1",
+     "nameEn": "2.71-3.89:1",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      2.71,
+      3.89
+     ],
+     "shiftV": [
+      -45,
+      45
+     ],
+     "shiftH": [
+      -15,
+      15
+     ]
+    },
+    {
+     "id": "3.89-5.43:1",
+     "nameEn": "3.89-5.43:1",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      3.89,
+      5.43
+     ],
+     "shiftV": [
+      -85,
+      85
+     ],
+     "shiftH": [
+      -25,
+      25
+     ]
+    },
+    {
+     "id": "4.98-7.69:1 HB",
+     "nameEn": "4.98-7.69:1 HB",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      4.98,
+      7.69
+     ],
+     "shiftV": [
+      -90,
+      90
+     ],
+     "shiftH": [
+      -40,
+      40
+     ]
+    }
+   ]
+  },
+  {
+   "id": "nec-np-pv800ul",
+   "brand": "Sharp/NEC",
+   "model": "NP-PV800UL",
+   "lumens": 8000,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.503,
+    0.168,
+    0.411
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -10,
+    50
+   ],
+   "shiftH": [
+    -30,
+    30
+   ],
+   "defaultLens": "NP13ZL",
+   "lenses": [
+    {
+     "id": "NP44ML-01LK",
+     "nameEn": "NP44ML-01LK",
+     "type": "초단초점 (미러, 고정)",
+     "typeEn": "Ultra short throw (mirror, fixed)",
+     "tr": [
+      0.32,
+      0.32
+     ],
+     "shiftV": [
+      0,
+      0
+     ],
+     "shiftH": [
+      0,
+      0
+     ]
+    },
+    {
+     "id": "NP50ZL",
+     "nameEn": "NP50ZL",
+     "type": "단초점 줌",
+     "typeEn": "Short throw zoom",
+     "tr": [
+      0.6,
+      0.76
+     ]
+    },
+    {
+     "id": "NP11FL",
+     "nameEn": "NP11FL",
+     "type": "단초점 (고정)",
+     "typeEn": "Short throw (fixed)",
+     "tr": [
+      0.79,
+      0.79
+     ]
+    },
+    {
+     "id": "NP40ZL",
+     "nameEn": "NP40ZL",
+     "type": "광각 줌",
+     "typeEn": "Wide zoom",
+     "tr": [
+      0.79,
+      1.11
+     ]
+    },
+    {
+     "id": "NP12ZL",
+     "nameEn": "NP12ZL",
+     "type": "표준 줌",
+     "typeEn": "Standard zoom",
+     "tr": [
+      1.16,
+      1.52
+     ]
+    },
+    {
+     "id": "NP41ZL",
+     "nameEn": "NP41ZL",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.3,
+      3.02
+     ]
+    },
+    {
+     "id": "NP13ZL",
+     "nameEn": "NP13ZL",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.46,
+      2.95
+     ]
+    },
+    {
+     "id": "NP14ZL",
+     "nameEn": "NP14ZL",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      2.9,
+      4.64
+     ]
+    },
+    {
+     "id": "NP43ZL",
+     "nameEn": "NP43ZL",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      2.99,
+      5.93
+     ]
+    },
+    {
+     "id": "NP15ZL",
+     "nameEn": "NP15ZL",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      4.59,
+      7.02
+     ]
+    }
+   ]
+  },
+  {
+   "id": "nec-np-pv710ul",
+   "brand": "Sharp/NEC",
+   "model": "NP-PV710UL",
+   "lumens": 7100,
+   "res": [
+    1920,
+    1200
+   ],
+   "dims": [
+    0.503,
+    0.168,
+    0.411
+   ],
+   "tech": "3LCD 레이저",
+   "techEn": "3LCD laser",
+   "shiftV": [
+    -10,
+    50
+   ],
+   "shiftH": [
+    -30,
+    30
+   ],
+   "defaultLens": "NP13ZL",
+   "lenses": [
+    {
+     "id": "NP44ML-01LK",
+     "nameEn": "NP44ML-01LK",
+     "type": "초단초점 (미러, 고정)",
+     "typeEn": "Ultra short throw (mirror, fixed)",
+     "tr": [
+      0.32,
+      0.32
+     ],
+     "shiftV": [
+      0,
+      0
+     ],
+     "shiftH": [
+      0,
+      0
+     ]
+    },
+    {
+     "id": "NP50ZL",
+     "nameEn": "NP50ZL",
+     "type": "단초점 줌",
+     "typeEn": "Short throw zoom",
+     "tr": [
+      0.6,
+      0.76
+     ]
+    },
+    {
+     "id": "NP11FL",
+     "nameEn": "NP11FL",
+     "type": "단초점 (고정)",
+     "typeEn": "Short throw (fixed)",
+     "tr": [
+      0.79,
+      0.79
+     ]
+    },
+    {
+     "id": "NP40ZL",
+     "nameEn": "NP40ZL",
+     "type": "광각 줌",
+     "typeEn": "Wide zoom",
+     "tr": [
+      0.79,
+      1.11
+     ]
+    },
+    {
+     "id": "NP12ZL",
+     "nameEn": "NP12ZL",
+     "type": "표준 줌",
+     "typeEn": "Standard zoom",
+     "tr": [
+      1.16,
+      1.52
+     ]
+    },
+    {
+     "id": "NP41ZL",
+     "nameEn": "NP41ZL",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.3,
+      3.02
+     ]
+    },
+    {
+     "id": "NP13ZL",
+     "nameEn": "NP13ZL",
+     "type": "줌",
+     "typeEn": "Zoom",
+     "tr": [
+      1.46,
+      2.95
+     ]
+    },
+    {
+     "id": "NP14ZL",
+     "nameEn": "NP14ZL",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      2.9,
+      4.64
+     ]
+    },
+    {
+     "id": "NP43ZL",
+     "nameEn": "NP43ZL",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      2.99,
+      5.93
+     ]
+    },
+    {
+     "id": "NP15ZL",
+     "nameEn": "NP15ZL",
+     "type": "장초점 줌",
+     "typeEn": "Long throw zoom",
+     "tr": [
+      4.59,
+      7.02
+     ]
+    }
+   ]
   }
  ]
 }
