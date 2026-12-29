@@ -274,13 +274,24 @@ bool OneSimImporter::Import(const FString& Path, FString& OutMessage)
 		if (!P->Tags.Contains(ImportTag) || P->GetFolderPath() != Folder || !P->bProjectorOn) continue;
 		const FVector4 F = P->Frustum;
 		const double W = FMath::Max(1e-3, F.Y - F.X), H = FMath::Max(1e-3, F.W - F.Z);
-		const FVector Dir = (P->GetActorForwardVector() + P->GetActorRightVector() * (F.X + F.Y) * 0.5 + P->GetActorUpVector() * (F.Z + F.W) * 0.5).GetSafeNormal();
+		const FVector RayDir = (P->GetActorForwardVector() + P->GetActorRightVector() * (F.X + F.Y) * 0.5 + P->GetActorUpVector() * (F.Z + F.W) * 0.5).GetSafeNormal();
 		const FVector O = P->GetActorLocation();
-		FHitResult Hit;
-		FCollisionQueryParams Q(TEXT("OneSimExposure"), true, P);
-		double Dist = 600.0;   // 안 닿으면 6 m로 본다
-		if (World->LineTraceSingleByChannel(Hit, O, O + Dir * 6000.0, ECC_Visibility, Q)) Dist = FMath::Max(50.0, Hit.Distance);
-		const double Along = Dist / 100.0 * FVector::DotProduct(Dir, P->GetActorForwardVector());   // 투사 축 방향 거리(m)
+		// 투사면까지의 거리는 불러온 삼각형으로 직접 잰다. 방금 만든 메시는 충돌 검사(LineTrace)에 아직 잡히지 않는다(UE 5.9 실측)
+		const FVector End = O + RayDir * 6000.0;
+		double Nearest = TNumericLimits<double>::Max();
+		for (const FOneSimGlbNode& N : Glb.Nodes) for (const FOneSimGlbPrimitive& Prim : N.Primitives)
+		{
+			for (int32 t = 0; t + 2 < Prim.Indices.Num(); t += 3)
+			{
+				FVector Tri[3];
+				for (int32 k = 0; k < 3; ++k) { const FVector3f& Pt = Prim.Positions[Prim.Indices[t + k]]; Tri[k] = OneSimToUE(Pt.X, Pt.Y, Pt.Z); }
+				if (((Tri[1] - Tri[0]) ^ (Tri[2] - Tri[0])).IsNearlyZero()) continue;
+				FVector HitPoint, HitNormal;
+				if (FMath::SegmentTriangleIntersection(O, End, Tri[0], Tri[1], Tri[2], HitPoint, HitNormal)) Nearest = FMath::Min(Nearest, FVector::Dist(O, HitPoint));
+			}
+		}
+		const double Dist = Nearest < 6000.0 ? FMath::Max(50.0, Nearest) : 600.0;   // 안 닿으면 6 m로 본다
+		const double Along = Dist / 100.0 * FVector::DotProduct(RayDir, P->GetActorForwardVector());   // 투사 축 방향 거리(m)
 		const double Lux = P->Lumens * P->BrightnessScale / (W * H * Along * Along);
 		BrightestNits = FMath::Max(BrightestNits, Lux * 0.8 / PI);
 	}
