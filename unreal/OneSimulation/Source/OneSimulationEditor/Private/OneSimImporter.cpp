@@ -43,12 +43,39 @@ namespace
 		return S.IsEmpty() ? TEXT("OneSim") : S.Left(48);
 	}
 
-	/** 같은 이름 에셋이 있으면 _2, _3…을 붙인 새 패키지 경로 */
+	// 다시 불러올 때 같은 이름 에셋을 덮어써서 _2, _3…이 쌓이지 않게 한다(GReuse).
+	// "하나 더 놓기"를 고르면 기존 액터가 쓰는 에셋을 건드리지 않도록 새 이름을 만든다.
+	bool GReuse = true;
+	TSet<FString> GUsed;   // 이번 불러오기에서 이미 쓴 경로(같은 이름 노드가 둘이면 두 번째는 _2)
+
+	/** 이번 불러오기에서 쓸 패키지 경로. GReuse면 예전 것을 다시 쓰고, 아니면 비어 있는 이름 */
 	FString UniquePackage(const FString& Dir, const FString& Base)
 	{
 		FString Name = Base;
-		for (int32 i = 2; FPackageName::DoesPackageExist(Dir + Name) || FindPackage(nullptr, *(Dir + Name)); ++i) Name = FString::Printf(TEXT("%s_%d"), *Base, i);
-		return Dir + Name;
+		for (int32 i = 2; ; ++i)
+		{
+			const FString P = Dir + Name;
+			const bool bExists = FPackageName::DoesPackageExist(P) || FindPackage(nullptr, *P);
+			if (!GUsed.Contains(P) && (!bExists || GReuse)) { GUsed.Add(P); return P; }
+			Name = FString::Printf(TEXT("%s_%d"), *Base, i);
+		}
+	}
+
+	/** 경로에 이미 있는 에셋(같은 종류)을 불러오거나 새로 만든다 */
+	template <typename T>
+	T* ReuseOrCreate(const FString& Path, UPackage*& OutPkg)
+	{
+		const FString Short = FPackageName::GetShortName(Path);
+		if (T* Old = LoadObject<T>(nullptr, *(Path + TEXT(".") + Short), nullptr, LOAD_NoWarn | LOAD_Quiet))
+		{
+			Old->Modify();
+			OutPkg = Old->GetOutermost();
+			return Old;
+		}
+		OutPkg = CreatePackage(*Path);
+		T* New = NewObject<T>(OutPkg, *Short, RF_Public | RF_Standalone | RF_Transactional);
+		FAssetRegistryModule::AssetCreated(New);
+		return New;
 	}
 
 	FLinearColor HexColor(const FString& Hex)
@@ -68,8 +95,9 @@ namespace
 	UMaterialInstanceConstant* MakeMaterialInstance(const FOneSimGlbMaterial& G, int32 Index, const FString& Dir, UMaterial* Opaque, UMaterial* Translucent, TArray<UPackage*>& Pkgs)
 	{
 		const FString Path = UniquePackage(Dir, FString::Printf(TEXT("MI_OneSim_%d"), Index));
-		UPackage* Pkg = CreatePackage(*Path);
-		UMaterialInstanceConstant* MI = NewObject<UMaterialInstanceConstant>(Pkg, *FPackageName::GetShortName(Path), RF_Public | RF_Standalone | RF_Transactional);
+		UPackage* Pkg = nullptr;
+		UMaterialInstanceConstant* MI = ReuseOrCreate<UMaterialInstanceConstant>(Path, Pkg);
+		MI->ClearParameterValuesEditorOnly();
 		MI->SetParentEditorOnly(G.bBlend ? Translucent : Opaque);
 		MI->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(TEXT("BaseColor")), FLinearColor(G.BaseColor.R, G.BaseColor.G, G.BaseColor.B, 1.f));
 		MI->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Roughness")), G.Roughness);
@@ -77,7 +105,6 @@ namespace
 		MI->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Emissive")), G.Emissive);
 		if (G.bBlend) MI->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Opacity")), G.BaseColor.A);
 		MI->PostEditChange();
-		FAssetRegistryModule::AssetCreated(MI);
 		Pkgs.Add(Pkg);
 		return MI;
 	}
@@ -137,10 +164,11 @@ namespace
 		}
 
 		const FString Path = UniquePackage(Dir, FString::Printf(TEXT("SM_%s"), *SafeName(N.Name)));
-		UPackage* Pkg = CreatePackage(*Path);
-		UStaticMesh* SM = NewObject<UStaticMesh>(Pkg, *FPackageName::GetShortName(Path), RF_Public | RF_Standalone | RF_Transactional);
+		UPackage* Pkg = nullptr;
+		UStaticMesh* SM = ReuseOrCreate<UStaticMesh>(Path, Pkg);
 		SM->GetStaticMaterials() = Slots;
-		FStaticMeshSourceModel& Src = SM->AddSourceModel();
+		SM->SetNumSourceModels(1);   // 다시 쓰는 메시면 예전 LOD를 비운다
+		FStaticMeshSourceModel& Src = SM->GetSourceModel(0);
 		Src.BuildSettings.bRecomputeNormals = bNeedNormals;
 		Src.BuildSettings.bRecomputeTangents = true;
 		Src.BuildSettings.bGenerateLightmapUVs = false;   // 무버블 조명 + 루멘 기준: 라이트맵을 굽지 않는다
@@ -151,7 +179,6 @@ namespace
 		SM->GetBodySetup()->CollisionTraceFlag = CTF_UseComplexAsSimple;   // 투사 범위 선이 정확한 면에 닿게
 		SM->Build(false);
 		SM->PostEditChange();
-		FAssetRegistryModule::AssetCreated(SM);
 		Pkgs.Add(Pkg);
 		return SM;
 	}
@@ -200,7 +227,10 @@ bool OneSimImporter::Import(const FString& Path, FString& OutMessage)
 				: FString::Printf(TEXT("This level already has %d actors imported from \"%s\".\n\nYes: delete them and import again\nNo: keep them and import another copy"), Old.Num(), *Project)));
 		if (R == EAppReturnType::Cancel) { OutMessage = OneSimLocale::S(TEXT("Cancelled."), TEXT("취소했습니다.")); return false; }
 		if (R == EAppReturnType::Yes) for (AActor* A : Old) World->EditorDestroyActor(A, true);
+		GReuse = R == EAppReturnType::Yes;   // 하나 더 놓기면 기존 에셋은 그대로 두고 새 이름으로
 	}
+	else GReuse = true;
+	GUsed.Reset();
 
 	FScopedTransaction Tx(LOCTEXT("Import", "Import One Simulation file"));
 	TArray<UPackage*> Pkgs;
