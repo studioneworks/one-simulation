@@ -9,6 +9,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "DesktopPlatformModule.h"
 #include "Editor.h"
+#include "Engine/PostProcessVolume.h"
 #include "Engine/SpotLight.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -261,6 +262,40 @@ bool OneSimImporter::Import(const FString& Path, FString& OutMessage)
 			A->ApplySettings();
 			++Projectors;
 		}
+	}
+
+	// 노출 고정: 극장이 거의 까매서 자동 노출은 투사면을 하얗게 날린다(UE 5.9 실측).
+	// 켜진 프로젝터 중 가장 밝은 화면 가운데의 흰 면(반사율 0.8) 휘도가 화면 흰색(1.0)이 되게 맞춘다.
+	// (언리얼 장면 값 ≈ cd/m², 물리 카메라 노출을 끄면 장면 값 × 2^보정)
+	double BrightestNits = 0;
+	for (TActorIterator<AOneSimProjector> It(World); It; ++It)
+	{
+		AOneSimProjector* P = *It;
+		if (!P->Tags.Contains(ImportTag) || P->GetFolderPath() != Folder || !P->bProjectorOn) continue;
+		const FVector4 F = P->Frustum;
+		const double W = FMath::Max(1e-3, F.Y - F.X), H = FMath::Max(1e-3, F.W - F.Z);
+		const FVector Dir = (P->GetActorForwardVector() + P->GetActorRightVector() * (F.X + F.Y) * 0.5 + P->GetActorUpVector() * (F.Z + F.W) * 0.5).GetSafeNormal();
+		const FVector O = P->GetActorLocation();
+		FHitResult Hit;
+		FCollisionQueryParams Q(TEXT("OneSimExposure"), true, P);
+		double Dist = 600.0;   // 안 닿으면 6 m로 본다
+		if (World->LineTraceSingleByChannel(Hit, O, O + Dir * 6000.0, ECC_Visibility, Q)) Dist = FMath::Max(50.0, Hit.Distance);
+		const double Along = Dist / 100.0 * FVector::DotProduct(Dir, P->GetActorForwardVector());   // 투사 축 방향 거리(m)
+		const double Lux = P->Lumens * P->BrightnessScale / (W * H * Along * Along);
+		BrightestNits = FMath::Max(BrightestNits, Lux * 0.8 / PI);
+	}
+	if (BrightestNits > 0)
+	{
+		const float Bias = (float)FMath::Clamp(-FMath::Log2(BrightestNits), -14.0, 4.0);
+		APostProcessVolume* V = World->SpawnActor<APostProcessVolume>(FVector::ZeroVector, FRotator::ZeroRotator);
+		V->bUnbound = true;
+		FPostProcessSettings& S = V->Settings;
+		S.bOverride_AutoExposureMethod = true; S.AutoExposureMethod = AEM_Manual;
+		S.bOverride_AutoExposureBias = true; S.AutoExposureBias = Bias;
+		S.bOverride_AutoExposureApplyPhysicalCameraExposure = true; S.AutoExposureApplyPhysicalCameraExposure = false;
+		V->SetActorLabel(FString::Printf(TEXT("노출 (투사면 흰색 %.0f nit 기준)"), BrightestNits));
+		V->SetFolderPath(Folder);
+		V->Tags.Add(ImportTag);
 	}
 
 	// 무대 조명(스팟·워시 등): 밝기(cd)·각도·색·그림자만. 고보·컷은 아직
