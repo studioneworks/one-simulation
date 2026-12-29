@@ -1,4 +1,4 @@
-# One Simulation 언리얼 플러그인 (윈도우, UE 5.8 기준, 실험 단계)
+# One Simulation 언리얼 플러그인 (윈도우, UE 5.9 기준, 실험 단계)
 
 웹앱에서 계획한 극장·스크린·프로젝터·조명을 언리얼 에디터로 한 번에 불러오고, 프로젝터마다 NDI 영상을 비춥니다.
 편집과 계산(렌즈 고르기, 조도, 리포트)은 웹앱에서 하고, 언리얼은 사실적으로 "보는" 쪽입니다.
@@ -15,12 +15,12 @@
 ## 설치 (한 번만)
 
 필요한 것:
-- Unreal Engine 5.8
-- Visual Studio 2026 (또는 2022 17.14 이상), 워크로드 **C++를 사용한 게임 개발**, Windows SDK 10.0.26100. MSVC 14.51은 UE 5.8이 지원하지 않습니다(Epic 문서).
+- Unreal Engine 5.9 (5.8에서도 빌드되게 맞춰 둠)
+- Visual Studio 2022 17.14 이상(또는 2026), 워크로드 **C++를 사용한 게임 개발**과 **C++를 사용한 데스크톱 개발**, MSVC 14.44 이상(14.51은 미지원), Windows SDK 10.0.22621 이상. VS 2019는 지원하지 않습니다(Epic 문서).
 - NDI Tools(무료, https://ndi.video/tools/). 플러그인은 NDI Runtime DLL을 실행 중에 불러옵니다.
 
 빌드:
-1. `unreal\build-plugin.bat`를 실행합니다. 언리얼이 기본 위치(`C:\Program Files\Epic Games\UE_5.8`)가 아니면 `UE_ROOT` 환경 변수로 설치 폴더를 알려 주세요.
+1. `unreal\build-plugin.bat`를 실행합니다. 언리얼이 기본 위치(`C:\Program Files\Epic Games\UE_5.9`)가 아니면 `UE_ROOT` 환경 변수로 설치 폴더를 알려 주세요.
 2. 성공하면 `unreal\Build\OneSimulation` 폴더가 생깁니다. 이 폴더를 언리얼 프로젝트의 `Plugins` 폴더(없으면 만들기)에 복사합니다.
 3. 에디터를 켜고 **편집 → 플러그인**에서 One Simulation이 켜져 있는지 확인합니다.
 4. 실패하면 `unreal\build-log.txt`를 보내 주세요.
