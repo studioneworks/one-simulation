@@ -31,7 +31,7 @@ namespace
 		L->bUseInverseSquaredFalloff = true;
 		L->IntensityUnits = ELightUnits::Candelas;
 		L->AttenuationRadius = 10000.f;   // 100 m
-		L->SourceRadius = 2.f;            // 렌즈 크기: 그림자가 또렷하다
+		L->SourceRadius = 0.f;            // 점광원: 가상 그림자 지도가 광선당 8번이 아니라 1번만 읽는다(8대+샤막 끊김 해결, PC 실측 하위 1% 37→77 fps)
 		L->SoftSourceRadius = 0.f;
 		L->DisabledBrightness = 0.f;   // 라이트 함수가 꺼질 때 원뿔 전체가 하얗게 켜지지 않게
 		return L;
