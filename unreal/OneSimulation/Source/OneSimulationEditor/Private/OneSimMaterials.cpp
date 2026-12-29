@@ -76,6 +76,9 @@ float v = dot(D, Up.xyz) / z;
 float s = (u - FL) / max(FR - FL, 1e-5);
 float t = (FT - v) / max(FT - FB, 1e-5);
 if (s < 0 || s > 1 || t < 0 || t > 1) return 0;
+// 영상 영역 자르기(넓은 캔버스 하나를 여러 대가 나눠 쓸 때): Crop = (왼쪽, 위, 폭, 높이), 0..1
+s = Crop.x + s * Crop.z;
+t = Crop.y + t * Crop.w;
 float3 c;
 if (YuvW > 0.5)
 {
@@ -114,10 +117,10 @@ UMaterial* OneSimMaterials::ProjectorLightFunction(TArray<UPackage*>& NewPackage
 {
 	if (UMaterial* Old = Find(TEXT("M_OneSimProjectorLF")))
 	{
-		// 이전 버전(UYVY 풀기 없음)이면 그래프를 새로 짠다
+		// 이전 버전(UYVY 풀기·영역 자르기 없음)이면 그래프를 새로 짠다
 		bool bCurrent = false;
 		for (UMaterialExpression* E : Old->GetExpressions())
-			if (const UMaterialExpressionCustom* C = Cast<UMaterialExpressionCustom>(E)) bCurrent |= C->Code.Contains(TEXT("YuvW"));
+			if (const UMaterialExpressionCustom* C = Cast<UMaterialExpressionCustom>(E)) bCurrent |= C->Code.Contains(TEXT("Crop.z"));
 		if (bCurrent) return Old;
 		UMaterialEditingLibrary::DeleteAllMaterialExpressions(Old);
 		ProjectorGraph(Old);
@@ -139,7 +142,7 @@ void OneSimMaterials::ProjectorGraph(UMaterial* M)
 	C->OutputType = CMOT_Float3;
 	C->Code = ProjectionHlsl;
 	C->Inputs.Reset();
-	const TCHAR* InputNames[] = { TEXT("WP"), TEXT("ProjPos"), TEXT("Fwd"), TEXT("Rt"), TEXT("Up"), TEXT("FL"), TEXT("FR"), TEXT("FB"), TEXT("FT"), TEXT("Ch"), TEXT("Mono"), TEXT("Edge"), TEXT("RMax3"), TEXT("YuvW"), TEXT("Tex") };
+	const TCHAR* InputNames[] = { TEXT("WP"), TEXT("ProjPos"), TEXT("Fwd"), TEXT("Rt"), TEXT("Up"), TEXT("FL"), TEXT("FR"), TEXT("FB"), TEXT("FT"), TEXT("Ch"), TEXT("Mono"), TEXT("Edge"), TEXT("RMax3"), TEXT("YuvW"), TEXT("Crop"), TEXT("Tex") };
 	for (const TCHAR* N : InputNames) { FCustomInput In; In.InputName = N; C->Inputs.Add(In); }
 
 	// 월드 위치는 큰 좌표용 형식(LWC)이라 Custom 노드에 넣기 전에 float로 줄인다(극장 크기에서는 정밀도 문제 없음)
@@ -163,7 +166,8 @@ void OneSimMaterials::ProjectorGraph(UMaterial* M)
 	Link(Scalar(M, TEXT("Mono"), 0.f, Y), TEXT("Mono"));
 	Link(Scalar(M, TEXT("Edge"), 0.85f, Y), TEXT("Edge"));
 	Link(Scalar(M, TEXT("RMax3"), 1.f, Y), TEXT("RMax3"));
-	Link(Scalar(M, TEXT("YuvW"), 0.f, Y), TEXT("YuvW"));   // 0이면 RGB 텍스처, 아니면 UYVY 영상의 픽셀 가로 수
+	Link(Scalar(M, TEXT("YuvW"), 0.f, Y), TEXT("YuvW"));
+	Link(Vector(M, TEXT("Crop"), FLinearColor(0, 0, 1, 1), Y), TEXT("Crop"));   // 0이면 RGB 텍스처, 아니면 UYVY 영상의 픽셀 가로 수
 	auto* Tex = Expr<UMaterialExpressionTextureObjectParameter>(M, -500, Y);
 	Tex->ParameterName = TEXT("Video");
 	Tex->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));

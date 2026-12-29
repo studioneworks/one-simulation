@@ -20,7 +20,7 @@ namespace
 {
 	// 라이트 함수 재질의 파라미터 이름(에디터 모듈의 재질 생성 코드와 같아야 한다)
 	const FName PPos(TEXT("ProjPos")), PFwd(TEXT("ProjFwd")), PRight(TEXT("ProjRight")), PUp(TEXT("ProjUp"));
-	const FName PFL(TEXT("FrustumL")), PFR(TEXT("FrustumR")), PFB(TEXT("FrustumB")), PFT(TEXT("FrustumT")), PChannel(TEXT("Channel")), PMono(TEXT("Mono")), PEdge(TEXT("Edge")), PRMax(TEXT("RMax3")), PVideo(TEXT("Video")), PYuvW(TEXT("YuvW"));
+	const FName PFL(TEXT("FrustumL")), PFR(TEXT("FrustumR")), PFB(TEXT("FrustumB")), PFT(TEXT("FrustumT")), PChannel(TEXT("Channel")), PMono(TEXT("Mono")), PEdge(TEXT("Edge")), PRMax(TEXT("RMax3")), PVideo(TEXT("Video")), PYuvW(TEXT("YuvW")), PCrop(TEXT("Crop"));
 
 	USpotLightComponent* MakeLight(AActor* Owner, USceneComponent* Parent, const TCHAR* Name)
 	{
@@ -230,6 +230,9 @@ void AOneSimProjector::ApplySettings()
 			Mids[i]->SetScalarParameterValue(PMono, bMono ? 1.f : 0.f);
 			Mids[i]->SetScalarParameterValue(PEdge, EdgeBrightness);
 			Mids[i]->SetScalarParameterValue(PRMax, (float)RMax3);
+			const double CX = FMath::Clamp(InputRegion.X, 0.0, 1.0), CY = FMath::Clamp(InputRegion.Y, 0.0, 1.0);
+			Mids[i]->SetVectorParameterValue(PCrop, FLinearColor((float)CX, (float)CY,
+				(float)FMath::Clamp(InputRegion.Z, 0.001, FMath::Max(0.001, 1.0 - CX)), (float)FMath::Clamp(InputRegion.W, 0.001, FMath::Max(0.001, 1.0 - CY))));
 		}
 	}
 	Body->SetRelativeLocation(FVector(-BodySize.X * 0.5, 0, 0));

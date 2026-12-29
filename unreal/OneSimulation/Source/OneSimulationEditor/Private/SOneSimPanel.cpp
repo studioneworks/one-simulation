@@ -547,6 +547,59 @@ TSharedRef<SWidget> SOneSimPanel::Details()
 				.Text_Lambda([this]() { return P() ? FText::FromString(P()->InputStatus) : FText::GetEmpty(); })
 			]
 
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				Field(T(TEXT("Region"), TEXT("영상 영역")), SNew(SOneSimCombo)
+					.Options([]()
+					{
+						TArray<FString> O = { TEXT("1/1") };
+						for (int32 N = 2; N <= 6; ++N) for (int32 K = 1; K <= N; ++K) O.Add(FString::Printf(TEXT("%d/%d"), K, N));
+						O.Add(TEXT("custom"));
+						return O;
+					})
+					.Current([this]()
+					{
+						if (!P()) return FString();
+						const FVector4 R = P()->InputRegion;
+						if (FMath::IsNearlyEqual(R.Y, 0.0) && FMath::IsNearlyEqual(R.W, 1.0))
+							for (int32 N = 1; N <= 6; ++N) for (int32 K = 1; K <= N; ++K)
+								if (FMath::IsNearlyEqual(R.Z, 1.0 / N, 1e-4) && FMath::IsNearlyEqual(R.X, (K - 1.0) / N, 1e-4)) return FString::Printf(TEXT("%d/%d"), K, N);
+						return FString(TEXT("custom"));
+					})
+					.Label([](const FString& Id)
+					{
+						if (Id == TEXT("1/1")) return T(TEXT("Whole image"), TEXT("영상 전체"));
+						if (Id == TEXT("custom")) return T(TEXT("Custom (fields below)"), TEXT("직접 입력 (아래 칸)"));
+						int32 K = 0, N = 0;
+						FString A, B; Id.Split(TEXT("/"), &A, &B); K = FCString::Atoi(*A); N = FCString::Atoi(*B);
+						return FText::FromString(FString::Printf(*S(TEXT("Split across %d, part %d (from left)"), TEXT("가로 %d등분 중 %d번째 (왼쪽부터)")), N, K));
+					})
+					.OnPick([this](const FString& Id)
+					{
+						if (Id == TEXT("custom")) return;
+						FString A, B; Id.Split(TEXT("/"), &A, &B);
+						const double K = FCString::Atoi(*A), N = FMath::Max(1, FCString::Atoi(*B));
+						Edit([&](AOneSimProjector& Pr) { Pr.InputRegion = FVector4((K - 1) / N, 0, 1 / N, 1); });
+					}))
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				Field(T(TEXT("X · Y · W · H (%)"), TEXT("X · Y · 폭 · 높이 (%)")),
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0, 0, 4, 0)
+					[ Number([](const AOneSimProjector& A) { return A.InputRegion.X * 100.0; }, [](AOneSimProjector& A, double V) { A.InputRegion.X = V / 100.0; },
+						[]() { return TOptional<double>(0.0); }, []() { return TOptional<double>(100.0); }, 0.5, 1) ]
+					+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0, 0, 4, 0)
+					[ Number([](const AOneSimProjector& A) { return A.InputRegion.Y * 100.0; }, [](AOneSimProjector& A, double V) { A.InputRegion.Y = V / 100.0; },
+						[]() { return TOptional<double>(0.0); }, []() { return TOptional<double>(100.0); }, 0.5, 1) ]
+					+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0, 0, 4, 0)
+					[ Number([](const AOneSimProjector& A) { return A.InputRegion.Z * 100.0; }, [](AOneSimProjector& A, double V) { A.InputRegion.Z = V / 100.0; },
+						[]() { return TOptional<double>(0.1); }, []() { return TOptional<double>(100.0); }, 0.5, 1) ]
+					+ SHorizontalBox::Slot().FillWidth(1.f)
+					[ Number([](const AOneSimProjector& A) { return A.InputRegion.W * 100.0; }, [](AOneSimProjector& A, double V) { A.InputRegion.W = V / 100.0; },
+						[]() { return TOptional<double>(0.1); }, []() { return TOptional<double>(100.0); }, 0.5, 1) ])
+			]
+
 			// ── 위치 ──
 			+ SVerticalBox::Slot().AutoHeight() [ Section(T(TEXT("Position (m) & aim (deg)"), TEXT("위치 (m) · 방향 (도)"))) ]
 			+ SVerticalBox::Slot().AutoHeight()

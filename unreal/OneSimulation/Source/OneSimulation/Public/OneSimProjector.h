@@ -50,6 +50,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Input")
 	TObjectPtr<UTexture> InputTexture;
 
+	/** Part of the input to project, 0..1: X left, Y top, Z width, W height. Use it when one wide NDI canvas feeds several projectors */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Input")
+	FVector4 InputRegion = FVector4(0, 0, 1, 1);
+
 	/** Connection status */
 	UPROPERTY(VisibleAnywhere, Transient, Category = "One Simulation|Input")
 	FString InputStatus;
