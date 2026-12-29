@@ -121,6 +121,7 @@ TArray<FString> FOneSimNdi::FindSources(uint32 WaitMs)
 	if (bFirst && WaitMs) FindWait(Finder, WaitMs);   // 목록은 백그라운드에서 쌓이므로 다시 기다리지 않는다(창이 0.3초 멈추던 문제)
 	uint32 N = 0;
 	const FSource* List = FindGetSources(Finder, &N);
+	Urls.Reset();   // 지금 보이는 소스만: 송출 프로그램을 다시 켜면 주소(포트)가 바뀐다
 	for (uint32 i = 0; List && i < FMath::Min<uint32>(N, 64); ++i)
 	{
 		if (!List[i].Name) continue;
@@ -168,14 +169,9 @@ FString FOneSimNdiReceiver::Status() const
 
 FString FOneSimNdi::UrlFor(const FString& Name)
 {
-	{
-		FScopeLock L(&FinderLock);
-		if (const FString* U = Urls.Find(Name)) return *U;
-	}
-	FindSources(0);   // 기다리지 않고 지금까지 찾은 목록만
+	FindSources(0);   // 기다리지 않고 지금 보이는 목록을 새로 읽는다
 	FScopeLock L(&FinderLock);
-	const FString* U = Urls.Find(Name);
-	return U ? *U : FString();
+	return Urls.FindRef(Name);
 }
 
 uint32 FOneSimNdiReceiver::Run()
@@ -188,27 +184,57 @@ uint32 FOneSimNdiReceiver::Run()
 		return 1;
 	}
 	const FTCHARToUTF8 Name(*Source);
-	const FString UrlStr = Api->UrlFor(Source);
-	const FTCHARToUTF8 Url(*UrlStr);
 	const FTCHARToUTF8 RecvName(TEXT("One Simulation (Unreal)"));
-	FOneSimNdi::FRecvCreateV3 Cfg;
-	Cfg.Source = { Name.Get(), UrlStr.IsEmpty() ? nullptr : Url.Get() };   // 주소를 알면 같이(UE 5.7·5.8에서 첫 화면 약 4초 늦던 문제)
-	Cfg.ColorFormat = bYuvWanted ? RecvColorUyvyBgra : RecvColorBgrxBgra;
-	Cfg.Bandwidth = RecvBandwidthHighest;
-	Cfg.bAllowVideoFields = false;
-	Cfg.RecvName = RecvName.Get();
-	void* Recv = Api->RecvCreate(&Cfg);
+	// 주소를 같이 넘기면 NDI가 이름으로 다시 찾지 않아 첫 화면이 빨리 뜬다(UE 5.7·5.8에서 약 4초 → 0.6초 이내).
+	// 창을 열자마자 고르면 아직 목록에 없을 수 있어 최대 1.5초까지 0.05초마다 다시 찾는다
+	FString UrlStr = Api->UrlFor(Source);
+	for (int32 i = 0; i < 30 && UrlStr.IsEmpty() && !bStop; ++i)
+	{
+		FPlatformProcess::Sleep(0.05f);
+		UrlStr = Api->UrlFor(Source);
+	}
+	auto Connect = [&](const FString& U) -> void*
+	{
+		const FTCHARToUTF8 Url(*U);
+		FOneSimNdi::FRecvCreateV3 Cfg;
+		Cfg.Source = { Name.Get(), U.IsEmpty() ? nullptr : Url.Get() };
+		Cfg.ColorFormat = bYuvWanted ? RecvColorUyvyBgra : RecvColorBgrxBgra;
+		Cfg.Bandwidth = RecvBandwidthHighest;
+		Cfg.bAllowVideoFields = false;
+		Cfg.RecvName = RecvName.Get();
+		return Api->RecvCreate(&Cfg);
+	};
+	void* Recv = Connect(UrlStr);
 	if (!Recv)
 	{
 		FScopeLock L(&Lock);
 		State = TEXT("NDI 수신기를 만들지 못했습니다");
 		return 1;
 	}
+	double NextUrlCheck = FPlatformTime::Seconds() + 2.0;
 	TArray<uint8> Back;
 	while (!bStop)
 	{
 		FOneSimNdi::FVideoFrameV2 F;
 		FMemory::Memzero(F);
+		// 송출 프로그램을 다시 켜면 주소(포트)가 바뀌고, 옛 주소를 다른 NDI 송출이 차지하면 그 영상을 계속 받는다.
+		// 2초마다 지금 주소를 확인해 바뀌었으면 새 주소로 다시 연결한다
+		if (FPlatformTime::Seconds() >= NextUrlCheck)
+		{
+			NextUrlCheck = FPlatformTime::Seconds() + 2.0;
+			const FString Now = Api->UrlFor(Source);
+			if (!Now.IsEmpty() && Now != UrlStr)
+			{
+				if (void* R2 = Connect(Now))
+				{
+					Api->RecvDestroy(Recv);
+					Recv = R2;
+					UrlStr = Now;
+					FScopeLock L(&Lock);
+					State = TEXT("주소가 바뀌어 다시 연결");
+				}
+			}
+		}
 		const int32 Type = Api->RecvCapture(Recv, &F, nullptr, nullptr, 100);
 		if (Type == FrameTypeError)
 		{
