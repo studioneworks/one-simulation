@@ -1,0 +1,316 @@
+#include "OneSimImporter.h"
+#include "OneSimGlb.h"
+#include "OneSimMaterials.h"
+#include "OneSimProjector.h"
+#include "OneSimNdi.h"
+
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Components/SpotLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "DesktopPlatformModule.h"
+#include "Editor.h"
+#include "Engine/SpotLight.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "EngineUtils.h"
+#include "FileHelpers.h"
+#include "Framework/Application/SlateApplication.h"
+#include "IDesktopPlatform.h"
+#include "Materials/MaterialInstanceConstant.h"
+#include "Misc/MessageDialog.h"
+#include "Misc/PackageName.h"
+#include "ObjectTools.h"
+#include "Misc/Paths.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "ScopedTransaction.h"
+#include "StaticMeshAttributes.h"
+#include "UObject/Package.h"
+
+#define LOCTEXT_NAMESPACE "OneSimImporter"
+
+namespace
+{
+	const FName ImportTag(TEXT("OneSimulation"));
+
+	FString SafeName(const FString& In)
+	{
+		FString S = ObjectTools::SanitizeObjectName(In);   // 한글은 남기고 경로에 못 쓰는 글자만 바꾼다
+		S.ReplaceInline(TEXT(" "), TEXT("_"));
+		return S.IsEmpty() ? TEXT("OneSim") : S.Left(48);
+	}
+
+	/** 같은 이름 에셋이 있으면 _2, _3…을 붙인 새 패키지 경로 */
+	FString UniquePackage(const FString& Dir, const FString& Base)
+	{
+		FString Name = Base;
+		for (int32 i = 2; FPackageName::DoesPackageExist(Dir + Name) || FindPackage(nullptr, *(Dir + Name)); ++i) Name = FString::Printf(TEXT("%s_%d"), *Base, i);
+		return Dir + Name;
+	}
+
+	FLinearColor HexColor(const FString& Hex)
+	{
+		const FColor C = FColor::FromHex(Hex);
+		return FLinearColor::FromSRGBColor(C);
+	}
+
+	FVector ReadVec(const TSharedPtr<FJsonObject>& O, const TCHAR* Field, bool bDir)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* A;
+		if (!O->TryGetArrayField(Field, A) || A->Num() != 3) return FVector::ZeroVector;
+		const double X = (*A)[0]->AsNumber(), Y = (*A)[1]->AsNumber(), Z = (*A)[2]->AsNumber();
+		return bDir ? OneSimDirToUE(X, Y, Z) : OneSimToUE(X, Y, Z);
+	}
+
+	UMaterialInstanceConstant* MakeMaterialInstance(const FOneSimGlbMaterial& G, int32 Index, const FString& Dir, UMaterial* Opaque, UMaterial* Translucent, TArray<UPackage*>& Pkgs)
+	{
+		const FString Path = UniquePackage(Dir, FString::Printf(TEXT("MI_OneSim_%d"), Index));
+		UPackage* Pkg = CreatePackage(*Path);
+		UMaterialInstanceConstant* MI = NewObject<UMaterialInstanceConstant>(Pkg, *FPackageName::GetShortName(Path), RF_Public | RF_Standalone | RF_Transactional);
+		MI->SetParentEditorOnly(G.bBlend ? Translucent : Opaque);
+		MI->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(TEXT("BaseColor")), FLinearColor(G.BaseColor.R, G.BaseColor.G, G.BaseColor.B, 1.f));
+		MI->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Roughness")), G.Roughness);
+		MI->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Metallic")), G.Metallic);
+		MI->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Emissive")), G.Emissive);
+		if (G.bBlend) MI->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Opacity")), G.BaseColor.A);
+		MI->PostEditChange();
+		FAssetRegistryModule::AssetCreated(MI);
+		Pkgs.Add(Pkg);
+		return MI;
+	}
+
+	UStaticMesh* MakeMesh(const FOneSimGlbNode& N, const FString& Dir, const TArray<UMaterialInstanceConstant*>& Mats, UMaterialInterface* Fallback, TArray<UPackage*>& Pkgs)
+	{
+		FMeshDescription MD;
+		FStaticMeshAttributes Attr(MD);
+		Attr.Register();
+		TVertexAttributesRef<FVector3f> Positions = Attr.GetVertexPositions();
+		TVertexInstanceAttributesRef<FVector3f> Normals = Attr.GetVertexInstanceNormals();
+		TVertexInstanceAttributesRef<FVector2f> UVs = Attr.GetVertexInstanceUVs();
+		UVs.SetNumChannels(1);
+		TPolygonGroupAttributesRef<FName> SlotNames = Attr.GetPolygonGroupMaterialSlotNames();
+
+		TArray<FStaticMaterial> Slots;
+		bool bNeedNormals = false;
+		for (int32 p = 0; p < N.Primitives.Num(); ++p)
+		{
+			const FOneSimGlbPrimitive& Prim = N.Primitives[p];
+			const FPolygonGroupID G = MD.CreatePolygonGroup();
+			const FName Slot(*FString::Printf(TEXT("Slot%d"), p));
+			SlotNames[G] = Slot;
+			UMaterialInterface* M = Mats.IsValidIndex(Prim.Material) && Mats[Prim.Material] ? (UMaterialInterface*)Mats[Prim.Material] : Fallback;
+			Slots.Add(FStaticMaterial(M, Slot, Slot));
+
+			TArray<FVertexInstanceID> Inst;
+			Inst.SetNumUninitialized(Prim.Positions.Num());
+			for (int32 v = 0; v < Prim.Positions.Num(); ++v)
+			{
+				const FVector3f& P = Prim.Positions[v];
+				const FVertexID V = MD.CreateVertex();
+				Positions[V] = FVector3f(OneSimToUE(P.X, P.Y, P.Z));
+				const FVertexInstanceID I = MD.CreateVertexInstance(V);
+				if (Prim.Normals.Num() == Prim.Positions.Num())
+				{
+					const FVector3f& Nn = Prim.Normals[v];
+					Normals[I] = FVector3f(OneSimDirToUE(Nn.X, Nn.Y, Nn.Z));
+				}
+				else bNeedNormals = true;
+				UVs.Set(I, 0, FVector2f::ZeroVector);
+				Inst[v] = I;
+			}
+			// 오른손 → 왼손 변환(행렬식 −1)으로 감기 방향이 뒤집히므로 두 점을 바꿔 앞면을 유지한다
+			for (int32 t = 0; t + 2 < Prim.Indices.Num(); t += 3)
+			{
+				const FVertexInstanceID Tri[3] = { Inst[Prim.Indices[t]], Inst[Prim.Indices[t + 2]], Inst[Prim.Indices[t + 1]] };
+				if (Tri[0] == Tri[1] || Tri[1] == Tri[2] || Tri[0] == Tri[2]) continue;
+				MD.CreateTriangle(G, MakeArrayView(Tri));
+			}
+		}
+
+		const FString Path = UniquePackage(Dir, FString::Printf(TEXT("SM_%s"), *SafeName(N.Name)));
+		UPackage* Pkg = CreatePackage(*Path);
+		UStaticMesh* SM = NewObject<UStaticMesh>(Pkg, *FPackageName::GetShortName(Path), RF_Public | RF_Standalone | RF_Transactional);
+		SM->GetStaticMaterials() = Slots;
+		FStaticMeshSourceModel& Src = SM->AddSourceModel();
+		Src.BuildSettings.bRecomputeNormals = bNeedNormals;
+		Src.BuildSettings.bRecomputeTangents = true;
+		Src.BuildSettings.bGenerateLightmapUVs = false;   // 무버블 조명 + 루멘 기준: 라이트맵을 굽지 않는다
+		Src.BuildSettings.bRemoveDegenerates = true;
+		SM->CreateMeshDescription(0, MoveTemp(MD));
+		SM->CommitMeshDescription(0);
+		SM->CreateBodySetup();
+		SM->GetBodySetup()->CollisionTraceFlag = CTF_UseComplexAsSimple;   // 투사 범위 선이 정확한 면에 닿게
+		SM->Build(false);
+		SM->PostEditChange();
+		FAssetRegistryModule::AssetCreated(SM);
+		Pkgs.Add(Pkg);
+		return SM;
+	}
+}
+
+void OneSimImporter::ImportWithDialog()
+{
+	IDesktopPlatform* DP = FDesktopPlatformModule::Get();
+	if (!DP) return;
+	TArray<FString> Files;
+	const void* Parent = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
+	if (!DP->OpenFileDialog(Parent, TEXT("One Simulation 파일 불러오기"), FPaths::GetPath(FPaths::ProjectDir()), TEXT(""),
+		TEXT("One Simulation 언리얼 내보내기 (*.glb)|*.glb"), EFileDialogFlags::None, Files) || Files.Num() == 0) return;
+	FString Msg;
+	const bool bOk = Import(Files[0], Msg);
+	FMessageDialog::Open(EAppMsgType::Ok, FText::FromString(Msg), bOk ? LOCTEXT("Done", "One Simulation") : LOCTEXT("Fail", "One Simulation 불러오기 실패"));
+}
+
+bool OneSimImporter::Import(const FString& Path, FString& OutMessage)
+{
+	FOneSimGlb Glb;
+	FString Err;
+	if (!Glb.Load(Path, Err)) { OutMessage = Err; return false; }
+	FString Format;
+	if (!Glb.SceneExtras.IsValid() || !Glb.SceneExtras->TryGetStringField(TEXT("format"), Format) || Format != TEXT("one-simulation/unreal"))
+	{
+		OutMessage = TEXT("One Simulation에서 \"언리얼로 내보내기\"로 만든 .glb가 아닙니다. (일반 GLB는 언리얼의 기본 가져오기를 쓰세요.)");
+		return false;
+	}
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	if (!World) { OutMessage = TEXT("열린 레벨이 없습니다."); return false; }
+
+	FString Project = TEXT("OneSim");
+	Glb.SceneExtras->TryGetStringField(TEXT("project"), Project);
+	const FString Safe = SafeName(Project);
+	const FName Folder(*(TEXT("OneSimulation/") + Project));
+
+	// 이 프로젝트를 전에 불러온 액터가 있으면 지우고 다시 놓을지 묻는다
+	TArray<AActor*> Old;
+	for (TActorIterator<AActor> It(World); It; ++It) if (It->Tags.Contains(ImportTag) && It->GetFolderPath() == Folder) Old.Add(*It);
+	if (Old.Num())
+	{
+		const EAppReturnType::Type R = FMessageDialog::Open(EAppMsgType::YesNoCancel,
+			FText::FromString(FString::Printf(TEXT("이 레벨에 \"%s\"를 전에 불러온 액터가 %d개 있습니다.\n\n예: 지우고 새로 놓기\n아니요: 그대로 두고 하나 더 놓기"), *Project, Old.Num())));
+		if (R == EAppReturnType::Cancel) { OutMessage = TEXT("취소했습니다."); return false; }
+		if (R == EAppReturnType::Yes) for (AActor* A : Old) World->EditorDestroyActor(A, true);
+	}
+
+	FScopedTransaction Tx(LOCTEXT("Import", "One Simulation 불러오기"));
+	TArray<UPackage*> Pkgs;
+	UMaterial* Opaque = OneSimMaterials::Surface(Pkgs);
+	UMaterial* Translucent = OneSimMaterials::SurfaceTranslucent(Pkgs);
+	UMaterial* LightFn = OneSimMaterials::ProjectorLightFunction(Pkgs);
+
+	const FString Dir = FString::Printf(TEXT("/Game/OneSimulation/%s/"), *Safe);
+	TArray<UMaterialInstanceConstant*> Mats;
+	for (int32 i = 0; i < Glb.Materials.Num(); ++i) Mats.Add(MakeMaterialInstance(Glb.Materials[i], i, Dir + TEXT("Materials/"), Opaque, Translucent, Pkgs));
+
+	int32 Meshes = 0;
+	for (const FOneSimGlbNode& N : Glb.Nodes)
+	{
+		UStaticMesh* SM = MakeMesh(N, Dir + TEXT("Meshes/"), Mats, Opaque, Pkgs);
+		AStaticMeshActor* A = World->SpawnActor<AStaticMeshActor>(FVector::ZeroVector, FRotator::ZeroRotator);
+		A->GetStaticMeshComponent()->SetStaticMesh(SM);
+		A->SetActorLabel(N.Name.IsEmpty() ? TEXT("OneSim 메시") : N.Name);
+		A->SetFolderPath(Folder);
+		A->Tags.Add(ImportTag);
+		++Meshes;
+	}
+
+	// 프로젝터
+	int32 Projectors = 0;
+	TArray<FString> Ndi;
+	const TArray<TSharedPtr<FJsonValue>>* PJ;
+	if (Glb.SceneExtras->TryGetArrayField(TEXT("projectors"), PJ))
+	{
+		for (const TSharedPtr<FJsonValue>& V : *PJ)
+		{
+			const TSharedPtr<FJsonObject> P = V->AsObject();
+			const FVector Loc = ReadVec(P, TEXT("position"), false), Fwd = ReadVec(P, TEXT("forward"), true), Up = ReadVec(P, TEXT("up"), true);
+			const FRotator Rot = FRotationMatrix::MakeFromXZ(Fwd, Up).Rotator();
+			AOneSimProjector* A = World->SpawnActor<AOneSimProjector>(Loc, Rot);
+			if (!A) continue;
+			const TSharedPtr<FJsonObject>* Fr;
+			if (P->TryGetObjectField(TEXT("frustum"), Fr))
+				A->Frustum = FVector4((*Fr)->GetNumberField(TEXT("left")), (*Fr)->GetNumberField(TEXT("right")), (*Fr)->GetNumberField(TEXT("bottom")), (*Fr)->GetNumberField(TEXT("top")));
+			const TArray<TSharedPtr<FJsonValue>>* Res;
+			if (P->TryGetArrayField(TEXT("resolution"), Res) && Res->Num() == 2) A->Resolution = FIntPoint((int32)(*Res)[0]->AsNumber(), (int32)(*Res)[1]->AsNumber());
+			const TArray<TSharedPtr<FJsonValue>>* Body;
+			if (P->TryGetArrayField(TEXT("body"), Body) && Body->Num() == 3)   // 폭·높이·깊이(m) → X 깊이, Y 폭, Z 높이(cm)
+				A->BodySize = FVector((*Body)[2]->AsNumber(), (*Body)[0]->AsNumber(), (*Body)[1]->AsNumber()) * 100.0;
+			double D;
+			if (P->TryGetNumberField(TEXT("lumens"), D)) A->Lumens = D;
+			if (P->TryGetNumberField(TEXT("edge"), D)) A->EdgeBrightness = D;
+			FString S;
+			if (P->TryGetStringField(TEXT("color"), S)) A->FrustumColor = HexColor(S);
+			if (P->TryGetStringField(TEXT("model"), S)) A->ModelName = S;
+			if (P->TryGetStringField(TEXT("lens"), S)) A->LensName = S;
+			if (P->TryGetStringField(TEXT("id"), S)) A->OneSimId = S;
+			const TSharedPtr<FJsonObject>* In;
+			FString Kind;
+			if (P->TryGetObjectField(TEXT("input"), In) && (*In)->TryGetStringField(TEXT("kind"), Kind) && Kind == TEXT("ndi") && (*In)->TryGetStringField(TEXT("name"), S))
+			{
+				A->NdiSource = S;
+				Ndi.Add(S);
+			}
+			bool bVisible = true;
+			P->TryGetBoolField(TEXT("visible"), bVisible);
+			A->SetIsTemporarilyHiddenInEditor(!bVisible);
+			A->SetActorHiddenInGame(!bVisible);
+			A->LightFunctionMaterial = LightFn;
+			FString Name = TEXT("프로젝터");
+			P->TryGetStringField(TEXT("name"), Name);
+			A->SetActorLabel(Name);
+			A->SetFolderPath(Folder);
+			A->Tags.Add(ImportTag);
+			A->ApplySettings();
+			++Projectors;
+		}
+	}
+
+	// 무대 조명(스팟·워시 등): 밝기(cd)·각도·색·그림자만. 고보·컷은 아직
+	int32 Lights = 0;
+	const TArray<TSharedPtr<FJsonValue>>* LJ;
+	if (Glb.SceneExtras->TryGetArrayField(TEXT("lights"), LJ))
+	{
+		for (const TSharedPtr<FJsonValue>& V : *LJ)
+		{
+			const TSharedPtr<FJsonObject> L = V->AsObject();
+			const FVector Loc = ReadVec(L, TEXT("position"), false), Fwd = ReadVec(L, TEXT("forward"), true);
+			ASpotLight* A = World->SpawnActor<ASpotLight>(Loc, Fwd.Rotation());
+			if (!A) continue;
+			USpotLightComponent* C = A->SpotLightComponent;
+			C->SetMobility(EComponentMobility::Movable);
+			double Angle = 20, Soft = 0.2, Cd = 1000;
+			L->TryGetNumberField(TEXT("angle"), Angle);
+			L->TryGetNumberField(TEXT("soft"), Soft);
+			L->TryGetNumberField(TEXT("candela"), Cd);
+			C->SetIntensityUnits(ELightUnits::Candelas);
+			C->SetIntensity((float)Cd);
+			C->SetOuterConeAngle((float)FMath::Min(80.0, Angle * 0.5));
+			C->SetInnerConeAngle((float)FMath::Min(80.0, Angle * 0.5) * (float)FMath::Clamp(1.0 - Soft, 0.0, 1.0));
+			C->SetAttenuationRadius(6000.f);
+			FString S;
+			if (L->TryGetStringField(TEXT("color"), S)) C->SetLightColor(HexColor(S), false);
+			bool bShadow = true, bVisible = true;
+			L->TryGetBoolField(TEXT("shadow"), bShadow);
+			L->TryGetBoolField(TEXT("visible"), bVisible);
+			C->SetCastShadows(bShadow);
+			C->SetVisibility(bVisible);
+			FString Name = TEXT("조명");
+			L->TryGetStringField(TEXT("name"), Name);
+			A->SetActorLabel(Name);
+			A->SetFolderPath(Folder);
+			A->Tags.Add(ImportTag);
+			++Lights;
+		}
+	}
+
+	// 새로 만든 재질·메시 에셋을 저장(레벨은 사용자가 저장)
+	for (UPackage* P : Pkgs) P->MarkPackageDirty();
+	UEditorLoadingAndSavingUtils::SavePackages(Pkgs, true);
+
+	OutMessage = FString::Printf(TEXT("\"%s\"를 불러왔습니다.\n메시 %d개, 프로젝터 %d대, 조명 %d개.\n에셋 위치: %s\n월드 아웃라이너 폴더: %s"),
+		*Project, Meshes, Projectors, Lights, *Dir, *Folder.ToString());
+	if (Ndi.Num()) OutMessage += FString::Printf(TEXT("\n\nNDI 소스 %d개를 프로젝터에 연결했습니다: %s"), Ndi.Num(), *FString::Join(Ndi, TEXT(", ")));
+	else OutMessage += TEXT("\n\n프로젝터는 테스트 패턴을 비춥니다. 디테일 패널의 \"NDI 소스 찾기\"로 영상을 연결하세요.");
+	if (!FOneSimNdi::Get()) OutMessage += TEXT("\n\n※ ") + FOneSimNdi::Error();
+	return true;
+}
+
+#undef LOCTEXT_NAMESPACE

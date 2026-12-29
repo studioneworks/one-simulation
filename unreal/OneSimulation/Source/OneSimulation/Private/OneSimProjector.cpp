@@ -1,0 +1,277 @@
+#include "OneSimProjector.h"
+#include "OneSimNdi.h"
+#include "Components/SpotLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
+#include "Engine/World.h"
+#include "DrawDebugHelpers.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "UObject/ConstructorHelpers.h"
+#include "TextureResource.h"
+
+const TCHAR* AOneSimProjector::LightFunctionPath = TEXT("/Game/OneSimulation/Materials/M_OneSimProjectorLF.M_OneSimProjectorLF");
+
+namespace
+{
+	// 라이트 함수 재질의 파라미터 이름(에디터 모듈의 재질 생성 코드와 같아야 한다)
+	const FName PPos(TEXT("ProjPos")), PFwd(TEXT("ProjFwd")), PRight(TEXT("ProjRight")), PUp(TEXT("ProjUp"));
+	const FName PFL(TEXT("FrustumL")), PFR(TEXT("FrustumR")), PFB(TEXT("FrustumB")), PFT(TEXT("FrustumT")), PChannel(TEXT("Channel")), PMono(TEXT("Mono")), PEdge(TEXT("Edge")), PRMax(TEXT("RMax3")), PVideo(TEXT("Video"));
+
+	USpotLightComponent* MakeLight(AActor* Owner, USceneComponent* Parent, const TCHAR* Name)
+	{
+		USpotLightComponent* L = Owner->CreateDefaultSubobject<USpotLightComponent>(Name);
+		L->SetupAttachment(Parent);
+		L->SetMobility(EComponentMobility::Movable);
+		L->bUseInverseSquaredFalloff = true;
+		L->IntensityUnits = ELightUnits::Candelas;
+		L->AttenuationRadius = 10000.f;   // 100 m
+		L->SourceRadius = 2.f;            // 렌즈 크기: 그림자가 또렷하다
+		L->SoftSourceRadius = 0.f;
+		L->LightFunctionDisabledBrightness = 0.f;   // 라이트 함수가 꺼질 때 원뿔 전체가 하얗게 켜지지 않게
+		return L;
+	}
+}
+
+AOneSimProjector::AOneSimProjector()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = true;
+
+	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	SetRootComponent(Root);
+	Root->SetMobility(EComponentMobility::Movable);
+
+	Body = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Body"));
+	Body->SetupAttachment(Root);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (Cube.Succeeded()) Body->SetStaticMesh(Cube.Object);
+	// 렌즈가 본체 안(앞면)에 있으므로 본체가 자기 빛을 가리면 안 된다
+	Body->SetCastShadow(false);
+	Body->bAffectDistanceFieldLighting = false;
+	Body->bAffectDynamicIndirectLighting = false;
+	Body->bVisibleInRayTracing = false;
+	Body->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+
+	LightR = MakeLight(this, Root, TEXT("LightR"));
+	LightG = MakeLight(this, Root, TEXT("LightG"));
+	LightB = MakeLight(this, Root, TEXT("LightB"));
+}
+
+void AOneSimProjector::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+	ApplySettings();
+}
+
+#if WITH_EDITOR
+void AOneSimProjector::PostEditChangeProperty(FPropertyChangedEvent& E)
+{
+	Super::PostEditChangeProperty(E);
+	if (E.GetPropertyName() == GET_MEMBER_NAME_CHECKED(AOneSimProjector, NdiSource)) Receiver.Reset();
+	ApplySettings();
+}
+#endif
+
+void AOneSimProjector::EnsureMids()
+{
+	if (!LightFunctionMaterial) LightFunctionMaterial = LoadObject<UMaterialInterface>(nullptr, LightFunctionPath);
+	if (!LightFunctionMaterial) return;
+	if (Mids.Num() == 3 && Mids[0] && Mids[0]->Parent == LightFunctionMaterial) return;
+	Mids.Reset();
+	USpotLightComponent* Lights[3] = { LightR, LightG, LightB };
+	for (int32 i = 0; i < 3; ++i)
+	{
+		UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(LightFunctionMaterial, this);
+		Mids.Add(M);
+		Lights[i]->SetLightFunctionMaterial(M);
+	}
+	BoundTexture = nullptr;
+}
+
+void AOneSimProjector::ApplySettings()
+{
+	EnsureMids();
+	const double L = Frustum.X, R = Frustum.Y, B = Frustum.Z, T = Frustum.W;
+	const double W = FMath::Max(1e-4, R - L), H = FMath::Max(1e-4, T - B);
+	// 원뿔은 비대칭 화면의 네 모서리를 모두 덮게, 광도는 모서리까지 평면 위 조도가 고르게(라이트 함수가 (r/rMax)³을 곱한다)
+	double MaxTan2 = 0;
+	for (double U : { L, R }) for (double V : { B, T }) MaxTan2 = FMath::Max(MaxTan2, U * U + V * V);
+	const double Half = FMath::RadiansToDegrees(FMath::Atan(FMath::Sqrt(MaxTan2)));
+	if (Half + 1.0 > 80.0)
+	{
+		UE_LOG(LogOneSim, Warning, TEXT("%s: 투사 각이 너무 넓어(반각 %.1f°) 스포트라이트 최대 80°에서 화면 가장자리가 잘립니다."), *GetActorNameOrLabel(), Half);
+	}
+	const float Cone = (float)FMath::Min(80.0, Half + 1.0);
+	const double RMax3 = FMath::Pow(1.0 + MaxTan2, 1.5);
+	const float Candela = (float)(Lumens * BrightnessScale / (W * H) * RMax3);
+
+	const bool bMono = ColorMode == EOneSimColorMode::Mono;
+	USpotLightComponent* Lights[3] = { LightR, LightG, LightB };
+	const FLinearColor Colors[3] = { bMono ? FLinearColor::White : FLinearColor(1, 0, 0), FLinearColor(0, 1, 0), FLinearColor(0, 0, 1) };
+	for (int32 i = 0; i < 3; ++i)
+	{
+		USpotLightComponent* Li = Lights[i];
+		const bool bOn = i == 0 || !bMono;
+		Li->SetVisibility(bOn);
+		Li->SetLightColor(Colors[i], false);   // 선형 색 그대로
+		Li->SetIntensityUnits(ELightUnits::Candelas);
+		Li->SetIntensity(Candela);
+		Li->SetInnerConeAngle(Cone);
+		Li->SetOuterConeAngle(Cone);
+		Li->SetCastShadows(bCastShadows);
+		Li->SetIndirectLightingIntensity(IndirectIntensity);
+		if (Mids.IsValidIndex(i) && Mids[i])
+		{
+			Mids[i]->SetScalarParameterValue(PFL, (float)L); Mids[i]->SetScalarParameterValue(PFR, (float)R);
+			Mids[i]->SetScalarParameterValue(PFB, (float)B); Mids[i]->SetScalarParameterValue(PFT, (float)T);
+			Mids[i]->SetVectorParameterValue(PChannel, FLinearColor(i == 0, i == 1, i == 2, 0));
+			Mids[i]->SetScalarParameterValue(PMono, bMono ? 1.f : 0.f);
+			Mids[i]->SetScalarParameterValue(PEdge, EdgeBrightness);
+			Mids[i]->SetScalarParameterValue(PRMax, (float)RMax3);
+		}
+	}
+	Body->SetRelativeLocation(FVector(-BodySize.X * 0.5, 0, 0));
+	Body->SetRelativeScale3D(BodySize / 100.0);
+}
+
+UTexture2D* AOneSimProjector::Pattern()
+{
+	if (PatternTexture) return PatternTexture;
+	// 테스트 패턴: 16×10 격자 + 컬러 바 + 원 + 대각선 + 테두리(웹앱의 테스트 패턴과 같은 구성)
+	const int32 PW = 1600, PH = 1000;
+	TArray<FColor> Px;
+	Px.SetNumUninitialized(PW * PH);
+	const FColor Bars[8] = { FColor::White, FColor::Yellow, FColor::Cyan, FColor::Green, FColor::Magenta, FColor::Red, FColor::Blue, FColor::Black };
+	for (int32 Y = 0; Y < PH; ++Y)
+	{
+		for (int32 X = 0; X < PW; ++X)
+		{
+			const float Hue = 10.f + 300.f * X / PW;
+			FColor C = FLinearColor::MakeFromHSV8((uint8)(Hue / 360.f * 255.f), 170, 200).ToFColor(false);
+			const int32 Cell = PW / 16;
+			const bool bGrid = (X % Cell) < 2 || (Y % (PH / 10)) < 2;
+			const float Dx = X - PW * 0.5f, Dy = Y - PH * 0.5f, Rr = FMath::Sqrt(Dx * Dx + Dy * Dy);
+			const bool bCircle = FMath::Abs(Rr - PH * 0.4f) < 2.f;
+			const bool bDiag = FMath::Abs(X * PH - Y * PW) < PW * 2 || FMath::Abs((PW - X) * PH - Y * PW) < PW * 2;
+			const bool bBorder = X < 8 || Y < 8 || X >= PW - 8 || Y >= PH - 8;
+			const int32 Bar = X / Cell - 4;
+			if (Bar >= 0 && Bar < 8 && FMath::Abs(Y - PH / 2) < PH / 20) C = Bars[Bar];
+			if (bGrid || bCircle || bDiag || bBorder) C = FColor::White;
+			Px[Y * PW + X] = C;
+		}
+	}
+	PatternTexture = UTexture2D::CreateTransient(PW, PH, PF_B8G8R8A8);
+	PatternTexture->SRGB = true;
+	void* Dst = PatternTexture->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE);
+	FMemory::Memcpy(Dst, Px.GetData(), Px.Num() * 4);
+	PatternTexture->GetPlatformData()->Mips[0].BulkData.Unlock();
+	PatternTexture->UpdateResource();
+	return PatternTexture;
+}
+
+void AOneSimProjector::BindTexture(UTexture* Tex)
+{
+	if (Tex == BoundTexture) return;
+	for (UMaterialInstanceDynamic* M : Mids) if (M) M->SetTextureParameterValue(PVideo, Tex);
+	BoundTexture = Tex;
+}
+
+void AOneSimProjector::PumpNdi()
+{
+	if (NdiSource.IsEmpty())
+	{
+		Receiver.Reset();
+		InputStatus = InputTexture ? TEXT("텍스처") : TEXT("테스트 패턴");
+		BindTexture(InputTexture ? InputTexture.Get() : Pattern());
+		return;
+	}
+	if (!Receiver || Receiver->SourceName() != NdiSource) Receiver = MakeUnique<FOneSimNdiReceiver>(NdiSource);
+	InputStatus = Receiver->Status();
+	int32 FW = 0, FH = 0;
+	if (!Receiver->TakeFrame(FrameBuf, FW, FH))
+	{
+		BindTexture(NdiTexture ? static_cast<UTexture*>(NdiTexture.Get()) : static_cast<UTexture*>(Pattern()));
+		return;
+	}
+	if (!NdiTexture || NdiTexture->GetSizeX() != FW || NdiTexture->GetSizeY() != FH)
+	{
+		NdiTexture = UTexture2D::CreateTransient(FW, FH, PF_B8G8R8A8);
+		NdiTexture->SRGB = true;
+		NdiTexture->Filter = TF_Bilinear;
+		NdiTexture->UpdateResource();
+	}
+	// 프레임 버퍼를 렌더 스레드로 넘기고(복사 없음) 다 쓰면 지운다
+	TArray<uint8>* Owned = new TArray<uint8>(MoveTemp(FrameBuf));
+	FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(0, 0, 0, 0, FW, FH);
+	NdiTexture->UpdateTextureRegions(0, 1, Region, FW * 4, 4, Owned->GetData(),
+		[Owned](uint8*, const FUpdateTextureRegion2D* R) { delete Owned; delete R; });
+	BindTexture(NdiTexture);
+}
+
+void AOneSimProjector::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (Mids.Num() != 3) EnsureMids();
+	PumpNdi();
+	// 위치·방향은 매 프레임 넣는다(에디터에서 끌어 옮기거나 시퀀서로 움직여도 따라가게)
+	const FVector P = GetActorLocation();
+	const FVector F = GetActorForwardVector(), Rt = GetActorRightVector(), U = GetActorUpVector();
+	for (UMaterialInstanceDynamic* M : Mids)
+	{
+		if (!M) continue;
+		M->SetVectorParameterValue(PPos, FLinearColor(P.X, P.Y, P.Z, 0));
+		M->SetVectorParameterValue(PFwd, FLinearColor(F.X, F.Y, F.Z, 0));
+		M->SetVectorParameterValue(PRight, FLinearColor(Rt.X, Rt.Y, Rt.Z, 0));
+		M->SetVectorParameterValue(PUp, FLinearColor(U.X, U.Y, U.Z, 0));
+	}
+	if (bShowFrustum) DrawFrustum();
+}
+
+void AOneSimProjector::DrawFrustum() const
+{
+	UWorld* World = GetWorld();
+	if (!World) return;
+	const FVector O = GetActorLocation();
+	const FVector F = GetActorForwardVector(), Rt = GetActorRightVector(), U = GetActorUpVector();
+	const FColor C = FrustumColor.ToFColor(true);
+	FCollisionQueryParams Q(TEXT("OneSimFrustum"), true, this);
+	const double Us[4] = { Frustum.X, Frustum.Y, Frustum.Y, Frustum.X }, Vs[4] = { Frustum.W, Frustum.W, Frustum.Z, Frustum.Z };
+	FVector Hit[4];
+	for (int32 i = 0; i < 4; ++i)
+	{
+		const FVector Dir = (F + Rt * Us[i] + U * Vs[i]).GetSafeNormal();
+		FHitResult HR;
+		const FVector End = O + Dir * 6000.0;
+		Hit[i] = World->LineTraceSingleByChannel(HR, O, End, ECC_Visibility, Q) ? HR.ImpactPoint : End;
+		DrawDebugLine(World, O, Hit[i], C, false, -1.f, 0, 1.5f);
+	}
+	for (int32 i = 0; i < 4; ++i) DrawDebugLine(World, Hit[i], Hit[(i + 1) % 4], C, false, -1.f, 0, 1.5f);
+}
+
+void AOneSimProjector::EndPlay(const EEndPlayReason::Type Reason)
+{
+	Receiver.Reset();
+	Super::EndPlay(Reason);
+}
+
+void AOneSimProjector::BeginDestroy()
+{
+	Receiver.Reset();
+	Super::BeginDestroy();
+}
+
+void AOneSimProjector::FindNdiSources()
+{
+	FoundNdiSources.Reset();
+	if (FOneSimNdi* Api = FOneSimNdi::Get())
+	{
+		FoundNdiSources = Api->FindSources();
+		InputStatus = FoundNdiSources.Num() ? FString::Printf(TEXT("NDI 소스 %d개"), FoundNdiSources.Num()) : TEXT("NDI 소스가 안 보입니다(같은 네트워크·방화벽 확인)");
+	}
+	else
+	{
+		InputStatus = FOneSimNdi::Error();
+	}
+}

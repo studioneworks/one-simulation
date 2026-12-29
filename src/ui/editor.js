@@ -1434,12 +1434,26 @@ export async function openEditor(app, project, { readOnly = false }) {
           !codeOnly && h('button.btn.primary', { onclick: () => copy(url, '링크') }, '링크 복사'),
           h(`button.btn${codeOnly ? '.primary' : ''}`, { onclick: () => copy(code, '공유 코드') }, codeOnly ? '공유 코드 복사' : '코드만 복사'),
           !codeOnly && h('a.btn', { href: url, target: '_blank', rel: 'noopener' }, '새 탭에서 열기'),
-          !EMBED && h('button.btn.ghost', { onclick: () => saveFile(true) }, DESKTOP ? '프로젝트 파일 내보내기' : '프로젝트 파일 저장')),
+          !EMBED && h('button.btn.ghost', { onclick: () => saveFile(true) }, DESKTOP ? '프로젝트 파일 내보내기' : '프로젝트 파일 저장'),
+          !EMBED && h('button.btn.ghost', { title: '극장·스크린·프로젝터·조명을 언리얼 One Simulation 플러그인이 읽는 .glb 한 파일로', onclick: exportUnreal }, '언리얼로 내보내기 (.glb)')),
         DESKTOP && h('p.muted.small', '받는 사람은 One Simulation 홈 화면의 “공유받은 씬 열기”에 이 코드를 붙여 넣으면 됩니다.'),
         EMBED && h('p.muted.small', '이 미리보기 버전에서는 코드로 공유합니다. 직접 호스팅하면 주소 하나로 열리는 읽기 전용 링크가 만들어집니다.'),
         hasModel && h('p.warn', '가져온 3D 모델 파일은 링크에 포함되지 않습니다. 받는 사람에게는 기본 도형과 프로젝터만 보입니다.'),
         h('p.muted.small', '코드는 홈 화면의 “공유받은 씬 열기”에 붙여 넣어 열 수 있습니다.')));
     root.append(dlg);
+  }
+
+  /** 언리얼 플러그인용 GLB. 지금 배치안·지금 보이는 것 기준 */
+  async function exportUnreal() {
+    try {
+      const { exportForUnreal } = await import('../scene/unrealExport.js');
+      const { blob, summary } = exportForUnreal(engine, project);
+      const safe = (project.name || 'one-simulation').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80);
+      const r = await download(`${safe}.glb`, blob, 'model/gltf-binary');
+      if (r === 'cancelled') return;
+      const miss = summary.skipped.length ? ` · 빠진 것: ${summary.skipped.join(', ')}` : '';
+      toast(`언리얼용 파일: 메시 ${summary.meshes}개, 프로젝터 ${summary.projectors}대, 조명 ${summary.lights}개 (${(summary.bytes / 1048576).toFixed(1)}MB)${miss}`);
+    } catch (err) { console.error(err); toast('언리얼용 파일을 만들지 못했습니다.'); }
   }
 
   // ── 파일 끌어다 놓기 ────────────────────────────────
