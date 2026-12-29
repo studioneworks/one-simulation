@@ -462,6 +462,17 @@ export const getLens = (model, lensId) => {
   return list.find((l) => l.id === lensId) || list.find((l) => l.id === model.defaultLens) || list[0];
 };
 /** 모델+렌즈 조합의 실제 시프트 범위(렌즈별 제한 우선) */
+// 상하·좌우 시프트를 같이 쓸 때의 한계. 실제 렌즈는 둘을 동시에 최대로 쓸 수 없고
+// 범위가 마름모·타원 모양으로 줄어든다. 기종별 도표가 없어 타원 (v/V)²+(h/H)² ≤ 1로 근사하고,
+// 막지 않고 경고만 한다(값은 각 방향 한계 안이면 그대로 둠).
+export const shiftCombo = (shiftV, shiftH, r) => {
+  const lim = (x, [lo, hi]) => (x >= 0 ? hi : -lo);
+  const a = lim(shiftV, r.v), b = lim(shiftH, r.h);
+  if (!shiftV || !shiftH || a <= 0 || b <= 0) return 0;
+  return (shiftV / a) ** 2 + (shiftH / b) ** 2;
+};
+export const SHIFT_COMBO_WARN = '상하·좌우 시프트를 함께 크게 썼습니다. 실제 렌즈는 둘을 동시에 최대로 쓰지 못하는 경우가 많으니 제조사 시프트 도표로 확인하세요(타원 근사로 판단).';
+
 export const shiftRange = (model, lens) => ({
   v: lens.shiftV || model.shiftV,
   h: lens.shiftH || model.shiftH,

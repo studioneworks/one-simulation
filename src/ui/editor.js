@@ -3,7 +3,7 @@ import { GFX, GFX_ORDER } from '../scene/post.js';
 import { accept, TOUCH, STANDALONE } from '../platform.js';
 import { Engine, optics, fmtLux, fmtLen, SAMPLE_UV, QC_DEFAULT, halfGainOf } from '../scene/engine.js';
 import { MAX_PROJECTORS } from '../scene/surfaceMaterial.js';
-import { BRANDS, MODELS, SOURCES, getModel, getLens, lensesFor, shiftRange, clamp, allModels, setCustomModels, CUSTOM_BRAND, PIC_MODES, PIC_MODE_DEFAULT, EDGE_DEFAULT, LIGHT_LIFE_H } from '../data/projectors.js';
+import { BRANDS, MODELS, SOURCES, getModel, getLens, lensesFor, shiftRange, shiftCombo, SHIFT_COMBO_WARN, clamp, allModels, setCustomModels, CUSTOM_BRAND, PIC_MODES, PIC_MODE_DEFAULT, EDGE_DEFAULT, LIGHT_LIFE_H } from '../data/projectors.js';
 import { openLensFinder, openCustomModel, openCompare, equipment } from './tools.js';
 import { unzipSync } from 'three/examples/jsm/libs/fflate.module.js';
 import { createLighting } from './lighting.js';
@@ -444,7 +444,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     engine.syncProjector(id);
     save();
     if (redraw) { drawLeft(); drawRight(); }
-    else if (elFlux?.isConnected && ui.sel?.id === id) fill(elFlux, fluxNote(p));
+    else if (elFlux?.isConnected && ui.sel?.id === id) { fill(elFlux, fluxNote(p)); if (elShift?.isConnected) elShift.hidden = shiftCombo(p.shiftV, p.shiftH, r) <= 1; }
   }
   function setObj(id, patch, redraw) {
     Object.assign(O(id), patch);
@@ -909,7 +909,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   /** 렌즈를 바꾸면 이전 렌즈의 줌·시프트를 남기지 않고 새 렌즈 기본값(줌 가운데, 시프트 0)으로 */
   const lensDefaults = (l) => ({ lensId: l.id, tr: (l.tr[0] + l.tr[1]) / 2, shiftV: 0, shiftH: 0 });
   /** 정격 광출력에서 실제 광출력까지 무엇이 얼마나 깎였는지 */
-  let elFlux = null;
+  let elFlux = null, elShift = null;
   function fluxNote(p) {
     const o = optics(p), pct = (k) => `−${fmt((1 - k) * 100, 0)}%`;
     const parts = [
@@ -976,6 +976,7 @@ export async function openEditor(app, project, { readOnly = false }) {
         slider('투사비 (줌)', p.tr, { min: lens.tr[0], max: lens.tr[1], step: 0.001, unit: ':1', onInput: (v) => setProj(p.id, { tr: v }) }),
         slider('수직 시프트', p.shiftV, { min: range.v[0], max: range.v[1], step: 0.5, unit: '%', onInput: (v) => setProj(p.id, { shiftV: v }) }),
         slider('수평 시프트', p.shiftH, { min: range.h[0], max: range.h[1], step: 0.5, unit: '%', onInput: (v) => setProj(p.id, { shiftH: v }) }),
+        elShift = h('p.warn.small', { hidden: shiftCombo(p.shiftV, p.shiftH, range) <= 1 }, SHIFT_COMBO_WARN),
         slider('밝기 (광원 출력)', p.brightness, { min: 10, max: 100, step: 1, unit: '%', onInput: (v) => setProj(p.id, { brightness: v }) }),
         slider('주변부 밝기 (중심 대비)', p.edge ?? EDGE_DEFAULT, { min: 50, max: 100, step: 1, unit: '%', onInput: (v) => setProj(p.id, { edge: v }) }),
         h('p.muted.small', '화면 모서리가 중심보다 어두워지는 정도입니다. 100%는 완전 균일, 실제 렌즈는 보통 80–90%입니다. 총 광량은 유지됩니다.'),

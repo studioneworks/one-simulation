@@ -60,5 +60,6 @@ private:
 
 	FText ReadoutText() const;
 	FText LensRangeText() const;
+	bool ShiftComboOver() const;
 	TArray<FString> NdiOptions();
 };

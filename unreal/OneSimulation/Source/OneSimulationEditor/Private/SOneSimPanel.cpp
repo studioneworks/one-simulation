@@ -458,6 +458,13 @@ TSharedRef<SWidget> SOneSimPanel::Details()
 				SNew(STextBlock).Visibility_Lambda(Catalog).ColorAndOpacity(FSlateColor::UseSubduedForeground()).AutoWrapText(true)
 				.Text_Lambda([this]() { return LensRangeText(); })
 			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(STextBlock).AutoWrapText(true).ColorAndOpacity(FLinearColor(1.f, 0.81f, 0.44f))
+				.Visibility_Lambda([this]() { return ShiftComboOver() ? EVisibility::Visible : EVisibility::Collapsed; })
+				.Text_Lambda([]() { return T(TEXT("Large vertical and horizontal shift together. Real lenses often can't reach both maximums at once; check the maker's shift chart (ellipse estimate)."),
+					TEXT("상하·좌우 시프트를 함께 크게 썼습니다. 실제 렌즈는 둘을 동시에 최대로 못 쓰는 경우가 많으니 제조사 시프트 도표로 확인하세요(타원 근사).")); })
+			]
 
 			// ── 직접 입력(목록에 없는 기종) ──
 			+ SVerticalBox::Slot().AutoHeight()
@@ -717,6 +724,19 @@ TSharedRef<SWidget> SOneSimPanel::Footer()
 			SNew(SHyperlink).Text(FText::FromString(TEXT("ndi.video")))
 			.OnNavigate_Lambda([]() { FPlatformProcess::LaunchURL(TEXT("https://ndi.video"), nullptr, nullptr); })
 		];
+}
+
+bool SOneSimPanel::ShiftComboOver() const
+{
+	// 웹앱 shiftCombo와 같은 판단: (v/V)²+(h/H)² > 1 이면 경고만(막지 않음).
+	const AOneSimProjector* A = P();
+	const FOneSimModel* M = ModelOf(P());
+	const FOneSimLens* L = LensOf(P());
+	if (!A || !M || !L || A->ShiftV == 0.0 || A->ShiftH == 0.0) return false;
+	const FVector2D SV = M->ShiftVFor(*L), SH = M->ShiftHFor(*L);
+	const double Va = A->ShiftV >= 0 ? SV.Y : -SV.X, Ha = A->ShiftH >= 0 ? SH.Y : -SH.X;
+	if (Va <= 0 || Ha <= 0) return false;
+	return FMath::Square(A->ShiftV / Va) + FMath::Square(A->ShiftH / Ha) > 1.0;
 }
 
 FText SOneSimPanel::LensRangeText() const
