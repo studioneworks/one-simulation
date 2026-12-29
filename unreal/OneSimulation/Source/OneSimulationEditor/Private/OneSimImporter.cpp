@@ -1,5 +1,6 @@
 // Copyright (c) 2026 studioneworks. All rights reserved.
 #include "OneSimImporter.h"
+#include "Interfaces/IPluginManager.h"
 #include "OneSimGlb.h"
 #include "OneSimMaterials.h"
 #include "OneSimProjector.h"
@@ -182,6 +183,16 @@ namespace
 		Pkgs.Add(Pkg);
 		return SM;
 	}
+}
+
+void OneSimImporter::ImportExample()
+{
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("OneSimulation"));
+	const FString Path = Plugin ? FPaths::Combine(Plugin->GetBaseDir(), TEXT("Resources"), TEXT("Examples"), TEXT("Example_BlackBox.glb")) : FString();
+	FString Msg;
+	const bool bOk = !Path.IsEmpty() && FPaths::FileExists(Path) && Import(Path, Msg);
+	if (!bOk && Msg.IsEmpty()) Msg = OneSimLocale::S(TEXT("The example file is missing from the plugin folder (Resources/Examples)."), TEXT("플러그인 폴더(Resources/Examples)에 예제 파일이 없습니다."));
+	FMessageDialog::Open(EAppMsgType::Ok, FText::FromString(Msg), bOk ? LOCTEXT("Done", "One Simulation") : OneSimLocale::T(TEXT("One Simulation import failed"), TEXT("One Simulation 불러오기 실패")));
 }
 
 void OneSimImporter::ImportWithDialog()

@@ -6,6 +6,7 @@ Projection-mapping previs inside the Unreal Editor.
 - **Project onto anything.** Each projector lights the meshes in your level with an NDI feed, a texture or a test pattern. Lens shift (off-axis projection) is exact. Actors and set pieces cast real shadows.
 - **Screens and scrims.** White and black screens, white cloth, white and black scrims, and holo gauze. The image lands on the scrim, and part of the light passes through to the stage behind it.
 - **One window.** *Tools → One Simulation Window* (or the toolbar button) opens a dockable panel. Use it to add, duplicate and delete projectors, choose model and lens, and set zoom, shift, brightness, input, position and aim. It also shows distance, image size and lux at the image center, and sets the exposure.
+- **Example venue.** *Tools → Load Example Black Box* imports a fictional 16 × 14 m black box with a back wall, a cube and two projectors, so you can try everything without your own model.
 - **Lux measurement.** *Measure lux* casts rays across the selected image and reports min / average / max lux and uniformity, summing every projector that is on (full-white image). *Lux map (all)* paints colored points on every image (blue low → red high, one shared scale). Meshes need collision.
 - **Optional web app import.** Plans made in the One Simulation web app (venue, projectors, lights) can be imported from a `.glb` (*Tools → Import One Simulation File...*).
 

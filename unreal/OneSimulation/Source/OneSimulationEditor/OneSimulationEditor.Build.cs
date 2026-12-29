@@ -10,7 +10,7 @@ public class OneSimulationEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"OneSimulation", "UnrealEd", "Slate", "SlateCore", "ToolMenus", "DesktopPlatform",
-			"Json", "InputCore", "EditorFramework", "LevelEditor", "MeshDescription", "StaticMeshDescription", "MaterialEditor", "AssetRegistry", "AssetTools"
+			"Json", "InputCore", "EditorFramework", "LevelEditor", "MeshDescription", "StaticMeshDescription", "MaterialEditor", "AssetRegistry", "AssetTools", "Projects"
 		});
 	}
 }

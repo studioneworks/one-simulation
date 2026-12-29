@@ -56,6 +56,9 @@ private:
 			FToolMenuSection& S = Tools->FindOrAddSection("OneSimulation", LOCTEXT("Section", "One Simulation"));
 			S.AddMenuEntry("OneSimOpen", OpenLabel, OpenTip, Icon, Open);
 			S.AddMenuEntry("OneSimImport", ImportLabel, ImportTip, FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Viewports"), Import);
+			S.AddMenuEntry("OneSimExample", OneSimLocale::T(TEXT("Load Example Black Box"), TEXT("예제 블랙박스 불러오기")),
+				OneSimLocale::T(TEXT("A fictional 16 × 14 m black box with a back wall, a cube and two projectors, to try the plugin"), TEXT("플러그인을 바로 써 볼 수 있는 가상 블랙박스(16 × 14 m, 뒷벽·큐브·프로젝터 2대)")),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Viewports"), FUIAction(FExecuteAction::CreateStatic(&OneSimImporter::ImportExample)));
 		}
 		if (UToolMenu* Bar = UToolMenus::Get()->ExtendMenu("LevelEditor.LevelEditorToolBar.PlayToolBar"))
 		{
