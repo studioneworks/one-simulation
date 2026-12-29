@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "OneSimProjector.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
 
@@ -38,6 +39,14 @@ private:
 	FString Message;
 	TArray<FString> NdiCache;
 	double NdiCacheTime = -100;
+	// lux 측정(버튼을 눌렀을 때만, 레이 Grid² × 프로젝터 수)
+	TWeakObjectPtr<AOneSimProjector> LuxOf;
+	FOneSimLuxStats LuxStats;
+	bool bLuxValid = false;
+	bool bLuxMap = false;
+	void MeasureLux(bool bAllProjectors);
+	void ClearLuxMap();
+	FText LuxText() const;
 
 	AOneSimProjector* P() const { return Sel.Get(); }
 	EActiveTimerReturnType Poll(double Time, float Dt);

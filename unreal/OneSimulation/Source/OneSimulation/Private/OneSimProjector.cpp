@@ -13,6 +13,7 @@
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
 #include "TextureResource.h"
+#include "EngineUtils.h"
 
 const TCHAR* AOneSimProjector::LightFunctionPath = TEXT("/Game/OneSimulation/Materials/M_OneSimProjectorLF.M_OneSimProjectorLF");
 
@@ -211,6 +212,96 @@ bool AOneSimProjector::CenterReadout(double& OutLux, double& OutDistanceM, FVect
 	OutImageSizeM = FVector2D(W * Along, H * Along);
 	OutLux = Lumens / (OutImageSizeM.X * OutImageSizeM.Y);
 	return true;
+}
+
+double AOneSimProjector::LuxAt(const FVector& P, const FVector& N, bool bTrace) const
+{
+	if (!bProjectorOn || Lumens <= 0.f) return 0.0;
+	const FVector O = GetActorLocation();
+	const FVector D = P - O;
+	const double R = D.Size();
+	if (R < 1.0) return 0.0;
+	const double Z = FVector::DotProduct(D, GetActorForwardVector());
+	if (Z <= 1.0) return 0.0;
+	const double U = FVector::DotProduct(D, GetActorRightVector()) / Z, V = FVector::DotProduct(D, GetActorUpVector()) / Z;
+	const double W = FMath::Max(1e-5, Frustum.Y - Frustum.X), H = FMath::Max(1e-5, Frustum.W - Frustum.Z);
+	const double S = (U - Frustum.X) / W, T = (Frustum.W - V) / H;
+	if (S < 0 || S > 1 || T < 0 || T > 1) return 0.0;
+	// 라이트 함수와 같은 식: 주변부 lerp(1, Edge, |q|²/2), 정면 평면에서 고르게 되도록 (1+u²+v²)^1.5
+	const double Qx = S * 2 - 1, Qy = T * 2 - 1;
+	const double Edge = FMath::Lerp(1.0, (double)EdgeBrightness, FMath::Clamp((Qx * Qx + Qy * Qy) * 0.5, 0.0, 1.0));
+	const double Candela = Lumens / (W * H) * Edge * FMath::Pow(1.0 + U * U + V * V, 1.5);   // 1 m 앞 정면 평면 기준
+	const double Cos = FMath::Abs(FVector::DotProduct(N.GetSafeNormal(), D / R));            // 스크린·샤막은 양면
+	const double Rm = R / 100.0;
+	if (bTrace && bCastShadows)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			FCollisionQueryParams Q(TEXT("OneSimLux"), true, this);
+			FHitResult HR;
+			if (World->LineTraceSingleByChannel(HR, O, P - D / R * 2.0, ECC_Visibility, Q)) return 0.0;   // 앞에 가린 것이 있다
+		}
+	}
+	return Candela * Cos / (Rm * Rm);
+}
+
+static FColor OneSimHeat(double X)
+{
+	// 0 파랑 → 0.33 초록 → 0.66 노랑 → 1 빨강
+	X = FMath::Clamp(X, 0.0, 1.0);
+	const FLinearColor A[4] = { FLinearColor(0.1f, 0.2f, 1.f), FLinearColor(0.1f, 0.9f, 0.3f), FLinearColor(1.f, 0.9f, 0.1f), FLinearColor(1.f, 0.15f, 0.1f) };
+	const double F = X * 3.0;
+	const int32 I = FMath::Min(2, (int32)F);
+	return FMath::Lerp(A[I], A[I + 1], (float)(F - I)).ToFColor(true);
+}
+
+FOneSimLuxStats AOneSimProjector::MeasureLux(int32 Grid, bool bDraw, double DrawMaxLux, float DrawSeconds) const
+{
+	FOneSimLuxStats St;
+	UWorld* World = GetWorld();
+	if (!World) return St;
+	Grid = FMath::Clamp(Grid, 2, 64);
+	TArray<const AOneSimProjector*> All;
+	for (TActorIterator<AOneSimProjector> It(World); It; ++It) if (It->bProjectorOn) All.Add(*It);
+	const FVector O = GetActorLocation(), F = GetActorForwardVector(), Rt = GetActorRightVector(), Up = GetActorUpVector();
+	struct FPt { FVector P; double Lux; };
+	TArray<FPt> Pts;
+	double Sum = 0, Own = 0;
+	St.Min = TNumericLimits<double>::Max();
+	FCollisionQueryParams Q(TEXT("OneSimLuxGrid"), true, this);
+	for (int32 j = 0; j < Grid; ++j)
+		for (int32 i = 0; i < Grid; ++i)
+		{
+			++St.Samples;
+			const double Sx = (i + 0.5) / Grid, Ty = (j + 0.5) / Grid;
+			const double U = FMath::Lerp((double)Frustum.X, (double)Frustum.Y, Sx), V = FMath::Lerp((double)Frustum.W, (double)Frustum.Z, Ty);
+			const FVector Dir = (F + Rt * U + Up * V).GetSafeNormal();
+			FHitResult HR;
+			if (!World->LineTraceSingleByChannel(HR, O, O + Dir * 20000.0, ECC_Visibility, Q)) continue;
+			++St.Hits;
+			double Lux = 0;
+			for (const AOneSimProjector* A : All)
+			{
+				const double L = A == this ? LuxAt(HR.ImpactPoint, HR.ImpactNormal, false) : A->LuxAt(HR.ImpactPoint, HR.ImpactNormal, true);
+				Lux += L;
+				if (A == this) Own += L;
+			}
+			Sum += Lux;
+			St.Min = FMath::Min(St.Min, Lux);
+			St.Max = FMath::Max(St.Max, Lux);
+			Pts.Add({ HR.ImpactPoint + HR.ImpactNormal * 1.0, Lux });
+		}
+	if (!St.Hits) { St.Min = 0; return St; }
+	St.Avg = Sum / St.Hits;
+	St.OwnAvg = Own / St.Hits;
+	St.ScaleMax = DrawMaxLux > 0 ? DrawMaxLux : St.Max;
+	if (bDraw)
+	{
+		const float Size = FMath::Clamp(600.f / Grid, 6.f, 24.f);
+		for (const FPt& Pt : Pts)
+			DrawDebugPoint(World, Pt.P, Size, OneSimHeat(Pt.Lux / FMath::Max(1e-6, St.ScaleMax)), DrawSeconds <= 0.f, DrawSeconds);
+	}
+	return St;
 }
 
 void AOneSimProjector::ApplyBody()

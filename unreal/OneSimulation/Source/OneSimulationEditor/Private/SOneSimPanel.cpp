@@ -7,6 +7,7 @@
 #include "OneSimMaterials.h"
 #include "OneSimNdi.h"
 #include "OneSimProjector.h"
+#include "DrawDebugHelpers.h"
 #include "Editor.h"
 #include "Engine/Selection.h"
 #include "EngineUtils.h"
@@ -650,7 +651,93 @@ TSharedRef<SWidget> SOneSimPanel::Details()
 			[
 				SNew(STextBlock).AutoWrapText(true).Text_Lambda([this]() { return ReadoutText(); })
 			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+			[
+				SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(4, 4))
+				+ SWrapBox::Slot()
+				[
+					SNew(SButton).Text(T(TEXT("Measure lux"), TEXT("lux 재기")))
+					.ToolTipText(T(TEXT("Cast rays across this image and sum every projector that is on (full-white image). Meshes need collision."),
+						TEXT("이 화면 전체에 레이를 쏴서 켜진 프로젝터를 모두 더합니다(흰 화면 기준). 메시에 충돌이 있어야 잽니다.")))
+					.OnClicked_Lambda([this]() { MeasureLux(false); return FReply::Handled(); })
+				]
+				+ SWrapBox::Slot()
+				[
+					SNew(SButton).Text(T(TEXT("Lux map (all)"), TEXT("lux 지도 (전체)")))
+					.ToolTipText(T(TEXT("Paint colored points on every projector's image: blue low → red high. Stays until you clear it."),
+						TEXT("모든 프로젝터 화면에 색 점을 찍습니다: 파랑 낮음 → 빨강 높음. 지우기 전까지 남습니다.")))
+					.OnClicked_Lambda([this]() { MeasureLux(true); return FReply::Handled(); })
+				]
+				+ SWrapBox::Slot()
+				[
+					SNew(SButton).Text(T(TEXT("Clear map"), TEXT("지도 지우기")))
+					.IsEnabled_Lambda([this]() { return bLuxMap; })
+					.OnClicked_Lambda([this]() { ClearLuxMap(); return FReply::Handled(); })
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
+			[
+				SNew(STextBlock).AutoWrapText(true).Text_Lambda([this]() { return LuxText(); })
+			]
 		];
+}
+
+void SOneSimPanel::MeasureLux(bool bAllProjectors)
+{
+	AOneSimProjector* A = P();
+	UWorld* World = A ? A->GetWorld() : OneSimActions::EditorWorld();
+	if (!World) return;
+	FlushPersistentDebugLines(World);
+	bLuxMap = false;
+	if (!bAllProjectors)
+	{
+		if (!A) return;
+		LuxStats = A->MeasureLux(15, false);
+		LuxOf = A;
+		bLuxValid = true;
+		return;
+	}
+	// 전체 지도: 먼저 모든 화면을 재서 공통 색 눈금(최대값)을 정한 뒤 같은 눈금으로 찍는다
+	TArray<AOneSimProjector*> All;
+	for (TActorIterator<AOneSimProjector> It(World); It; ++It) if (It->bProjectorOn) All.Add(*It);
+	double Top = 0;
+	for (AOneSimProjector* X : All) Top = FMath::Max(Top, X->MeasureLux(15, false).Max);
+	for (AOneSimProjector* X : All)
+	{
+		const FOneSimLuxStats St = X->MeasureLux(31, true, Top, 0.f);
+		if (X == A) { LuxStats = St; LuxOf = A; bLuxValid = true; }
+	}
+	if (!A && All.Num()) { LuxStats = All[0]->MeasureLux(15, false); LuxOf = All[0]; bLuxValid = true; }
+	LuxStats.ScaleMax = Top;
+	bLuxMap = All.Num() > 0;
+}
+
+void SOneSimPanel::ClearLuxMap()
+{
+	if (UWorld* World = OneSimActions::EditorWorld()) FlushPersistentDebugLines(World);
+	bLuxMap = false;
+}
+
+FText SOneSimPanel::LuxText() const
+{
+	if (!bLuxValid || !LuxOf.IsValid()) return T(TEXT("Lux is measured only when you press the button (it does not follow edits)."),
+		TEXT("lux는 버튼을 누를 때만 잽니다(이후 바꾼 내용은 따라가지 않습니다)."));
+	const FOneSimLuxStats& St = LuxStats;
+	if (!St.Hits) return T(TEXT("No ray hit a surface (meshes need collision)."), TEXT("면에 닿은 레이가 없습니다(메시에 충돌이 있어야 합니다)."));
+	FString Out = FString::Printf(TEXT("%s: %s
+%s %.0f · %s %.0f · %s %.0f lx (%s %.0f%%)
+%s %.0f lx · %s %d/%d"),
+		*S(TEXT("Measured"), TEXT("잰 프로젝터")), *LuxOf->GetActorLabel(),
+		*S(TEXT("Min"), TEXT("최소")), St.Min, *S(TEXT("Avg"), TEXT("평균")), St.Avg, *S(TEXT("Max"), TEXT("최대")), St.Max,
+		*S(TEXT("uniformity min/avg"), TEXT("균일도 최소/평균")), St.Avg > 0 ? St.Min / St.Avg * 100.0 : 0.0,
+		*S(TEXT("This projector alone, avg"), TEXT("이 프로젝터만 평균")), St.OwnAvg,
+		*S(TEXT("rays on a surface"), TEXT("면에 닿은 레이")), St.Hits, St.Samples);
+	if (bLuxMap) Out += FString::Printf(TEXT("
+%s 0 → %.0f lx"), *S(TEXT("Map colors: blue → green → yellow → red ="), TEXT("지도 색: 파랑 → 초록 → 노랑 → 빨강 =")), St.ScaleMax);
+	Out += TEXT("
+") + S(TEXT("Full-white image, includes overlap from other projectors that are on. Real content is darker."),
+		TEXT("흰 화면 기준이며 켜진 다른 프로젝터의 겹침을 포함합니다. 실제 영상은 더 어둡습니다."));
+	return FText::FromString(Out);
 }
 
 TSharedRef<SWidget> SOneSimPanel::Screens()

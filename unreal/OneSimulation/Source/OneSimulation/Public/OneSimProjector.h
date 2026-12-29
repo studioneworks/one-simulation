@@ -30,6 +30,16 @@ enum class EOneSimColorMode : uint8
  * Pick a model and lens from the built-in catalog (throw ratio, lens shift and brightness are computed like the One Simulation web app),
  * or enter the frustum yourself by leaving Model empty.
  */
+/** Result of AOneSimProjector::MeasureLux. Lux values are summed over all projectors that are on */
+struct FOneSimLuxStats
+{
+	int32 Samples = 0;   // rays cast
+	int32 Hits = 0;      // rays that hit a surface
+	double Min = 0, Avg = 0, Max = 0;
+	double OwnAvg = 0;   // this projector alone
+	double ScaleMax = 0; // top of the heat-map color scale
+};
+
 UCLASS(Blueprintable, meta = (DisplayName = "One Simulation Projector"))
 class ONESIMULATION_API AOneSimProjector : public AActor
 {
@@ -184,6 +194,14 @@ public:
 	bool TraceCenter(double& OutDistanceCm, FVector& OutHit) const;
 	/** Center illuminance (lux) on a surface square to the axis at the traced distance, image size (m) there */
 	bool CenterReadout(double& OutLux, double& OutDistanceM, FVector2D& OutImageSizeM) const;
+
+	/** Illuminance (lx) this projector puts on world point P with surface normal N, for a full-white image.
+	 *  Same falloff as the light function (edge brightness, oblique distance). Checks occlusion with a line trace when bTrace. */
+	double LuxAt(const FVector& P, const FVector& N, bool bTrace = true) const;
+
+	/** Samples this projector's image where it lands (Grid × Grid rays) and sums every projector that is on at each point.
+	 *  bDraw paints the points as a heat map (blue → green → yellow → red up to DrawMaxLux, 0 = use the max found). */
+	FOneSimLuxStats MeasureLux(int32 Grid = 15, bool bDraw = false, double DrawMaxLux = 0.0, float DrawSeconds = 0.f) const;
 
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void Tick(float DeltaSeconds) override;
