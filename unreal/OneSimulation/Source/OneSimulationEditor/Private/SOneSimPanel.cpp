@@ -127,6 +127,7 @@ void SOneSimPanel::Construct(const FArguments& Args)
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(6) [ Footer() ]
 	];
+	if (FOneSimNdi* Api = FOneSimNdi::Get()) Api->FindSources(0);   // NDI 찾기를 미리 시작(첫 목록 열 때 멈춤 방지)
 	RegisterActiveTimer(0.25f, FWidgetActiveTimerDelegate::CreateSP(this, &SOneSimPanel::Poll));
 	SyncRows();
 }
@@ -724,18 +725,14 @@ FText SOneSimPanel::LuxText() const
 		TEXT("lux는 버튼을 누를 때만 잽니다(이후 바꾼 내용은 따라가지 않습니다)."));
 	const FOneSimLuxStats& St = LuxStats;
 	if (!St.Hits) return T(TEXT("No ray hit a surface (meshes need collision)."), TEXT("면에 닿은 레이가 없습니다(메시에 충돌이 있어야 합니다)."));
-	FString Out = FString::Printf(TEXT("%s: %s
-%s %.0f · %s %.0f · %s %.0f lx (%s %.0f%%)
-%s %.0f lx · %s %d/%d"),
+	FString Out = FString::Printf(TEXT("%s: %s\n%s %.0f · %s %.0f · %s %.0f lx (%s %.0f%%)\n%s %.0f lx · %s %d/%d"),
 		*S(TEXT("Measured"), TEXT("잰 프로젝터")), *LuxOf->GetActorLabel(),
 		*S(TEXT("Min"), TEXT("최소")), St.Min, *S(TEXT("Avg"), TEXT("평균")), St.Avg, *S(TEXT("Max"), TEXT("최대")), St.Max,
 		*S(TEXT("uniformity min/avg"), TEXT("균일도 최소/평균")), St.Avg > 0 ? St.Min / St.Avg * 100.0 : 0.0,
 		*S(TEXT("This projector alone, avg"), TEXT("이 프로젝터만 평균")), St.OwnAvg,
 		*S(TEXT("rays on a surface"), TEXT("면에 닿은 레이")), St.Hits, St.Samples);
-	if (bLuxMap) Out += FString::Printf(TEXT("
-%s 0 → %.0f lx"), *S(TEXT("Map colors: blue → green → yellow → red ="), TEXT("지도 색: 파랑 → 초록 → 노랑 → 빨강 =")), St.ScaleMax);
-	Out += TEXT("
-") + S(TEXT("Full-white image, includes overlap from other projectors that are on. Real content is darker."),
+	if (bLuxMap) Out += FString::Printf(TEXT("\n%s 0 → %.0f lx"), *S(TEXT("Map colors: blue → green → yellow → red ="), TEXT("지도 색: 파랑 → 초록 → 노랑 → 빨강 =")), St.ScaleMax);
+	Out += TEXT("\n") + S(TEXT("Full-white image, includes overlap from other projectors that are on. Real content is darker."),
 		TEXT("흰 화면 기준이며 켜진 다른 프로젝터의 겹침을 포함합니다. 실제 영상은 더 어둡습니다."));
 	return FText::FromString(Out);
 }

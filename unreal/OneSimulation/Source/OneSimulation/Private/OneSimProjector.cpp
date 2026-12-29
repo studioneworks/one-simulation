@@ -227,9 +227,11 @@ double AOneSimProjector::LuxAt(const FVector& P, const FVector& N, bool bTrace) 
 	const double W = FMath::Max(1e-5, Frustum.Y - Frustum.X), H = FMath::Max(1e-5, Frustum.W - Frustum.Z);
 	const double S = (U - Frustum.X) / W, T = (Frustum.W - V) / H;
 	if (S < 0 || S > 1 || T < 0 || T > 1) return 0.0;
-	// 라이트 함수와 같은 식: 주변부 lerp(1, Edge, |q|²/2), 정면 평면에서 고르게 되도록 (1+u²+v²)^1.5
-	const double Qx = S * 2 - 1, Qy = T * 2 - 1;
-	const double Edge = FMath::Lerp(1.0, (double)EdgeBrightness, FMath::Clamp((Qx * Qx + Qy * Qy) * 0.5, 0.0, 1.0));
+	// 라이트 함수·웹앱과 같은 식: 렌즈 광축에서 잰 주변부 감소(가로는 화면비 가중), 총 광량 유지, 정면 평면에서 고르게 (1+u²+v²)^1.5
+	const double Aspect = W / H, Wx = Aspect * Aspect / (1 + Aspect * Aspect);
+	const double Qx = 2 * (S - (-Frustum.X / W)), Qy = 2 * (T - (Frustum.W / H));
+	const double E0 = EdgeBrightness;
+	const double Edge = FMath::Max(0.2, 1 - (1 - E0) * (Qx * Qx * Wx + Qy * Qy * (1 - Wx))) / (1 - (1 - E0) / 3);
 	const double Candela = Lumens / (W * H) * Edge * FMath::Pow(1.0 + U * U + V * V, 1.5);   // 1 m 앞 정면 평면 기준
 	const double Cos = FMath::Abs(FVector::DotProduct(N.GetSafeNormal(), D / R));            // 스크린·샤막은 양면
 	const double Rm = R / 100.0;

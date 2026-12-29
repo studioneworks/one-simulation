@@ -68,7 +68,7 @@ namespace
 	}
 
 	// 프로젝터 라이트 함수: 빛을 받는 점의 월드 위치 → 프로젝터 화면 좌표(s, t) → 영상 색.
-	// 화면 밖이면 0, 주변부 밝기와 비스듬한 면의 (r/rMax)³ 보정을 곱한다. RGB 3등 모드는 Channel로 한 채널만 낸다.
+	// 화면 밖이면 0, 주변부 밝기(웹앱 식, OneSimLF v4)와 비스듬한 면의 (r/rMax)³ 보정을 곱한다. RGB 3등 모드는 Channel로 한 채널만 낸다.
 	const TCHAR* ProjectionHlsl = TEXT(R"HLSL(
 float3 D = WP - ProjPos.xyz;
 float z = dot(D, Fwd.xyz);
@@ -79,6 +79,7 @@ float s = (u - FL) / max(FR - FL, 1e-5);
 float t = (FT - v) / max(FT - FB, 1e-5);
 if (s < 0 || s > 1 || t < 0 || t > 1) return 0;
 // 영상 영역 자르기(넓은 캔버스 하나를 여러 대가 나눠 쓸 때): Crop = (왼쪽, 위, 폭, 높이), 0..1
+float s0 = s, t0 = t;   // OneSimLF v4
 s = Crop.x + s * Crop.z;
 t = Crop.y + t * Crop.w;
 float3 c;
@@ -93,8 +94,12 @@ if (YuvW > 0.5)
 	c = lerp(g / 12.92, pow((g + 0.055) / 1.055, 2.4), step(0.04045, g));   // 벡터 삼항은 HLSL 2021에서 오류라 lerp로
 }
 else c = Texture2DSampleLevel(Tex, TexSampler, float2(s, t), 0).rgb;
-float2 q = float2(s, t) * 2 - 1;
-float k = lerp(1, Edge, saturate(dot(q, q) * 0.5)) * pow(1 + u * u + v * v, 1.5) / max(RMax3, 1e-4);
+// 주변부 밝기: 웹앱과 같은 식. 렌즈 광축(시프트하면 화면 중심에서 벗어남)에서 잰 거리, 가로는 화면비로 가중,
+// 총 광량이 유지되도록 평균값 1 − (1 − Edge)/3 으로 나눈다. 영역 자르기 전 좌표(s0, t0)로 잰다
+float a = (FR - FL) / max(FT - FB, 1e-5), wx = a * a / (1 + a * a);
+float2 q = 2 * (float2(s0, t0) - float2(-FL / max(FR - FL, 1e-5), FT / max(FT - FB, 1e-5)));
+float r2 = q.x * q.x * wx + q.y * q.y * (1 - wx);
+float k = max(0.2, 1 - (1 - Edge) * r2) / (1 - (1 - Edge) / 3) * pow(1 + u * u + v * v, 1.5) / max(RMax3, 1e-4);
 return (Mono > 0.5 ? c : dot(c, Ch.xyz).xxx) * k;
 )HLSL");
 }
@@ -121,7 +126,7 @@ UMaterial* OneSimMaterials::ProjectorLightFunction(TArray<UPackage*>& NewPackage
 	{
 		// 이전 버전(UYVY 풀기·영역 자르기 없음)이면 그래프를 새로 짠다
 		bool bCurrent = false;
-		for (UMaterialExpression* E : Old->GetExpressions()) bCurrent |= E && E->IsA<UMaterialExpressionAppendVector>();
+		for (UMaterialExpression* E : Old->GetExpressions()) if (const UMaterialExpressionCustom* C = Cast<UMaterialExpressionCustom>(E)) bCurrent |= C->Code.Contains(TEXT("OneSimLF v4"));
 		if (bCurrent) return Old;
 		UMaterialEditingLibrary::DeleteAllMaterialExpressions(Old);
 		ProjectorGraph(Old);

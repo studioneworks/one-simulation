@@ -116,7 +116,7 @@ TArray<FString> FOneSimNdi::FindSources(uint32 WaitMs)
 		Finder = FindCreate(&Cfg);
 		if (!Finder) return Names;
 	}
-	FindWait(Finder, bFirst ? WaitMs : 300);
+	if (bFirst && WaitMs) FindWait(Finder, WaitMs);   // 목록은 백그라운드에서 쌓이므로 다시 기다리지 않는다(창이 0.3초 멈추던 문제)
 	uint32 N = 0;
 	const FSource* List = FindGetSources(Finder, &N);
 	for (uint32 i = 0; List && i < FMath::Min<uint32>(N, 64); ++i)
