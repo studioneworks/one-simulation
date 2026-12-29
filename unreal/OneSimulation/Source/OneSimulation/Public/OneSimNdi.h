@@ -60,6 +60,8 @@ public:
 	virtual ~FOneSimNdiReceiver() override;
 	/** 수신 스레드를 끝내고 기다린다(여러 번 불러도 된다) */
 	void Finish();
+	/** 멈추라고만 알리고 기다리지 않는다 */
+	void RequestStop() { bStop = true; }
 
 	const FString& SourceName() const { return Source; }
 	/** 새 프레임이 있으면 꺼내 Out에 넣고 true. 크기는 픽셀 OutW·OutH, bOutYuv면 한 줄 = OutW*2 바이트(UYVY), 아니면 OutW*4(BGRA) */
@@ -103,15 +105,16 @@ public:
 	bool IsYuv() const { return bTexYuv; }
 	/** 텍스처 가로 텍셀 수(UYVY면 픽셀의 절반) */
 	int32 TexelWidth() const { return TexW; }
-	FString Status() const { return Receiver.Status(); }
+	FString Status() const { return Receiver->Status(); }
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override { Collector.AddReferencedObject(Tex); }
 	virtual FString GetReferencerName() const override { return TEXT("FOneSimNdiFeed"); }
 
-	FOneSimNdiFeed(const FString& Source, bool bYuv) : Receiver(Source, bYuv) {}
+	FOneSimNdiFeed(const FString& Source, bool bYuv) : Receiver(MakeUnique<FOneSimNdiReceiver>(Source, bYuv)) {}
 
 private:
-	FOneSimNdiReceiver Receiver;
+	/** 소스를 바꿀 때 수신 스레드가 끝나길 게임 스레드에서 기다리면 30~45 ms 멈춰서, 소멸 때 백그라운드로 넘긴다 */
+	TUniquePtr<FOneSimNdiReceiver> Receiver;
 	TObjectPtr<UTexture2D> Tex = nullptr;
 	bool bTexYuv = false;
 	int32 TexW = 0;

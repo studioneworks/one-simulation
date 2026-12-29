@@ -2,6 +2,8 @@
 #include "OneSimNdi.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/RunnableThread.h"
+#include "Async/Async.h"
+#include <atomic>
 #include "Misc/Paths.h"
 #include "Engine/Texture2D.h"
 #include "TextureResource.h"
@@ -220,6 +222,8 @@ uint32 FOneSimNdiReceiver::Run()
 namespace
 {
 	TMap<FString, TWeakPtr<FOneSimNdiFeed>> GFeeds;
+	std::atomic<int32> GRetiring{0};   // 백그라운드에서 끝나길 기다리는 수신기 수
+	bool GShuttingDown = false;
 }
 
 TSharedRef<FOneSimNdiFeed> FOneSimNdiFeed::Get(const FString& Source, bool bYuv)
@@ -234,11 +238,21 @@ TSharedRef<FOneSimNdiFeed> FOneSimNdiFeed::Get(const FString& Source, bool bYuv)
 
 void FOneSimNdiFeed::FinishAll()
 {
-	for (const TPair<FString, TWeakPtr<FOneSimNdiFeed>>& P : GFeeds) if (TSharedPtr<FOneSimNdiFeed> F = P.Value.Pin()) F->Receiver.Finish();
+	GShuttingDown = true;
+	for (const TPair<FString, TWeakPtr<FOneSimNdiFeed>>& P : GFeeds) if (TSharedPtr<FOneSimNdiFeed> F = P.Value.Pin()) F->Receiver->Finish();
+	// 소스를 바꾸며 백그라운드로 넘긴 수신기도 NDIlib_destroy 전에 끝나야 한다(최대 3초)
+	for (int32 i = 0; i < 600 && GRetiring.load() > 0; ++i) FPlatformProcess::Sleep(0.005f);
 }
 
 FOneSimNdiFeed::~FOneSimNdiFeed()
 {
+	if (Receiver && !GShuttingDown)
+	{
+		Receiver->RequestStop();
+		++GRetiring;
+		FOneSimNdiReceiver* R = Receiver.Release();
+		Async(EAsyncExecution::ThreadPool, [R]() { delete R; --GRetiring; });
+	}
 	for (auto It = GFeeds.CreateIterator(); It; ++It) if (!It->Value.IsValid()) It.RemoveCurrent();
 }
 
@@ -248,7 +262,7 @@ void FOneSimNdiFeed::Update()
 	LastFrame = GFrameCounter;
 	int32 FW = 0, FH = 0;
 	bool bYuv = false;
-	if (!Receiver.TakeFrame(Buf, FW, FH, bYuv)) return;
+	if (!Receiver->TakeFrame(Buf, FW, FH, bYuv)) return;
 	const int32 TW = bYuv ? FW / 2 : FW;
 	if (!Tex || bTexYuv != bYuv || TexW != TW || Tex->GetSizeY() != FH)
 	{
