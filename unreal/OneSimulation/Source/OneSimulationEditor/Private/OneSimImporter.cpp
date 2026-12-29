@@ -115,7 +115,12 @@ namespace
 					Normals[I] = FVector3f(OneSimDirToUE(Nn.X, Nn.Y, Nn.Z));
 				}
 				else bNeedNormals = true;
-				UVs.Set(I, 0, FVector2f::ZeroVector);
+				// UV가 없으면 탄젠트를 못 만든다(경고). 법선이 가장 큰 축을 빼고 나머지 두 축(m)으로 펼친 박스 UV를 넣는다
+				const FVector Pu = OneSimToUE(P.X, P.Y, P.Z, 1.0);
+				const FVector Nu = Prim.Normals.Num() == Prim.Positions.Num() ? OneSimDirToUE(Prim.Normals[v].X, Prim.Normals[v].Y, Prim.Normals[v].Z) : FVector::UpVector;
+				const FVector An = Nu.GetAbs();
+				const FVector2f Uv = An.Z >= An.X && An.Z >= An.Y ? FVector2f(Pu.X, Pu.Y) : An.X >= An.Y ? FVector2f(Pu.Y, -Pu.Z) : FVector2f(Pu.X, -Pu.Z);
+				UVs.Set(I, 0, Uv);
 				Inst[v] = I;
 			}
 			// 점 순서는 glTF 그대로 둔다. 좌표 변환(행렬식 −1)과 언리얼의 앞면 규약(시계 방향)이 서로 상쇄된다.
