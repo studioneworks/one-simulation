@@ -275,3 +275,15 @@ void AOneSimProjector::FindNdiSources()
 		InputStatus = FOneSimNdi::Error();
 	}
 }
+
+TArray<FString> AOneSimProjector::GetNdiSourceOptions() const
+{
+	TArray<FString> Out;
+	Out.Add(FString());   // 빈 칸: NDI 끄기(테스트 패턴·텍스처)
+	if (FOneSimNdi* Api = FOneSimNdi::Get())
+	{
+		for (const FString& N : Api->FindSources(1000)) Out.AddUnique(N);
+	}
+	if (!NdiSource.IsEmpty()) Out.AddUnique(NdiSource);   // 지금은 안 보여도 고른 값은 남긴다
+	return Out;
+}

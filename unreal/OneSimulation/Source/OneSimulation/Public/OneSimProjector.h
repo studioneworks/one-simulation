@@ -33,9 +33,13 @@ public:
 	AOneSimProjector();
 
 	// ── 영상 ──
-	/** 받을 NDI 소스 이름(예: "MY-PC (Resolume)"). 비우면 아래 텍스처 또는 테스트 패턴 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Input")
+	/** 받을 NDI 소스. 칸을 누르면 지금 네트워크에서 보이는 소스 목록이 뜬다. 비우면 아래 텍스처 또는 테스트 패턴 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Input", meta = (GetOptions = "GetNdiSourceOptions"))
 	FString NdiSource;
+
+	/** NdiSource 드롭다운 목록: 맨 위 빈 칸(= 끄기) + 찾은 소스 + 지금 값 */
+	UFUNCTION()
+	TArray<FString> GetNdiSourceOptions() const;
 
 	/** NDI 대신 쓸 텍스처(미디어 텍스처·렌더 타깃 등). NDI 소스가 있으면 NDI가 우선 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Input")
