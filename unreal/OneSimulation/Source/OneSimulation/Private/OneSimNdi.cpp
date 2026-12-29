@@ -7,7 +7,7 @@ namespace
 {
 	FOneSimNdi* GApi = nullptr;
 	bool GTried = false;
-	FString GError;
+	FString GOneSimNdiError;
 	FCriticalSection GLoadLock;
 
 	constexpr int32 RecvColorBgrxBgra = 0;   // NDIlib_recv_color_format_BGRX_BGRA
@@ -49,7 +49,7 @@ FOneSimNdi* FOneSimNdi::Get()
 	}
 	if (!Dll)
 	{
-		GError = TEXT("NDI 런타임을 찾지 못했습니다. NDI Tools(https://ndi.video/tools/)를 설치한 뒤 언리얼 에디터를 다시 켜 주세요.");
+		GOneSimNdiError = TEXT("NDI 런타임을 찾지 못했습니다. NDI Tools(https://ndi.video/tools/)를 설치한 뒤 언리얼 에디터를 다시 켜 주세요.");
 		return nullptr;
 	}
 
@@ -67,14 +67,14 @@ FOneSimNdi* FOneSimNdi::Get()
 		&& Bind(Dll, TEXT("NDIlib_recv_destroy"), Api->RecvDestroy);
 	if (!bOk)
 	{
-		GError = TEXT("NDI 런타임 버전이 맞지 않습니다(필요한 함수가 없음). NDI Tools를 최신으로 다시 설치해 주세요.");
+		GOneSimNdiError = TEXT("NDI 런타임 버전이 맞지 않습니다(필요한 함수가 없음). NDI Tools를 최신으로 다시 설치해 주세요.");
 		FPlatformProcess::FreeDllHandle(Dll);
 		delete Api;
 		return nullptr;
 	}
 	if (!Init())
 	{
-		GError = TEXT("NDI를 초기화하지 못했습니다(지원하지 않는 CPU).");
+		GOneSimNdiError = TEXT("NDI를 초기화하지 못했습니다(지원하지 않는 CPU).");
 		FPlatformProcess::FreeDllHandle(Dll);
 		delete Api;
 		return nullptr;
@@ -83,7 +83,7 @@ FOneSimNdi* FOneSimNdi::Get()
 	return GApi;
 }
 
-const FString& FOneSimNdi::Error() { return GError; }
+const FString& FOneSimNdi::Error() { return GOneSimNdiError; }
 
 void FOneSimNdi::Shutdown()
 {

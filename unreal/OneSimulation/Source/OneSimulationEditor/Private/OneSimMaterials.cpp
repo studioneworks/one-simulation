@@ -14,16 +14,16 @@
 
 namespace
 {
-	const TCHAR* Dir = TEXT("/Game/OneSimulation/Materials/");
+	const TCHAR* OneSimMaterialDir = TEXT("/Game/OneSimulation/Materials/");
 
 	UMaterial* Find(const FString& Name)
 	{
-		return LoadObject<UMaterial>(nullptr, *(FString(Dir) + Name + TEXT(".") + Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		return LoadObject<UMaterial>(nullptr, *(FString(OneSimMaterialDir) + Name + TEXT(".") + Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	}
 
 	UMaterial* Create(const FString& Name, TArray<UPackage*>& NewPackages)
 	{
-		UPackage* Pkg = CreatePackage(*(FString(Dir) + Name));
+		UPackage* Pkg = CreatePackage(*(FString(OneSimMaterialDir) + Name));
 		UMaterialFactoryNew* F = NewObject<UMaterialFactoryNew>();
 		UMaterial* M = Cast<UMaterial>(F->FactoryCreateNew(UMaterial::StaticClass(), Pkg, *Name, RF_Public | RF_Standalone | RF_Transactional, nullptr, GWarn));
 		FAssetRegistryModule::AssetCreated(M);

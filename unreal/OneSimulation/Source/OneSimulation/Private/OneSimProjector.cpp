@@ -29,7 +29,7 @@ namespace
 		L->AttenuationRadius = 10000.f;   // 100 m
 		L->SourceRadius = 2.f;            // 렌즈 크기: 그림자가 또렷하다
 		L->SoftSourceRadius = 0.f;
-		L->LightFunctionDisabledBrightness = 0.f;   // 라이트 함수가 꺼질 때 원뿔 전체가 하얗게 켜지지 않게
+		L->DisabledBrightness = 0.f;   // 라이트 함수가 꺼질 때 원뿔 전체가 하얗게 켜지지 않게
 		return L;
 	}
 }
