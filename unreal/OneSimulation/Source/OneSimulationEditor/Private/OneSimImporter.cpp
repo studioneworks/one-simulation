@@ -240,7 +240,23 @@ bool OneSimImporter::Import(const FString& Path, FString& OutMessage)
 		if (R == EAppReturnType::Yes) for (AActor* A : Old) World->EditorDestroyActor(A, true);
 		GReuse = R == EAppReturnType::Yes;   // 하나 더 놓기면 기존 에셋은 그대로 두고 새 이름으로
 	}
-	else GReuse = true;
+	else
+	{
+		// 이 레벨에는 없지만 다른 레벨에서 같은 이름 프로젝트를 불러와 에셋이 이미 있으면, 덮어쓸지 묻는다
+		// (덮어쓰면 그 레벨의 극장도 같이 바뀐다)
+		TArray<FAssetData> Existing;
+		FAssetRegistryModule::GetRegistry().GetAssetsByPath(FName(*FString::Printf(TEXT("/Game/OneSimulation/%s"), *Safe)), Existing, true);
+		GReuse = true;
+		if (Existing.Num())
+		{
+			const EAppReturnType::Type R = FMessageDialog::Open(EAppMsgType::YesNoCancel,
+				FText::FromString(OneSimLocale::IsKorean()
+					? FString::Printf(TEXT("\"%s\" 에셋이 이미 %d개 있습니다(다른 레벨에서 불러온 것일 수 있음).\n\n예: 덮어쓰기 — 그 에셋을 쓰는 다른 레벨의 극장도 같이 바뀝니다\n아니요: 새 이름으로 만들기 — 기존 에셋은 그대로"), *Project, Existing.Num())
+					: FString::Printf(TEXT("%d assets for \"%s\" already exist (possibly imported in another level).\n\nYes: overwrite them — other levels that use them change too\nNo: create new ones — existing assets stay as they are"), Existing.Num(), *Project)));
+			if (R == EAppReturnType::Cancel) { OutMessage = OneSimLocale::S(TEXT("Cancelled."), TEXT("취소했습니다.")); return false; }
+			GReuse = R == EAppReturnType::Yes;
+		}
+	}
 	GUsed.Reset();
 
 	FScopedTransaction Tx(LOCTEXT("Import", "Import One Simulation file"));
