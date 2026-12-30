@@ -230,6 +230,22 @@ bool OneSimImporter::Import(const FString& Path, FString& OutMessage)
 	// 이 프로젝트를 전에 불러온 액터가 있으면 지우고 다시 놓을지 묻는다
 	TArray<AActor*> Old;
 	for (TActorIterator<AActor> It(World); It; ++It) if (It->Tags.Contains(ImportTag) && It->GetFolderPath() == Folder) Old.Add(*It);
+	// 에셋은 "세트" 폴더 하나에 모은다: /Game/OneSimulation/<프로젝트>/, 새로 만들면 <프로젝트>_2/, _3/ …
+	// "덮어쓰기"는 지금 액터가 쓰는 세트 폴더에만 써서, 다른 레벨이 쓰는 세트를 말없이 바꾸지 않는다
+	const FString Base = FString::Printf(TEXT("/Game/OneSimulation/%s"), *Safe);
+	auto HasAssets = [](const FString& Path)
+	{
+		TArray<FAssetData> A;
+		FAssetRegistryModule::GetRegistry().GetAssetsByPath(FName(*Path), A, true);
+		return A.Num();
+	};
+	auto FreshSet = [&]()
+	{
+		FString P = Base;
+		for (int32 i = 2; HasAssets(P) > 0; ++i) P = FString::Printf(TEXT("%s_%d"), *Base, i);
+		return P;
+	};
+	FString SetDir = Base;
 	if (Old.Num())
 	{
 		const EAppReturnType::Type R = FMessageDialog::Open(EAppMsgType::YesNoCancel,
@@ -237,26 +253,37 @@ bool OneSimImporter::Import(const FString& Path, FString& OutMessage)
 				? FString::Printf(TEXT("이 레벨에 전에 불러온 액터가 %d개 있습니다(\"%s\").\n\n예: 지우고 새로 놓기\n아니요: 그대로 두고 하나 더 놓기"), Old.Num(), *Project)
 				: FString::Printf(TEXT("This level already has %d actors imported from \"%s\".\n\nYes: delete them and import again\nNo: keep them and import another copy"), Old.Num(), *Project)));
 		if (R == EAppReturnType::Cancel) { OutMessage = OneSimLocale::S(TEXT("Cancelled."), TEXT("취소했습니다.")); return false; }
-		if (R == EAppReturnType::Yes) for (AActor* A : Old) World->EditorDestroyActor(A, true);
-		GReuse = R == EAppReturnType::Yes;   // 하나 더 놓기면 기존 에셋은 그대로 두고 새 이름으로
+		if (R == EAppReturnType::Yes)
+		{
+			// 지우는 액터가 쓰던 세트 폴더를 찾아 거기에 덮어쓴다
+			for (AActor* A : Old)
+			{
+				TArray<UStaticMeshComponent*> Comps;
+				A->GetComponents(Comps);
+				for (UStaticMeshComponent* C : Comps)
+					if (UStaticMesh* M = C ? C->GetStaticMesh() : nullptr)
+					{
+						const FString P = FPackageName::GetLongPackagePath(M->GetOutermost()->GetName());   // .../<세트>/Meshes
+						if ((P == Base + TEXT("/Meshes") || P.StartsWith(Base + TEXT("_"))) && P.EndsWith(TEXT("/Meshes"))) { SetDir = P.LeftChop(7); break; }
+					}
+				if (SetDir != Base) break;
+			}
+			for (AActor* A : Old) World->EditorDestroyActor(A, true);
+		}
+		else SetDir = FreshSet();   // 하나 더 놓기: 기존 에셋은 그대로 두고 새 세트로
 	}
-	else
+	else if (HasAssets(Base))
 	{
 		// 이 레벨에는 없지만 다른 레벨에서 같은 이름 프로젝트를 불러와 에셋이 이미 있으면, 덮어쓸지 묻는다
-		// (덮어쓰면 그 레벨의 극장도 같이 바뀐다)
-		TArray<FAssetData> Existing;
-		FAssetRegistryModule::GetRegistry().GetAssetsByPath(FName(*FString::Printf(TEXT("/Game/OneSimulation/%s"), *Safe)), Existing, true);
-		GReuse = true;
-		if (Existing.Num())
-		{
-			const EAppReturnType::Type R = FMessageDialog::Open(EAppMsgType::YesNoCancel,
-				FText::FromString(OneSimLocale::IsKorean()
-					? FString::Printf(TEXT("\"%s\" 에셋이 이미 %d개 있습니다(다른 레벨에서 불러온 것일 수 있음).\n\n예: 덮어쓰기 — 그 에셋을 쓰는 다른 레벨의 극장도 같이 바뀝니다\n아니요: 새 이름으로 만들기 — 기존 에셋은 그대로"), *Project, Existing.Num())
-					: FString::Printf(TEXT("%d assets for \"%s\" already exist (possibly imported in another level).\n\nYes: overwrite them — other levels that use them change too\nNo: create new ones — existing assets stay as they are"), Existing.Num(), *Project)));
-			if (R == EAppReturnType::Cancel) { OutMessage = OneSimLocale::S(TEXT("Cancelled."), TEXT("취소했습니다.")); return false; }
-			GReuse = R == EAppReturnType::Yes;
-		}
+		const int32 N = HasAssets(Base);
+		const EAppReturnType::Type R = FMessageDialog::Open(EAppMsgType::YesNoCancel,
+			FText::FromString(OneSimLocale::IsKorean()
+				? FString::Printf(TEXT("\"%s\" 에셋이 이미 %d개 있습니다(다른 레벨에서 불러온 것일 수 있음).\n\n예: 덮어쓰기 — 그 에셋을 쓰는 다른 레벨의 극장도 같이 바뀝니다\n아니요: 새 이름으로 만들기 — 기존 에셋은 그대로"), *Project, N)
+				: FString::Printf(TEXT("%d assets for \"%s\" already exist (possibly imported in another level).\n\nYes: overwrite them — other levels that use them change too\nNo: create new ones — existing assets stay as they are"), N, *Project)));
+		if (R == EAppReturnType::Cancel) { OutMessage = OneSimLocale::S(TEXT("Cancelled."), TEXT("취소했습니다.")); return false; }
+		if (R == EAppReturnType::No) SetDir = FreshSet();
 	}
+	GReuse = true;   // 세트 폴더 안에서는 같은 이름을 덮어쓴다
 	GUsed.Reset();
 
 	FScopedTransaction Tx(LOCTEXT("Import", "Import One Simulation file"));
@@ -265,7 +292,7 @@ bool OneSimImporter::Import(const FString& Path, FString& OutMessage)
 	UMaterial* Translucent = OneSimMaterials::SurfaceTranslucent(Pkgs);
 	UMaterial* LightFn = OneSimMaterials::ProjectorLightFunction(Pkgs);
 
-	const FString Dir = FString::Printf(TEXT("/Game/OneSimulation/%s/"), *Safe);
+	const FString Dir = SetDir + TEXT("/");
 	TArray<UMaterialInstanceConstant*> Mats;
 	for (int32 i = 0; i < Glb.Materials.Num(); ++i) Mats.Add(MakeMaterialInstance(Glb.Materials[i], i, Dir + TEXT("Materials/"), Opaque, Translucent, Pkgs));
 
