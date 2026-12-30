@@ -155,6 +155,7 @@ void AOneSimProjector::ApplySpec()
 	Lumens = (float)(M->Lumens * FMath::Clamp(BrightnessPercent, 0.0, 100.0) / 100.0 * Cat.ZoomFactor(*L, ThrowRatio)
 		* (PM ? PM->K : 0.85) * Cat.AgeFactor(LightHours) * FMath::Max(0.01, Calibration));
 	if (M->bDims) BodySize = FVector(M->Dims.Z, M->Dims.X, M->Dims.Y) * 100.0;   // 폭·높이·깊이(m) → X 깊이, Y 폭, Z 높이(cm)
+	LensOffset = M->bLensOffset ? M->LensOffset * 100.0 : FVector2D::ZeroVector;   // 모르는 기종은 가운데
 	if (ModelId != BodyColorModel)   // 기종을 바꿀 때만 브랜드 색으로(사용자가 고친 색은 유지)
 	{
 		BodyColorModel = ModelId;
@@ -313,16 +314,18 @@ void AOneSimProjector::ApplyBody()
 	const double R = FMath::Min(Sz.Z * 0.42, 11.0);                               // 반지름(cm), 웹앱과 같은 비율
 	const double Len = FMath::Min(16.0, Sz.X * 0.3);
 	const double Front = -Len * 0.4;                                              // 본체 앞면(렌즈 통이 60% 나옴)
-	Body->SetRelativeLocation(FVector(Front - Sz.X * 0.5, 0, 0));
+	// 렌즈가 본체 가운데가 아니면 본체를 반대로 민다(렌즈 = 빛이 나오는 점 = 액터 원점은 그대로)
+	const double Oy = FMath::Clamp((double)LensOffset.X, -Sz.Y * 0.5 + R, Sz.Y * 0.5 - R), Oz = FMath::Clamp((double)LensOffset.Y, -Sz.Z * 0.5, Sz.Z * 0.5);
+	Body->SetRelativeLocation(FVector(Front - Sz.X * 0.5, -Oy, -Oz));
 	Body->SetRelativeScale3D(Sz / 100.0);
 	// 원기둥(지름 100, 높이 100, Z축)을 앞쪽(X)으로 눕힌다
 	LensBarrel->SetRelativeRotation(FRotator(-90.0, 0, 0));
 	LensBarrel->SetRelativeLocation(FVector(Front + Len * 0.5 - 0.5, 0, 0));
 	LensBarrel->SetRelativeScale3D(FVector(R * 2.0 / 100.0, R * 2.0 / 100.0, Len / 100.0));
 	// 천장 설치: 본체 위 브래킷 판 + 위로 올라가는 파이프
-	Bracket->SetRelativeLocation(FVector(Front - Sz.X * 0.5, 0, Sz.Z * 0.5 + 1.5));
+	Bracket->SetRelativeLocation(FVector(Front - Sz.X * 0.5, -Oy, -Oz + Sz.Z * 0.5 + 1.5));
 	Bracket->SetRelativeScale3D(FVector(Sz.X * 0.6, Sz.Y * 0.6, 3.0) / 100.0);
-	Pipe->SetRelativeLocation(FVector(Front - Sz.X * 0.5, 0, Sz.Z * 0.5 + 3.0 + 25.0));
+	Pipe->SetRelativeLocation(FVector(Front - Sz.X * 0.5, -Oy, -Oz + Sz.Z * 0.5 + 3.0 + 25.0));
 	Pipe->SetRelativeScale3D(FVector(5.0, 5.0, 50.0) / 100.0);
 
 	Body->SetVisibility(bShowBody);

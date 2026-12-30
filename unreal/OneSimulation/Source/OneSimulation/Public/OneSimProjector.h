@@ -167,6 +167,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Display")
 	FVector BodySize = FVector(50.f, 59.f, 21.f);
 
+	/** Lens position on the front face relative to the body center (cm): X to the projector's right, Y up. Set from the catalog when known */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Display")
+	FVector2D LensOffset = FVector2D::ZeroVector;
+
 	/** Body color (set from the brand when a model is picked) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "One Simulation|Display")
 	FLinearColor BodyColor = FLinearColor(0.75f, 0.75f, 0.75f);

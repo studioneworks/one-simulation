@@ -17,7 +17,7 @@ const ko = /[가-힣]/;
 
 const models = MODELS.map((m) => ({
   id: m.id, brand: m.brand, model: m.model, lumens: m.lumens, res: m.res,
-  dims: m.dims || null, tech: m.tech, techEn: en(m.tech),
+  dims: m.dims || null, lensOffset: m.lensOffset || undefined, tech: m.tech, techEn: en(m.tech),
   shiftV: m.shiftV, shiftH: m.shiftH, defaultLens: m.defaultLens,
   lenses: lensesFor(m).map((l) => ({
     id: l.id, nameEn: ko.test(l.id) ? en(l.id) : l.id, type: l.type, typeEn: en(l.type), tr: l.tr,

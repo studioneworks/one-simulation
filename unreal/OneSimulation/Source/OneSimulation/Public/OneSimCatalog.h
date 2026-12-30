@@ -24,6 +24,8 @@ struct ONESIMULATION_API FOneSimModel
 	FIntPoint Res = FIntPoint(1920, 1200);
 	bool bDims = false;
 	FVector Dims = FVector::ZeroVector;      // 폭·높이·깊이(m)
+	bool bLensOffset = false;
+	FVector2D LensOffset = FVector2D::ZeroVector;   // 본체 중심에서 렌즈 중심(m): x 프로젝터 오른쪽, y 위
 	FVector2D ShiftV = FVector2D::ZeroVector, ShiftH = FVector2D::ZeroVector;   // %
 	TArray<FOneSimLens> Lenses;
 
