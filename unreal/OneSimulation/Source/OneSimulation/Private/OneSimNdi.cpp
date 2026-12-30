@@ -57,7 +57,7 @@ FOneSimNdi* FOneSimNdi::Get()
 	}
 	if (!Dll)
 	{
-		GOneSimNdiError = TEXT("NDI 런타임을 찾지 못했습니다. NDI Tools(https://ndi.video/tools/)를 설치한 뒤 언리얼 에디터를 다시 켜 주세요.");
+		GOneSimNdiError = OneSimLocale::S(TEXT("NDI runtime not found. Install NDI Tools (https://ndi.video/tools/) and restart the Unreal Editor."), TEXT("NDI 런타임을 찾지 못했습니다. NDI Tools(https://ndi.video/tools/)를 설치한 뒤 언리얼 에디터를 다시 켜 주세요."));
 		return nullptr;
 	}
 
@@ -76,14 +76,14 @@ FOneSimNdi* FOneSimNdi::Get()
 		&& Bind(Dll, TEXT("NDIlib_destroy"), Api->LibDestroy);
 	if (!bOk)
 	{
-		GOneSimNdiError = TEXT("NDI 런타임 버전이 맞지 않습니다(필요한 함수가 없음). NDI Tools를 최신으로 다시 설치해 주세요.");
+		GOneSimNdiError = OneSimLocale::S(TEXT("The NDI runtime version does not match (a required function is missing). Reinstall the latest NDI Tools."), TEXT("NDI 런타임 버전이 맞지 않습니다(필요한 함수가 없음). NDI Tools를 최신으로 다시 설치해 주세요."));
 		FPlatformProcess::FreeDllHandle(Dll);
 		delete Api;
 		return nullptr;
 	}
 	if (!Init())
 	{
-		GOneSimNdiError = TEXT("NDI를 초기화하지 못했습니다(지원하지 않는 CPU).");
+		GOneSimNdiError = OneSimLocale::S(TEXT("Could not initialize NDI (unsupported CPU)."), TEXT("NDI를 초기화하지 못했습니다(지원하지 않는 CPU)."));
 		FPlatformProcess::FreeDllHandle(Dll);
 		delete Api;
 		return nullptr;

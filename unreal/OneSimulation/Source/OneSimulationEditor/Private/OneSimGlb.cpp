@@ -1,5 +1,6 @@
 // Copyright (c) 2026 studioneworks. All rights reserved.
 #include "OneSimGlb.h"
+#include "OneSimLocale.h"
 #include "Misc/FileHelper.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -33,22 +34,22 @@ namespace
 	{
 		const TArray<TSharedPtr<FJsonValue>>& Accs = J->GetArrayField(TEXT("accessors"));
 		const TArray<TSharedPtr<FJsonValue>>& Views = J->GetArrayField(TEXT("bufferViews"));
-		if (!Accs.IsValidIndex(Index)) { Error = TEXT("accessor 번호가 잘못됨"); return false; }
+		if (!Accs.IsValidIndex(Index)) { Error = OneSimLocale::S(TEXT("Invalid accessor index"), TEXT("accessor 번호가 잘못됨")); return false; }
 		const TSharedPtr<FJsonObject> A = Accs[Index]->AsObject();
 		const int32 Count = A->GetIntegerField(TEXT("count"));
 		const int32 CT = A->GetIntegerField(TEXT("componentType"));
 		const FString Type = A->GetStringField(TEXT("type"));
 		const int32 Comps = Type == TEXT("SCALAR") ? 1 : Type == TEXT("VEC2") ? 2 : Type == TEXT("VEC3") ? 3 : Type == TEXT("VEC4") ? 4 : 0;
-		if (Comps != WantComps) { Error = TEXT("accessor 형식이 예상과 다름"); return false; }
+		if (Comps != WantComps) { Error = OneSimLocale::S(TEXT("Unexpected accessor type"), TEXT("accessor 형식이 예상과 다름")); return false; }
 		int32 ViewIdx = -1;
-		if (!A->TryGetNumberField(TEXT("bufferView"), ViewIdx) || !Views.IsValidIndex(ViewIdx)) { Error = TEXT("bufferView 없음(희소 accessor는 지원 안 함)"); return false; }
+		if (!A->TryGetNumberField(TEXT("bufferView"), ViewIdx) || !Views.IsValidIndex(ViewIdx)) { Error = OneSimLocale::S(TEXT("Missing bufferView (sparse accessors are not supported)"), TEXT("bufferView 없음(희소 accessor는 지원 안 함)")); return false; }
 		const TSharedPtr<FJsonObject> V = Views[ViewIdx]->AsObject();
 		const int64 VOff = V->HasField(TEXT("byteOffset")) ? (int64)V->GetNumberField(TEXT("byteOffset")) : 0;
 		const int64 AOff = A->HasField(TEXT("byteOffset")) ? (int64)A->GetNumberField(TEXT("byteOffset")) : 0;
 		const int32 CSize = (CT == 5126 || CT == 5125) ? 4 : (CT == 5123 || CT == 5122) ? 2 : 1;
 		const int32 Stride = V->HasField(TEXT("byteStride")) ? V->GetIntegerField(TEXT("byteStride")) : CSize * Comps;
 		const int64 Start = VOff + AOff;
-		if (Count <= 0 || Start < 0 || Start + int64(Count - 1) * Stride + CSize * Comps > Bin.Size) { Error = TEXT("버퍼 범위를 벗어남"); return false; }
+		if (Count <= 0 || Start < 0 || Start + int64(Count - 1) * Stride + CSize * Comps > Bin.Size) { Error = OneSimLocale::S(TEXT("Accessor is outside the buffer"), TEXT("버퍼 범위를 벗어남")); return false; }
 		Out.SetNumUninitialized(Count * Comps);
 		for (int32 i = 0; i < Count; ++i)
 		{
@@ -63,7 +64,7 @@ namespace
 				case 5125: Val = ReadU32(Q); break;
 				case 5123: Val = uint16(Q[0] | Q[1] << 8); break;
 				case 5121: Val = Q[0]; break;
-				default: Error = TEXT("지원하지 않는 숫자 형식"); return false;
+				default: Error = OneSimLocale::S(TEXT("Unsupported component type"), TEXT("지원하지 않는 숫자 형식")); return false;
 				}
 				Out[i * Comps + c] = Val;
 			}
@@ -75,10 +76,10 @@ namespace
 bool FOneSimGlb::Load(const FString& Path, FString& Error)
 {
 	TArray<uint8> Bytes;
-	if (!FFileHelper::LoadFileToArray(Bytes, *Path)) { Error = TEXT("파일을 읽지 못했습니다."); return false; }
-	if (Bytes.Num() < 20 || ReadU32(Bytes.GetData()) != 0x46546C67 || ReadU32(Bytes.GetData() + 4) != 2) { Error = TEXT("GLB(glTF 2.0 바이너리) 파일이 아닙니다."); return false; }
+	if (!FFileHelper::LoadFileToArray(Bytes, *Path)) { Error = OneSimLocale::S(TEXT("Could not read the file."), TEXT("파일을 읽지 못했습니다.")); return false; }
+	if (Bytes.Num() < 20 || ReadU32(Bytes.GetData()) != 0x46546C67 || ReadU32(Bytes.GetData() + 4) != 2) { Error = OneSimLocale::S(TEXT("Not a GLB (binary glTF 2.0) file."), TEXT("GLB(glTF 2.0 바이너리) 파일이 아닙니다.")); return false; }
 	const uint32 JsonLen = ReadU32(Bytes.GetData() + 12);
-	if (ReadU32(Bytes.GetData() + 16) != 0x4E4F534A || 20 + int64(JsonLen) > Bytes.Num()) { Error = TEXT("GLB의 JSON 부분이 잘못됐습니다."); return false; }
+	if (ReadU32(Bytes.GetData() + 16) != 0x4E4F534A || 20 + int64(JsonLen) > Bytes.Num()) { Error = OneSimLocale::S(TEXT("The GLB JSON chunk is invalid."), TEXT("GLB의 JSON 부분이 잘못됐습니다.")); return false; }
 	FBin Bin;
 	const int64 BinHead = 20 + int64(JsonLen);
 	if (BinHead + 8 <= Bytes.Num() && ReadU32(Bytes.GetData() + BinHead + 4) == 0x004E4942)
@@ -89,7 +90,7 @@ bool FOneSimGlb::Load(const FString& Path, FString& Error)
 	const FUTF8ToTCHAR Conv(reinterpret_cast<const ANSICHAR*>(Bytes.GetData() + 20), JsonLen);
 	const FString JsonText(Conv.Length(), Conv.Get());
 	TSharedPtr<FJsonObject> J;
-	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(JsonText), J) || !J.IsValid()) { Error = TEXT("JSON을 읽지 못했습니다."); return false; }
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(JsonText), J) || !J.IsValid()) { Error = OneSimLocale::S(TEXT("Could not parse the JSON."), TEXT("JSON을 읽지 못했습니다.")); return false; }
 
 	// 재질
 	const TArray<TSharedPtr<FJsonValue>>* Mats;
@@ -123,7 +124,7 @@ bool FOneSimGlb::Load(const FString& Path, FString& Error)
 	const TArray<TSharedPtr<FJsonValue>>* Scenes;
 	const TArray<TSharedPtr<FJsonValue>>* NodesJ;
 	const TArray<TSharedPtr<FJsonValue>>* MeshesJ;
-	if (!J->TryGetArrayField(TEXT("scenes"), Scenes) || Scenes->Num() == 0 || !J->TryGetArrayField(TEXT("nodes"), NodesJ)) { Error = TEXT("장면이 비어 있습니다."); return false; }
+	if (!J->TryGetArrayField(TEXT("scenes"), Scenes) || Scenes->Num() == 0 || !J->TryGetArrayField(TEXT("nodes"), NodesJ)) { Error = OneSimLocale::S(TEXT("The scene is empty."), TEXT("장면이 비어 있습니다.")); return false; }
 	J->TryGetArrayField(TEXT("meshes"), MeshesJ);
 	int32 SceneIdx = 0;
 	J->TryGetNumberField(TEXT("scene"), SceneIdx);
