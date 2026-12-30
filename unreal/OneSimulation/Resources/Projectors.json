@@ -37,6 +37,10 @@
     0.185,
     0.492
    ],
+   "lensOffset": [
+    0,
+    -0.0005
+   ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
    "shiftV": [
@@ -194,6 +198,10 @@
     0.586,
     0.185,
     0.492
+   ],
+   "lensOffset": [
+    0,
+    -0.0005
    ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
@@ -353,6 +361,10 @@
     0.185,
     0.492
    ],
+   "lensOffset": [
+    0,
+    -0.0005
+   ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
    "shiftV": [
@@ -492,6 +504,10 @@
     0.586,
     0.185,
     0.492
+   ],
+   "lensOffset": [
+    0,
+    -0.0005
    ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
@@ -651,6 +667,10 @@
     0.185,
     0.492
    ],
+   "lensOffset": [
+    0,
+    -0.0005
+   ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
    "shiftV": [
@@ -808,6 +828,10 @@
     0.586,
     0.185,
     0.492
+   ],
+   "lensOffset": [
+    0,
+    -0.0005
    ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
@@ -967,6 +991,10 @@
     0.185,
     0.492
    ],
+   "lensOffset": [
+    0,
+    -0.0055
+   ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
    "shiftV": [
@@ -1092,6 +1120,10 @@
     0.545,
     0.164,
     0.436
+   ],
+   "lensOffset": [
+    0,
+    -0.016
    ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
@@ -1251,6 +1283,10 @@
     0.164,
     0.436
    ],
+   "lensOffset": [
+    0,
+    -0.016
+   ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
    "shiftV": [
@@ -1396,6 +1432,10 @@
     0.545,
     0.164,
     0.436
+   ],
+   "lensOffset": [
+    0,
+    -0.016
    ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
@@ -1543,6 +1583,10 @@
     0.164,
     0.436
    ],
+   "lensOffset": [
+    0,
+    -0.016
+   ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
    "shiftV": [
@@ -1689,6 +1733,10 @@
     0.122,
     0.304
    ],
+   "lensOffset": [
+    0,
+    0.001
+   ],
    "tech": "3LCD 레이저 · 렌즈 일체형",
    "techEn": "3LCD laser · integrated lens",
    "shiftV": [
@@ -1727,6 +1775,10 @@
     0.122,
     0.304
    ],
+   "lensOffset": [
+    0,
+    0.001
+   ],
    "tech": "3LCD 레이저 · 렌즈 일체형",
    "techEn": "3LCD laser · integrated lens",
    "shiftV": [
@@ -1764,6 +1816,10 @@
     0.315,
     0.118,
     0.27
+   ],
+   "lensOffset": [
+    -0.0557,
+    0.0052
    ],
    "tech": "DLP 램프 · 렌즈 일체형",
    "techEn": "DLP lamp · integrated lens",
@@ -1811,6 +1867,10 @@
     0.09,
     0.337
    ],
+   "lensOffset": [
+    -0.049,
+    -0.0041
+   ],
    "tech": "3LCD 레이저 · 단초점 일체형",
    "techEn": "3LCD laser · integrated short-throw lens",
    "shiftV": [
@@ -1857,6 +1917,10 @@
     0.598,
     0.353,
     0.78
+   ],
+   "lensOffset": [
+    0,
+    0.0485
    ],
    "tech": "3-Chip DLP 레이저",
    "techEn": "3-Chip DLP laser",
@@ -2058,6 +2122,10 @@
     0.353,
     0.78
    ],
+   "lensOffset": [
+    0,
+    0.0485
+   ],
    "tech": "3-Chip DLP 레이저",
    "techEn": "3-Chip DLP laser",
    "shiftV": [
@@ -2257,6 +2325,10 @@
     0.55,
     0.22,
     0.57
+   ],
+   "lensOffset": [
+    0,
+    0
    ],
    "tech": "3-Chip DLP 레이저",
    "techEn": "3-Chip DLP laser",
@@ -2462,6 +2534,10 @@
     0.22,
     0.57
    ],
+   "lensOffset": [
+    0,
+    0
+   ],
    "tech": "3-Chip DLP 레이저",
    "techEn": "3-Chip DLP laser",
    "shiftV": [
@@ -2665,6 +2741,10 @@
     0.55,
     0.22,
     0.57
+   ],
+   "lensOffset": [
+    0,
+    0
    ],
    "tech": "3-Chip DLP 레이저",
    "techEn": "3-Chip DLP laser",
@@ -2870,6 +2950,10 @@
     0.22,
     0.57
    ],
+   "lensOffset": [
+    0,
+    0
+   ],
    "tech": "3-Chip DLP 레이저",
    "techEn": "3-Chip DLP laser",
    "shiftV": [
@@ -3074,6 +3158,10 @@
     0.212,
     0.538
    ],
+   "lensOffset": [
+    0,
+    0.006
+   ],
    "tech": "1-Chip DLP 레이저",
    "techEn": "1-Chip DLP laser",
    "shiftV": [
@@ -3187,6 +3275,10 @@
     0.498,
     0.212,
     0.538
+   ],
+   "lensOffset": [
+    0,
+    0.006
    ],
    "tech": "1-Chip DLP 레이저",
    "techEn": "1-Chip DLP laser",
@@ -3302,6 +3394,10 @@
     0.212,
     0.538
    ],
+   "lensOffset": [
+    0,
+    0.006
+   ],
    "tech": "1-Chip DLP 레이저",
    "techEn": "1-Chip DLP laser",
    "shiftV": [
@@ -3416,6 +3512,10 @@
     0.212,
     0.538
    ],
+   "lensOffset": [
+    0,
+    0.006
+   ],
    "tech": "1-Chip DLP 레이저",
    "techEn": "1-Chip DLP laser",
    "shiftV": [
@@ -3529,6 +3629,10 @@
     0.65,
     0.185,
     0.44
+   ],
+   "lensOffset": [
+    0,
+    -0.0055
    ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
@@ -3662,6 +3766,10 @@
     0.185,
     0.44
    ],
+   "lensOffset": [
+    0,
+    -0.0055
+   ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
    "shiftV": [
@@ -3793,6 +3901,10 @@
     0.65,
     0.185,
     0.44
+   ],
+   "lensOffset": [
+    0,
+    -0.0055
    ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
@@ -3926,6 +4038,10 @@
     0.185,
     0.44
    ],
+   "lensOffset": [
+    0,
+    -0.0055
+   ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
    "shiftV": [
@@ -4058,6 +4174,10 @@
     0.212,
     0.538
    ],
+   "lensOffset": [
+    0,
+    0.006
+   ],
    "tech": "1-Chip DLP 레이저",
    "techEn": "1-Chip DLP laser",
    "shiftV": [
@@ -4171,6 +4291,10 @@
     0.498,
     0.212,
     0.538
+   ],
+   "lensOffset": [
+    0,
+    0.006
    ],
    "tech": "1-Chip DLP 레이저",
    "techEn": "1-Chip DLP laser",
@@ -4286,6 +4410,10 @@
     0.212,
     0.538
    ],
+   "lensOffset": [
+    0,
+    0.006
+   ],
    "tech": "1-Chip DLP 레이저",
    "techEn": "1-Chip DLP laser",
    "shiftV": [
@@ -4399,6 +4527,10 @@
     0.498,
     0.212,
     0.538
+   ],
+   "lensOffset": [
+    0,
+    0.006
    ],
    "tech": "1-Chip DLP 레이저",
    "techEn": "1-Chip DLP laser",
@@ -4514,6 +4646,10 @@
     0.168,
     0.492
    ],
+   "lensOffset": [
+    0,
+    0.0035
+   ],
    "tech": "1-Chip DLP 레이저 · 렌즈 일체형",
    "techEn": "1-Chip DLP laser · integrated lens",
    "shiftV": [
@@ -4551,6 +4687,10 @@
     0.498,
     0.168,
     0.492
+   ],
+   "lensOffset": [
+    0,
+    0.0035
    ],
    "tech": "1-Chip DLP 레이저 · 렌즈 일체형",
    "techEn": "1-Chip DLP laser · integrated lens",
@@ -4590,6 +4730,10 @@
     0.168,
     0.492
    ],
+   "lensOffset": [
+    0,
+    0.0035
+   ],
    "tech": "1-Chip DLP 레이저 · 렌즈 일체형",
    "techEn": "1-Chip DLP laser · integrated lens",
    "shiftV": [
@@ -4627,6 +4771,10 @@
     0.498,
     0.168,
     0.492
+   ],
+   "lensOffset": [
+    0,
+    0.0035
    ],
    "tech": "1-Chip DLP 레이저 · 렌즈 일체형",
    "techEn": "1-Chip DLP laser · integrated lens",
@@ -4666,6 +4814,10 @@
     0.224,
     0.439
    ],
+   "lensOffset": [
+    0,
+    -0.008
+   ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
    "shiftV": [
@@ -4703,6 +4855,10 @@
     0.561,
     0.224,
     0.439
+   ],
+   "lensOffset": [
+    0,
+    -0.008
    ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
@@ -4742,6 +4898,10 @@
     0.224,
     0.439
    ],
+   "lensOffset": [
+    0,
+    -0.008
+   ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
    "shiftV": [
@@ -4779,6 +4939,10 @@
     0.544,
     0.205,
     0.564
+   ],
+   "lensOffset": [
+    0,
+    0.0075
    ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
@@ -4934,6 +5098,10 @@
     0.205,
     0.564
    ],
+   "lensOffset": [
+    0,
+    0.0075
+   ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
    "shiftV": [
@@ -5087,6 +5255,10 @@
     0.544,
     0.205,
     0.564
+   ],
+   "lensOffset": [
+    0,
+    0.0075
    ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
@@ -5242,6 +5414,10 @@
     0.228,
     0.76
    ],
+   "lensOffset": [
+    0,
+    0.006
+   ],
    "tech": "SXRD 레이저",
    "techEn": "SXRD laser",
    "shiftV": [
@@ -5305,6 +5481,10 @@
     0.66,
     0.35,
     0.83
+   ],
+   "lensOffset": [
+    -0.125,
+    0.0125
    ],
    "tech": "3-Chip DLP 레이저",
    "techEn": "3-Chip DLP laser",
@@ -5424,6 +5604,10 @@
     0.35,
     0.83
    ],
+   "lensOffset": [
+    -0.125,
+    0.0125
+   ],
    "tech": "3-Chip DLP 레이저",
    "techEn": "3-Chip DLP laser",
    "shiftV": [
@@ -5541,6 +5725,10 @@
     0.54,
     0.339,
     0.725
+   ],
+   "lensOffset": [
+    -0.0945,
+    0.0159
    ],
    "tech": "3-Chip DLP 레이저",
    "techEn": "3-Chip DLP laser",
@@ -5660,6 +5848,10 @@
     0.339,
     0.725
    ],
+   "lensOffset": [
+    -0.0945,
+    0.0159
+   ],
    "tech": "3-Chip DLP 레이저",
    "techEn": "3-Chip DLP laser",
    "shiftV": [
@@ -5778,6 +5970,10 @@
     0.275,
     0.748
    ],
+   "lensOffset": [
+    0,
+    0
+   ],
    "tech": "1-Chip DLP 레이저",
    "techEn": "1-Chip DLP laser",
    "shiftV": [
@@ -5855,6 +6051,10 @@
     0.599,
     0.238,
     0.49
+   ],
+   "lensOffset": [
+    0.0015,
+    0.0123
    ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
@@ -5944,6 +6144,10 @@
     0.208,
     0.49
    ],
+   "lensOffset": [
+    0,
+    0.0222
+   ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
    "shiftV": [
@@ -6021,6 +6225,10 @@
     0.65,
     0.397,
     0.969
+   ],
+   "lensOffset": [
+    -0.1039,
+    0.0264
    ],
    "tech": "3-Chip DLP 레이저",
    "techEn": "3-Chip DLP laser",
@@ -6212,6 +6420,10 @@
     0.164,
     0.436
    ],
+   "lensOffset": [
+    0,
+    -0.016
+   ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
    "shiftV": [
@@ -6375,6 +6587,10 @@
     0.545,
     0.164,
     0.436
+   ],
+   "lensOffset": [
+    0,
+    -0.016
    ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
@@ -6540,6 +6756,10 @@
     0.2,
     0.581
    ],
+   "lensOffset": [
+    0,
+    0.0135
+   ],
    "tech": "1-Chip DLP 레이저 · 렌즈 일체형",
    "techEn": "1-Chip DLP laser · integrated lens",
    "shiftV": [
@@ -6578,6 +6798,10 @@
     0.129,
     0.338
    ],
+   "lensOffset": [
+    -0.069,
+    -0.008
+   ],
    "tech": "3LCD 레이저 · 렌즈 일체형",
    "techEn": "3LCD laser · integrated lens",
    "shiftV": [
@@ -6615,6 +6839,10 @@
     0.484,
     0.195,
     0.529
+   ],
+   "lensOffset": [
+    0,
+    -0.0189
    ],
    "tech": "1-Chip DLP 레이저",
    "techEn": "1-Chip DLP laser",
@@ -6721,6 +6949,10 @@
     0.48,
     0.19,
     0.555
+   ],
+   "lensOffset": [
+    0,
+    -0.016
    ],
    "tech": "1-Chip DLP 레이저",
    "techEn": "1-Chip DLP laser",
@@ -7018,6 +7250,10 @@
     0.168,
     0.411
    ],
+   "lensOffset": [
+    0,
+    0.004
+   ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
    "shiftV": [
@@ -7153,6 +7389,10 @@
     0.503,
     0.168,
     0.411
+   ],
+   "lensOffset": [
+    0,
+    0.004
    ],
    "tech": "3LCD 레이저",
    "techEn": "3LCD laser",
