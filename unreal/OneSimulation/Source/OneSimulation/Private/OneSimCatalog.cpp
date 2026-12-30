@@ -111,11 +111,11 @@ void FOneSimCatalog::Load()
 				M.bDims = true;
 				M.Dims = FVector((*D)[0]->AsNumber(), (*D)[1]->AsNumber(), (*D)[2]->AsNumber());
 			}
-			const TArray<TSharedPtr<FJsonValue>>* LO;
-			if (O->TryGetArrayField(TEXT("lensOffset"), LO) && LO->Num() == 2)
+			const TArray<TSharedPtr<FJsonValue>>* LensOff;
+			if (O->TryGetArrayField(TEXT("lensOffset"), LensOff) && LensOff->Num() == 2)
 			{
 				M.bLensOffset = true;
-				M.LensOffset = FVector2D((*LO)[0]->AsNumber(), (*LO)[1]->AsNumber());
+				M.LensOffset = FVector2D((*LensOff)[0]->AsNumber(), (*LensOff)[1]->AsNumber());
 			}
 			const TArray<TSharedPtr<FJsonValue>>* LA;
 			if (O->TryGetArrayField(TEXT("lenses"), LA))
