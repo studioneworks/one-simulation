@@ -5,6 +5,7 @@
 #include "Async/Async.h"
 #include <atomic>
 #include "Misc/Paths.h"
+#include "OneSimLocale.h"
 #include "Engine/Texture2D.h"
 #include "TextureResource.h"
 
@@ -163,8 +164,23 @@ bool FOneSimNdiReceiver::TakeFrame(TArray<uint8>& Out, int32& OutW, int32& OutH,
 
 FString FOneSimNdiReceiver::Status() const
 {
+	using OneSimLocale::S;
 	FScopeLock L(&Lock);
-	return Frames ? FString::Printf(TEXT("%s · %d×%d %s · %llu 프레임"), *State, W, H, bFrameYuv ? TEXT("UYVY") : TEXT("BGRA"), Frames) : State;
+	// 프레임이 2초 넘게 안 오면(송출을 껐거나 네트워크가 멈춤) 마지막 화면을 둔 채 "신호 없음"으로 알린다
+	const double Idle = Frames ? FPlatformTime::Seconds() - LastFrameTime : 0.0;
+	FString St;
+	switch (State)
+	{
+	case 1: St = S(TEXT("Could not create the NDI receiver"), TEXT("NDI 수신기를 만들지 못했습니다")); break;
+	case 2: St = S(TEXT("Source address changed, reconnecting"), TEXT("주소가 바뀌어 다시 연결")); break;
+	case 3: St = S(TEXT("Disconnected, searching"), TEXT("연결 끊김 · 다시 찾는 중")); break;
+	case 4: St = S(TEXT("Receiving"), TEXT("받는 중")); break;
+	case 5: St = FOneSimNdi::Error(); break;
+	default: St = S(TEXT("Connecting"), TEXT("연결 중")); break;
+	}
+	if (Frames && Idle > 2.0)
+		St = FString::Printf(TEXT("%s %.0f%s"), *S(TEXT("No signal for"), TEXT("신호 없음")), Idle, *S(TEXT(" s (showing last frame)"), TEXT("초째 (마지막 화면 유지)")));
+	return Frames ? FString::Printf(TEXT("%s · %d×%d %s · %llu %s"), *St, W, H, bFrameYuv ? TEXT("UYVY") : TEXT("BGRA"), Frames, *S(TEXT("frames"), TEXT("프레임"))) : St;
 }
 
 FString FOneSimNdi::UrlFor(const FString& Name)
@@ -180,7 +196,7 @@ uint32 FOneSimNdiReceiver::Run()
 	if (!Api)
 	{
 		FScopeLock L(&Lock);
-		State = FOneSimNdi::Error();
+		State = 5;
 		return 1;
 	}
 	const FTCHARToUTF8 Name(*Source);
@@ -208,7 +224,7 @@ uint32 FOneSimNdiReceiver::Run()
 	if (!Recv)
 	{
 		FScopeLock L(&Lock);
-		State = TEXT("NDI 수신기를 만들지 못했습니다");
+		State = 1;
 		return 1;
 	}
 	double NextUrlCheck = FPlatformTime::Seconds() + 2.0;
@@ -231,7 +247,7 @@ uint32 FOneSimNdiReceiver::Run()
 					Recv = R2;
 					UrlStr = Now;
 					FScopeLock L(&Lock);
-					State = TEXT("주소가 바뀌어 다시 연결");
+					State = 2;
 				}
 			}
 		}
@@ -239,7 +255,7 @@ uint32 FOneSimNdiReceiver::Run()
 		if (Type == FrameTypeError)
 		{
 			FScopeLock L(&Lock);
-			State = TEXT("연결 끊김 · 다시 찾는 중");
+			State = 3;
 			continue;
 		}
 		if (Type != FrameTypeVideo || !F.Data) continue;
@@ -254,7 +270,7 @@ uint32 FOneSimNdiReceiver::Run()
 			FScopeLock L(&Lock);
 			Swap(Back, Pixels);
 			W = FW; H = FH; bFrameYuv = bYuv; bNew = true; ++Frames;
-			State = TEXT("받는 중");
+			State = 4; LastFrameTime = FPlatformTime::Seconds();
 		}
 		Api->RecvFreeVideo(Recv, &F);
 	}

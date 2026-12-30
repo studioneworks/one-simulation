@@ -85,7 +85,9 @@ private:
 	int32 W = 0, H = 0;
 	bool bNew = false, bFrameYuv = false;
 	uint64 Frames = 0;
-	FString State = TEXT("연결 중");
+	/** 0 연결 중, 1 수신기 못 만듦, 2 주소 바뀌어 다시 연결, 3 연결 끊김, 4 받는 중, 5 NDI 런타임 못 불러옴(FOneSimNdi::Error). 글은 Status()에서 게임 스레드 언어로 */
+	int32 State = 0;
+	double LastFrameTime = 0;
 };
 
 class UTexture2D;
