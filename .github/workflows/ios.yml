@@ -2,13 +2,16 @@ name: Build iPad app
 
 # 아이패드 앱(ios/)을 빌드한다. 서명하지 않은 .ipa 와 시뮬레이터 실행 화면을 Artifacts 로 올리고,
 # main 에서는 package.json 버전의 Release(v<버전>)에도 .ipa 를 올린다.
+# 맥 러너를 아끼려고 필요할 때만 빌드한다:
+#  - PR: ios/ 나 이 파일을 고쳤을 때만(웹 코드만 고친 PR은 check.yml이 리눅스에서 빌드를 확인한다)
+#  - main: 그 버전의 릴리스에 .ipa가 아직 없을 때만(새 버전을 낼 때). 그 밖에는 직접 실행(workflow_dispatch)
 # 서명이 없으므로 아이패드에 넣을 때는 ios/README.md 의 안내(Sideloadly 또는 Xcode)를 따른다.
 on:
   push:
     branches: [main]
-    paths: ['src/**', 'ios/**', 'index.html', 'package.json', 'vite.config.js', '.github/workflows/ios.yml']
+    paths: ['src/**', 'ios/**', '!ios/**/*.md', 'index.html', 'package.json', 'vite.config.js']
   pull_request:
-    paths: ['src/**', 'ios/**', 'index.html', 'package.json', 'vite.config.js', '.github/workflows/ios.yml']
+    paths: ['ios/**', '!ios/**/*.md', '.github/workflows/ios.yml']
   workflow_dispatch:
 
 permissions:
@@ -19,7 +22,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  check:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.r.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: r
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v$(node -p "require('./package.json').version")"
+          skip=false
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx 'One-Simulation-iPad-unsigned.ipa'; then
+            skip=true
+            echo "::notice::$TAG 릴리스에 .ipa가 이미 있어 빌드를 건너뜁니다. 다시 만들려면 직접 실행하세요."
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
   ipad:
+    needs: check
+    # PR·직접 실행에서는 check가 건너뛰어지므로 그때도 빌드하도록 상태를 직접 본다
+    if: ${{ !cancelled() && (needs.check.result == 'success' || needs.check.result == 'skipped') && needs.check.outputs.skip != 'true' }}
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
@@ -74,6 +100,7 @@ jobs:
         with:
           name: One-Simulation-iPad
           path: out/*.ipa
+          retention-days: 7
       # 시뮬레이터에서 실제로 켜 보고 화면을 찍어 둔다(빈 화면·스크립트 차단 확인용)
       - name: Launch in iPad simulator
         run: |
@@ -96,6 +123,7 @@ jobs:
           name: simulator-screenshot
           path: shots/*
           if-no-files-found: ignore
+          retention-days: 7
       - name: Attach .ipa to release
         if: github.ref == 'refs/heads/main'
         env:
