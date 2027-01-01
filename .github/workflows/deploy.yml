@@ -3,6 +3,8 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+    # 웹사이트에 들어가지 않는 파일만 바뀌면 다시 배포하지 않는다
+    paths-ignore: ['*.md', 'ios/**', 'src-tauri/**', 'unreal/**', '.github/workflows/check.yml', '.github/workflows/desktop.yml', '.github/workflows/ios.yml']
   workflow_dispatch:
 
 permissions:

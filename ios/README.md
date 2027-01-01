@@ -47,7 +47,7 @@ App Store 에 올린 앱이 아니라서 본인 Apple 계정으로 서명해 넣
 
 ### 방법 B: Xcode 없이 (.ipa + Sideloadly)
 
-1. GitHub 저장소의 Actions → "Build iPad app" 의 최근 실행 → Artifacts 에서 `One-Simulation-iPad` 를 받아 압축을 풉니다(`One-Simulation-iPad-unsigned.ipa`). main 에 합쳐진 뒤에는 Releases 에도 올라갑니다.
+1. GitHub 저장소의 Actions → "Build iPad app" 의 최근 실행 → Artifacts 에서 `One-Simulation-iPad` 를 받아 압축을 풉니다(`One-Simulation-iPad-unsigned.ipa`). 새 버전이 main 에 합쳐지면 Releases 에도 올라갑니다. Artifacts 는 7일 뒤 지워지고, 웹 코드만 바꾼 PR 에서는 자동으로 빌드하지 않으니 필요하면 "Run workflow" 로 직접 실행하세요.
 2. 맥이나 윈도우 PC 에 Sideloadly 를 설치하고, 아이패드를 케이블로 연결합니다.
 3. .ipa 를 Sideloadly 에 끌어다 놓고 Apple 계정을 입력한 뒤 Start 를 누릅니다.
 4. 방법 A 의 5번(개발자 모드)과 7번(신뢰)을 똑같이 합니다.
