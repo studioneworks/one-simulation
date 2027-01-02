@@ -74,7 +74,17 @@ jobs:
           cp "$B"/*-setup.exe out/One-Simulation-windows-x64-setup.exe
           if ls "$B"/*-setup.exe.sig >/dev/null 2>&1; then cp "$B"/*-setup.exe.sig out/One-Simulation-windows-x64-setup.exe.sig; fi
           ls -la out
+      # 러너는 관리자 권한으로 돌고, WebView2 런타임 150부터 관리자 권한 앱은 환경 변수(WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS)와
+      # HKCU 정책을 무시한다. 그래서 쓰고 버리는 러너의 HKLM에만 디버그 포트를 켠다. 앱과 설치 파일에는 들어가지 않는다
+      - name: Open WebView2 debug port (runner only)
+        shell: pwsh
+        run: |
+          $k = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Path $k -Force | Out-Null
+          New-ItemProperty -Path $k -Name 'one-simulation.exe' -Value '--remote-debugging-port=9222' -PropertyType String -Force | Out-Null
+          Get-ItemProperty -Path $k
       - name: Install and try the app
+        timeout-minutes: 10
         run: |
           npm i --no-save --no-audit --no-fund playwright-core@1
           node scripts/windows/smoke.mjs out/One-Simulation-windows-x64-setup.exe out-test

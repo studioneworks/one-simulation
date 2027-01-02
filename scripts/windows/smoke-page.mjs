@@ -16,17 +16,22 @@ export async function tryEditor(page, { shot }) {
   const n = await colors();
   out['3D 화면이 그려짐'] = { pass: n > 20, info: `색 ${n}가지` };
 
-  const proj = page.locator('aside.left .sec').filter({ has: page.locator('.sec-head', { hasText: /^프로젝터/ }) });
-  await proj.locator('.layer').first().click({ position: { x: 8, y: 8 }, timeout: 8000 });
-  const sel = page.locator('select:has(option[value="+ndi"])');
-  await sel.waitFor({ timeout: 5000 });
-  out['윈도우에는 Syphon 항목이 없음'] = { pass: (await page.locator('option[value="+syphon"]').count()) === 0, info: '' };
-  await sel.selectOption('+ndi');
-  await page.locator('.dialog button', { hasText: '시험 영상' }).click({ timeout: 8000 });
-  await sleep(2500);
-  await shot('2-NDI');
-  const a = await page.locator('canvas').first().screenshot(); await sleep(400);
-  const b = await page.locator('canvas').first().screenshot();
-  out['NDI 영상이 투사되어 움직임'] = { pass: !a.equals(b), info: '' };
+  try {
+    const proj = page.locator('aside.left .sec').filter({ has: page.locator('.sec-head', { hasText: /^프로젝터/ }) });
+    await proj.locator('.layer').first().click({ position: { x: 8, y: 8 }, timeout: 8000 });
+    const sel = page.locator('select:has(option[value="+ndi"])');
+    await sel.waitFor({ timeout: 5000 });
+    out['윈도우에는 Syphon 항목이 없음'] = { pass: (await page.locator('option[value="+syphon"]').count()) === 0, info: '' };
+    await sel.selectOption('+ndi');
+    await page.locator('.dialog button', { hasText: '시험 영상' }).click({ timeout: 8000 });
+    await sleep(2500);
+    await shot('2-NDI');
+    const a = await page.locator('canvas').first().screenshot(); await sleep(400);
+    const b = await page.locator('canvas').first().screenshot();
+    out['NDI 영상이 투사되어 움직임'] = { pass: !a.equals(b), info: '' };
+  } catch (e) {
+    out['화면에서 NDI 고르기'] = { pass: false, info: String(e).slice(0, 600) };
+    await shot('오류');
+  }
   return out;
 }

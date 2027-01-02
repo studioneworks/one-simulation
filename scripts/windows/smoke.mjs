@@ -1,22 +1,53 @@
 // 윈도우에서 설치 파일을 깔고 실제 앱(WebView2)을 열어 본다. GitHub Actions의 windows-latest에서만 돌린다.
+// 화면에 붙는 디버그 포트(9222)는 windows.yml이 러너의 HKLM 정책으로 켜 둔다.
 // node smoke.mjs <setup.exe> <결과 폴더>   (환경 변수 FAKE_NDI: 가짜 NDI DLL 폴더)
 import { chromium } from 'playwright-core';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, writeSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tryEditor } from './smoke-page.mjs';
 
 const [setup, outDir] = process.argv.slice(2).map((p) => resolve(p));
 mkdirSync(outDir, { recursive: true });
 const EXE = 'one-simulation.exe', PORT = 9222;
+// 윈도우의 파이프 출력은 비동기라 process.exit 직전 글이 잘릴 수 있어 바로 쓴다
+const log = (s) => { const b = Buffer.from(`${s}\n`); for (let i = 0; i < b.length;) i += writeSync(1, b, i); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const report = {};
-const ok = (name, pass, info = '') => { report[name] = { pass: !!pass, info }; console.log(`${pass ? 'OK  ' : 'FAIL'} ${name} ${info}`); };
+const ok = (name, pass, info = '') => { report[name] = { pass: !!pass, info }; log(`${pass ? 'OK  ' : 'FAIL'} ${name} ${info}`); };
 const until = async (fn, ms = 30000) => { for (const t = Date.now(); Date.now() - t < ms;) { const v = await fn(); if (v) return v; await sleep(300); } return null; };
 const running = () => execFileSync('tasklist', ['/FI', `IMAGENAME eq ${EXE}`, '/NH'], { encoding: 'utf8' }).split('\n').filter((l) => l.includes(EXE)).length;
 const openFile = (p) => execFileSync('powershell', ['-NoProfile', '-Command', `Start-Process -FilePath '${p}'`], { env });   // 탐색기 더블클릭과 같은 길(파일 연결)
 
-const env = { ...process.env, NDI_RUNTIME_DIR_V6: process.env.FAKE_NDI, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` };
+const env = { ...process.env, NDI_RUNTIME_DIR_V6: process.env.FAKE_NDI };
+
+// 결과물을 내려받지 못해도 로그만으로 원인을 알 수 있게 남긴다
+function diagnose() {
+  const ps = `
+    'WebView2 런타임:'; Get-ItemProperty 'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty pv
+    '프로세스:'; Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'one-simulation|msedgewebview2' } | ForEach-Object { "$($_.ProcessId) $($_.Name) $($_.CommandLine)" }
+    '창 제목:'; Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "$($_.Id) $($_.ProcessName) [$($_.MainWindowTitle)] 응답=$($_.Responding)" }
+    '열린 포트:'; Get-NetTCPConnection -State Listen | Where-Object { $_.LocalPort -ge 9000 -and $_.LocalPort -le 9999 } | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort) pid=$($_.OwningProcess)" }
+    '앱 오류 기록:'; Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 2; StartTime = (Get-Date).AddMinutes(-5) } -MaxEvents 5 -ErrorAction SilentlyContinue | ForEach-Object { $_.Message }`;
+  log(spawnSync('pwsh', ['-NoProfile', '-Command', ps], { encoding: 'utf8', timeout: 60000 }).stdout);
+}
+const logs = [];
+function finish() {
+  const text = JSON.stringify({ report, logs: logs.slice(0, 50) }, null, 2);
+  writeFileSync(join(outDir, 'report.json'), text);
+  log(`--- report.json\n${text}`);
+  const pass = Object.values(report).every((x) => x.pass);
+  if (!pass) diagnose();
+  spawnSync('taskkill', ['/F', '/IM', EXE]);
+  process.exit(pass ? 0 : 1);
+}
+process.on('uncaughtException', (e) => { ok('시험이 끝까지 돌았음', false, String(e?.stack || e).slice(0, 1500)); finish(); });
+/** 화면을 파일로 남기고, 작은 JPEG는 로그에도 base64로 적는다 */
+async function shot(page, name) {
+  await page.screenshot({ path: join(outDir, `${name}.png`) });
+  const b64 = (await page.screenshot({ type: 'jpeg', quality: 35 })).toString('base64');
+  log(`--- IMG ${name}\n${b64.match(/.{1,4000}/g).join('\n')}\n--- END ${name}`);
+}
 
 // 1. 관리자 권한 없이 쓰는 사용자 폴더 설치
 const r = spawnSync(setup, ['/S'], { timeout: 240000 });
@@ -32,9 +63,9 @@ copyFileSync('projects/yeonhee-art-theater.onesim', f2);
 const t0 = Date.now();
 openFile(f1);
 const browser = await until(() => chromium.connectOverCDP(`http://127.0.0.1:${PORT}`).catch(() => null), 60000);
-if (!browser) { ok('앱 창 열림', false); process.exit(1); }
+ok('앱 창 열림', browser, `${Date.now() - t0}ms`);
+if (!browser) finish();
 const page = await until(() => browser.contexts()[0]?.pages()[0]);
-const logs = [];
 page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) logs.push(`${m.type()}: ${m.text().slice(0, 600)}`); });
 page.on('pageerror', (e) => logs.push(`pageerror: ${e.message}`));
 const inEditor = () => page.evaluate(() => location.hash.startsWith('#/p/') && !!document.querySelector('canvas')).catch(() => false);
@@ -44,7 +75,7 @@ const invoke = (cmd, args) => page.evaluate(([c, a]) => window.__TAURI__.core.in
 // 3. 편집 화면, NDI(화면에서 고르기), 그림
 const gl = await page.evaluate(() => { const g = document.createElement('canvas').getContext('webgl2'); const x = g?.getExtension('WEBGL_debug_renderer_info'); return x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : null; });
 ok('WebGL2', gl, gl);
-for (const [name, v] of Object.entries(await tryEditor(page, { shot: (n) => page.screenshot({ path: join(outDir, `${n}.png`) }) }))) ok(name, v.pass, v.info);
+for (const [name, v] of Object.entries(await tryEditor(page, { shot: (n) => shot(page, n) }))) ok(name, v.pass, v.info);
 
 // 4. 프레임을 웹뷰로 넘기는 속도. 맥보다 느릴 수 있는 곳이라 수치를 남긴다
 const speed = await page.evaluate(async () => {
@@ -96,5 +127,4 @@ ok('보관용 폴더가 숨겨짐', !attrs || attrs.split(';').every((a) => !a.s
 
 const bad = logs.filter((l) => /pageerror|THREE\.WebGLProgram|shader|refused|blocked/i.test(l));
 ok('셰이더와 화면 오류 없음', !bad.length, bad.slice(0, 3).join(' | '));
-writeFileSync(join(outDir, 'report.json'), JSON.stringify({ report, logs: logs.slice(0, 50) }, null, 2));
-process.exit(Object.values(report).every((x) => x.pass) ? 0 : 1);
+finish();
