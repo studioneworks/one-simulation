@@ -25,6 +25,8 @@ public:
 	TArray<FString> FindSources(uint32 WaitMs = 1500);
 	/** 찾은 소스의 주소("ip:port"). 모르면 빈 문자열. 주소를 같이 넘기면 수신기가 다시 찾지 않아 첫 화면이 빨리 뜬다 */
 	FString UrlFor(const FString& Name);
+	/** 소스 찾기를 새로 만든다. 송출 PC의 네트워크(와이파이↔유선)가 바뀌면 옛 찾기는 옛 주소를 계속 준다. 게임 스레드에서 부르지 말 것(최대 WaitMs 기다림) */
+	void RestartFinder(uint32 WaitMs = 1000);
 
 	struct FSource { const char* Name; const char* Url; };
 	struct FRecvCreateV3 { FSource Source; int32 ColorFormat; int32 Bandwidth; bool bAllowVideoFields; const char* RecvName; };

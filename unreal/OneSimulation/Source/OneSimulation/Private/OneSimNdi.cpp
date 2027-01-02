@@ -134,6 +134,23 @@ TArray<FString> FOneSimNdi::FindSources(uint32 WaitMs)
 	return Names;
 }
 
+void FOneSimNdi::RestartFinder(uint32 WaitMs)
+{
+	// 새 찾기는 잠금 밖에서 만들고 기다린다(창의 소스 목록이 그동안 멈추지 않게). 준비되면 바꿔 끼운다
+	struct { bool bShowLocal; const char* Groups; const char* ExtraIps; } Cfg = { true, nullptr, nullptr };
+	void* NewFinder = FindCreate(&Cfg);
+	if (!NewFinder) return;
+	if (WaitMs) FindWait(NewFinder, WaitMs);
+	void* Old = nullptr;
+	{
+		FScopeLock L(&FinderLock);
+		Old = Finder;
+		Finder = NewFinder;
+	}
+	if (Old) FindDestroy(Old);
+	FindSources(0);   // 주소 표를 새 찾기로 다시 채운다
+}
+
 FOneSimNdiReceiver::FOneSimNdiReceiver(const FString& InSource, bool bInYuv) : Source(InSource), bYuvWanted(bInYuv)
 {
 	Thread = FRunnableThread::Create(this, TEXT("OneSimNdiReceiver"), 0, TPri_AboveNormal);
@@ -172,7 +189,7 @@ FString FOneSimNdiReceiver::Status() const
 	switch (State)
 	{
 	case 1: St = S(TEXT("Could not create the NDI receiver"), TEXT("NDI 수신기를 만들지 못했습니다")); break;
-	case 2: St = S(TEXT("Source address changed, reconnecting"), TEXT("주소가 바뀌어 다시 연결")); break;
+	case 2: St = S(TEXT("Reconnecting"), TEXT("다시 연결")); break;
 	case 3: St = S(TEXT("Disconnected, searching"), TEXT("연결 끊김 · 다시 찾는 중")); break;
 	case 4: St = S(TEXT("Receiving"), TEXT("받는 중")); break;
 	case 5: St = FOneSimNdi::Error(); break;
@@ -228,9 +245,30 @@ uint32 FOneSimNdiReceiver::Run()
 		return 1;
 	}
 	double NextUrlCheck = FPlatformTime::Seconds() + 2.0;
+	// 프레임이 안 오면 찾기를 새로 만들어 다시 연결한다. 송출 맥의 와이파이·랜선이 바뀌면 찾기가 옛 주소를 계속 줘서
+	// 언리얼을 다시 켜기 전에는 돌아오지 않았다(2027-01-02 학교 PC). 송출이 그냥 꺼진 경우도 있으니 6초부터 30초까지 간격을 늘린다
+	double LastVideo = FPlatformTime::Seconds();
+	double RescueGap = 6.0;
 	TArray<uint8> Back;
 	while (!bStop)
 	{
+		if (FPlatformTime::Seconds() - LastVideo > RescueGap)
+		{
+			Api->RestartFinder(1000);
+			if (bStop) break;
+			const FString Now = Api->UrlFor(Source);
+			if (void* R2 = Connect(Now))
+			{
+				Api->RecvDestroy(Recv);
+				Recv = R2;
+				UrlStr = Now;
+			}
+			LastVideo = FPlatformTime::Seconds();
+			RescueGap = FMath::Min(RescueGap * 2.0, 30.0);
+			NextUrlCheck = FPlatformTime::Seconds() + 2.0;
+			FScopeLock L(&Lock);
+			if (State == 4) State = 2;
+		}
 		FOneSimNdi::FVideoFrameV2 F;
 		FMemory::Memzero(F);
 		// 송출 프로그램을 다시 켜면 주소(포트)가 바뀌고, 옛 주소를 다른 NDI 송출이 차지하면 그 영상을 계속 받는다.
@@ -271,6 +309,7 @@ uint32 FOneSimNdiReceiver::Run()
 			Swap(Back, Pixels);
 			W = FW; H = FH; bFrameYuv = bYuv; bNew = true; ++Frames;
 			State = 4; LastFrameTime = FPlatformTime::Seconds();
+			LastVideo = LastFrameTime; RescueGap = 6.0;
 		}
 		Api->RecvFreeVideo(Recv, &F);
 	}
