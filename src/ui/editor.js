@@ -11,8 +11,9 @@ import { createShow } from './show.js';
 import { VENUES } from '../scene/venues.js';
 import { applyAt, dropKeys } from '../scene/show.js';
 import { MATERIALS } from '../scene/materials.js';
-import { REF_LUX, WORK_LUX } from '../scene/lights.js';
+import { WHITE_LUX, WORK_LUX, CONTRAST } from '../scene/lights.js';
 import { POSES, LOOKS } from '../scene/actor.js';
+import { resizeBlocked, actorHeight } from '../scene/resize.js';
 import { SCREENS } from '../scene/screens.js';
 import { saveProject, newProjector, uid, idbPut, idbDel, encodeShare, exportBundle, requestPersistence, EXTRA_EXT, MAX_EXTRAS, MAX_VARIANTS } from '../store.js';
 import { go } from '../main.js';
@@ -83,10 +84,10 @@ export async function openEditor(app, project, { readOnly = false }) {
     readOnly,
     onSelect: (sel) => {
       if (sel && show?.locked()) return engine.select(null, true);   // 재생·미리보기 중에는 고르지 않는다
-      ui.sel = sel; drawLeft(); drawRight(); if (ui.ws === 'show') show.drawDock();
+      ui.sel = sel; drawLeft(); drawRight(); if (shownGizmo !== engine.gizmoMode) drawTop(); if (ui.ws === 'show') show.drawDock();
     },
-    onGizmo: () => { if (!root.querySelector('.side.right :focus')) drawRight(); },
-    onCommit: () => save(),
+    onGizmo: (sel) => { if (engine.dragging && engine.gizmoMode === 'scale') drawHint(sizeHint(O(sel.id))); if (!root.querySelector('.side.right :focus')) drawRight(); },
+    onCommit: () => { save(); drawHint(); },
     onAimDone: () => drawHint(),
     onStats: (s, sc) => { stats = s; scale = sc; drawLegend(); drawStats(); },
     onHover: (hov) => drawTip(hov),
@@ -98,7 +99,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     },
     onSpeed: (v) => { drawHint(`이동 속도 ${fmt(v, 1)} m/s`); clearTimeout(speedTimer); speedTimer = setTimeout(() => drawHint(), 1200); },
   });
-  let speedTimer = null;
+  let speedTimer = null, shownGizmo = 'translate';
   const navPref = () => { try { return localStorage.getItem('onesim.nav'); } catch { return null; } };
   ui.nav = navPref() || (readOnly || TOUCH ? 'orbit' : 'unreal');   // 아이패드는 손가락 조작이 자연스러운 오빗이 기본
   engine.setNavMode(ui.nav);
@@ -128,7 +129,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   } });
   function drawFps() { fill(elFps, '프레임 ', h('b', String(ui.fps))); elFps.classList.toggle('on', ui.fps === 30); }
   drawFps();
-  const elSnap = h('button.navchip', { title: '기즈모로 옮길 때 일정 간격으로 맞춥니다 (이동 간격 · 회전 5°)', onclick: () => {
+  const elSnap = h('button.navchip', { title: '기즈모로 옮길 때 일정 간격으로 맞춥니다 (이동·크기 간격 · 회전 5°)', onclick: () => {
     const steps = [0, 0.1, 0.5, 1];
     ui.snap = steps[(steps.indexOf(ui.snap) + 1) % steps.length];
     try { localStorage.setItem('onesim.snap', String(ui.snap)); } catch { /* noop */ }
@@ -172,6 +173,9 @@ export async function openEditor(app, project, { readOnly = false }) {
     elStageBtn.classList.toggle('on', !!ui.stage);
     const on = ui.stage ? ui.stageEdges : project.settings.showEdges !== false;
     fill(elEdges, '테두리 선 ', h('b', on ? '켬' : '끔'));
+    fill(elLux, '합계 조도 ', h('b', project.settings.showLux !== false ? '켬' : '끔'));
+    elLux.classList.toggle('on', project.settings.showLux !== false);
+    elLux.hidden = !!ui.stage;
   }
   const elChips = h('div.chips', elStageBtn, elEdges, elFull, elNav, elGfx, elFps);
   elStage.append(elChips);
@@ -180,8 +184,10 @@ export async function openEditor(app, project, { readOnly = false }) {
   chipsRO?.observe(elChips);
   const elFall = h('button.navchip.fall', { title: '배치·테스트 패턴 화면에 거리와 입사각에 따른 밝기 감소를 반영합니다 (히트맵 수치는 항상 반영)', onclick: () => setSettings({ falloff: project.settings.falloff === false }) });
   elChips.append(elFall);
-  const elReal = h('button.navchip.real', { title: '투사 영상·조명·작업등을 같은 조도 기준(장면 분석 패널의 기준 밝기)으로 그립니다. 끄면 가장 밝은 곳을 흰색에 맞춘 상대 밝기로 그립니다', onclick: () => toggleReal() });
+  const elReal = h('button.navchip.real', { title: '투사 영상·조명·작업등을 같은 조도 기준(씬 분석 패널의 흰색 기준)으로 그립니다. 끄면 영상 내용을 확인하기 위한 상대 밝기라서 프로젝터 밝기나 조명의 영향을 비교할 수 없습니다', onclick: () => toggleReal() });
   elChips.append(elReal);
+  const elLux = h('button.navchip', { title: '켜진 모든 프로젝터를 더한 조도를 투사 화면 위에 표시합니다. 겹친 곳은 합계와 프로젝터별 값이 함께 나옵니다 (무대 조명과 주변광은 빼고)', onclick: () => setSettings({ showLux: project.settings.showLux === false }, false) });
+  elChips.append(elLux);
   function toggleReal() {
     const on = !project.settings.real;
     setSettings({ real: on });
@@ -202,7 +208,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     fill(elFall, '거리 밝기 ', h('b', s.falloff === false ? '끔' : '켬'));
     elReal.hidden = !ui.stage && s.mode !== 'pattern';
     elReal.classList.toggle('on', !!s.real);
-    fill(elReal, '실제 밝기 ', h('b', s.real ? '켬' : '끔'));
+    fill(elReal, '실제 밝기 ', h('b', s.real ? '켬' : '끔 (영상 확인용)'));
     if (s.real) elFall.hidden = true;   // 실제 밝기에는 거리·각도가 이미 들어 있다
   }
   drawFall();
@@ -371,7 +377,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     const name = `${project.name.replace(/[\\/:*?"<>|]/g, '_')}.onesim`;
     try {
       if (window.showSaveFilePicker) {
-        if (!ui.fileHandle || saveAs) ui.fileHandle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: 'One Simulation 프로젝트', accept: { 'application/json': ['.onesim'] } }] });
+        if (!ui.fileHandle || saveAs) ui.fileHandle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: '루미음 Simulation 프로젝트', accept: { 'application/json': ['.onesim'] } }] });
         const w = await ui.fileHandle.createWritable();
         await w.write(blob); await w.close();
         toast(`${ui.fileHandle.name} 저장됨` + (missing ? ` (모델 ${missing}개 누락)` : ''));
@@ -732,7 +738,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   // ── 단축키 안내 ──────────────────────────────────────
   function openKeys() {
     const rows = [
-      ['W / E', '이동 / 회전 기즈모'], ['F', '선택한 것 가까이 보기 (선택 없으면 전체)'], ['M', '줄자 켜기 / 끄기'], ['P', '스크린샷 (마지막에 고른 배율로 PNG 저장)'], ['V', '무대 뷰 켜기 / 끄기 (객석 정면, 무대와 영상만)'],
+      ['W / E / R', '이동 / 회전 / 크기 기즈모'], ['F', '선택한 것 가까이 보기 (선택 없으면 전체)'], ['M', '줄자 켜기 / 끄기'], ['P', '스크린샷 (마지막에 고른 배율로 PNG 저장)'], ['V', '무대 뷰 켜기 / 끄기 (객석 정면, 무대와 영상만)'],
       ['1 – 9', '저장한 시점으로 이동'], ['Ctrl/⌘ + Z', '실행 취소'], ['Ctrl/⌘ + Shift + Z · Ctrl + Y', '다시 실행'], ['Ctrl/⌘ + D', '복제'], ['Ctrl/⌘ + S', '저장'],
       ['스페이스', '다음 씬으로 넘어가기 (넘어가는 중이면 바로 도착)'], ['PageUp / PageDown', '앞 씬 / 다음 씬으로 바로'],
       ['Tab', '양옆 패널 접기 / 펼치기 (3D 뷰 가장자리의 ‹ › 로 한쪽씩)'], ['Delete', '선택한 것 삭제'], ['Esc', '선택 해제 · 렌즈 뷰 · 줄자 닫기'], ['?', '이 안내 열기'],
@@ -757,12 +763,13 @@ export async function openEditor(app, project, { readOnly = false }) {
   function drawTopStatus(t) { elStatus.textContent = t; }
   function drawTop() {
     const mode = project.settings.mode;
+    shownGizmo = engine.gizmoMode;
     elStatus = h('span.status', readOnly ? '' : elStatus.textContent || '브라우저에 저장됨');
     drawModes();
     fill(elTop, 
       h('div.tb-left',
         readOnly
-          ? h('span.brand.small', h('span.logo', { html: LOGO }), h('b', 'One Simulation'))
+          ? h('span.brand.small', h('span.logo', { html: LOGO }), h('b', '루미음 Simulation'))
           : h('button.iconbtn', { title: '프로젝트 목록', onclick: () => go('#/') }, icon(I.back, 18)),
         readOnly
           ? h('span.pname', project.name)
@@ -772,8 +779,9 @@ export async function openEditor(app, project, { readOnly = false }) {
         h(`button${ui.ws === k ? '.on' : ''}`, { onclick: () => setWs(k), title: `${label} 작업 공간 — ${tip}` }, icon(ic, 15), label))),
       h('div.tb-right',
         !readOnly && h('div.seg',
-          h(`button${ui.gizmo === 'translate' ? '.on' : ''}`, { title: '이동 (W)', onclick: () => setGizmo('translate') }, icon(I.move)),
-          h(`button${ui.gizmo === 'rotate' ? '.on' : ''}`, { title: '회전 (E)', onclick: () => setGizmo('rotate') }, icon(I.rotate))),
+          h(`button${shownGizmo === 'translate' ? '.on' : ''}`, { title: '이동 (W)', onclick: () => setGizmo('translate') }, icon(I.move)),
+          h(`button${shownGizmo === 'rotate' ? '.on' : ''}`, { title: '회전 (E)', onclick: () => setGizmo('rotate') }, icon(I.rotate)),
+          h(`button${shownGizmo === 'scale' ? '.on' : ''}`, { title: '크기 (R)', onclick: () => setGizmo('scale') }, icon(I.resize))),
         !readOnly && h('button.iconbtn', { title: '실행 취소 (Ctrl/⌘+Z)', onclick: undo }, icon(I.undo)),
         !readOnly && h('button.iconbtn', { title: '다시 실행 (Ctrl/⌘+Shift+Z 또는 Ctrl+Y)', onclick: redo }, icon(I.redo)),
         !readOnly && h(`button.iconbtn${ui.measure ? '.accent' : ''}`, { title: '줄자 (M) — 두 지점을 클릭해 거리 재기', onclick: () => setMeasure(!ui.measure) }, icon(I.ruler)),
@@ -786,7 +794,19 @@ export async function openEditor(app, project, { readOnly = false }) {
         readOnly && h('button.btn', { title: ui.viewer ? '프로젝터 배치·밝기·조명까지 살펴보는 화면으로' : '무대와 영상만 크게 보는 화면으로', onclick: () => setViewer(!ui.viewer) }, ui.viewer ? '자세히 보기' : '관람 화면'),
         readOnly && !ui.viewer && h('button.btn', { onclick: () => go('#/') }, '내 프로젝트')));
   }
-  function setGizmo(m) { ui.gizmo = m; engine.setGizmoMode(m); drawTop(); }
+  function setGizmo(m) {
+    const why = m === 'scale' && ui.sel && resizeBlocked(ui.sel.kind, ui.sel.kind === 'object' ? O(ui.sel.id) : null);
+    if (why) return toast(why);
+    ui.gizmo = m; engine.setGizmoMode(m); drawTop();
+  }
+  /** 크기를 끄는 동안 아래 안내 줄에 보여 줄 지금 크기 */
+  function sizeHint(o) {
+    const sc = o.scale || 1;
+    if (o.size) return `크기 ${o.size.map((v) => fmt(v * sc)).join(' × ')} m`;
+    if (o.type === 'actor') return `키 ${Math.round(sc * actorHeight(o))} cm`;
+    const raw = engine.objs.get(o.id)?.userData.rawSize;
+    return `배율 ×${sc}${raw ? ` · ${raw.map((v) => fmt(v * sc)).join(' × ')} m` : ''}`;
+  }
   /** 3D 뷰 위의 보기 모드: 프로젝터 작업 공간에서는 히트맵까지, 그 밖에서는 배치·투사 화면만 */
   function drawModes() {
     const mode = project.settings.mode, list = ui.ws === 'proj' ? MODE_LIST : MODE_LIST.slice(0, 2);
@@ -931,7 +951,24 @@ export async function openEditor(app, project, { readOnly = false }) {
         onCommit: () => drawRight() }), 'lx'),
       h('p.muted.small', base
         ? `조도계로 이 프로젝터만 켜고 화면 한가운데를 잰 값을 넣으세요. 지금 계산값은 약 ${fmtInt(base)} lx(보정 전)입니다. 넣은 값과의 비율(줌·화질 모드·광원 시간·렌즈 차이를 모두 합친 값)을 광출력에 곱하고, 칸을 비우면 보정을 지웁니다.`
-        : '화면 중심이 어떤 면에도 닿지 않아 측정값을 맞출 수 없습니다.'));
+        : '화면 중심이 어떤 면에도 닿지 않아 측정값을 맞출 수 없습니다.'),
+      base > 0 && field('검은 화면 (화면 중심)', numInput(p.contrast ? +(own / p.contrast).toFixed(2) : '', { min: 0, step: 0.1, allowEmpty: true, disabled: readOnly,
+        onInput: (v) => { const cur = P(p.id); if (v > 0) setProj(p.id, { contrast: Math.round(clamp(own / v, 20, 1e6)) }, false); else { delete cur.contrast; setProj(p.id, {}, false); } },
+        onCommit: () => drawRight() }), 'lx'),
+      base > 0 && h('p.muted.small', `이 프로젝터로 검은 화면을 쏘고 같은 자리를 잰 값입니다(자동 명암은 끄고). 비우면 명암비 ${fmtInt(CONTRAST)} : 1로 가정합니다.`),
+      base > 0 && spillField(p));
+  }
+  /** 조명만 켜고 잰 스크린 조도로 튀는 빛의 세기를 맞춘다. 직접 닿는 빛은 계산대로 두고 나머지를 튄 빛으로 본다 */
+  function spillField(p) {
+    const s = project.settings, L = stats?.points.get(p.id)?.center?.light;
+    if (!L || !(project.lights || []).length) return null;
+    const k = s.spillK ?? 1, raw = k > 0 ? L.spill / k : 0, known = L.direct + (s.ambient || 0);
+    return h('div',
+      field('무대 조명만 (화면 중심)', numInput(k !== 1 ? +(known + L.spill).toFixed(1) : '', { min: 0, step: 1, allowEmpty: true, disabled: readOnly || (!raw && k > 0),
+        onInput: (v) => { if (v > 0 && !raw) return; setSettings({ spillK: v > 0 ? +clamp((v - known) / raw, 0, 20).toFixed(3) : 1 }, false); },
+        onCommit: () => setTimeout(drawRight, 150) }), 'lx'),
+      h('p.muted.small', `프로젝터를 끄고 지금 씬의 조명을 켠 채 잰 값입니다. 지금 계산값은 직접 닿는 빛 ${lxText(L.direct)} lx, 튄 빛 ${lxText(raw)} lx(보정 전)입니다. 넣으면 모든 조명의 튄 빛에 같은 배율을 곱합니다${k !== 1 ? ` (지금 ×${fmt(k, 2)})` : ''}.`),
+      (k >= 20 || k === 0) && h('p.muted.small', k ? '튄 빛은 20배까지만 키웁니다. 잰 값이 이보다 크면 씬에 빠진 조명이나 벽, 바닥이 없는지 확인해 주세요.' : '잰 값이 직접 닿는 빛의 계산값보다 작아 튄 빛을 0으로 두었습니다. 조명의 방향과 밝기를 확인해 주세요.'));
   }
   function drawProjector(p) {
     const model = getModel(p.modelId), lens = getLens(model, p.lensId), range = shiftRange(model, lens);
@@ -1183,6 +1220,18 @@ export async function openEditor(app, project, { readOnly = false }) {
       ceiling && h('p.muted.small', '프로젝터를 뒤집어 다는 설치입니다. 봉은 항상 수직이고 브라켓에서 틸트를 잡습니다. 본체가 뒤집히므로 렌즈 시프트·오프셋 방향이 반대로 적용됩니다(화면이 렌즈 아래쪽으로).'));
   }
 
+  const lxText = (v) => (v > 0 && v < 10 ? fmt(v, 1) : fmtInt(v));
+  /** 흰 영상과 검은 영상이 스크린에서 얼마나 차이 나는지: (흰 화면 + 다른 빛) ÷ (검은 화면 + 다른 빛). 작업등은 뺀 공연 상태 */
+  const contrastOf = (white, black, light) => { const o = (light ? light.direct + light.spill : 0) + (project.settings.ambient || 0); return (white + o) / Math.max(black + o, 1e-4); };
+  const ratioText = (r) => `약 ${r < 10 ? fmt(r, 1) : fmtInt(r)} : 1`;
+  function realRows(c) {
+    return [
+      h('dt', '화면 중심 · 흰 영상'), h('dd', `${lxText(c.lux)} lx`),
+      h('dt', '화면 중심 · 검은 영상'), h('dd', `${lxText(c.black)} lx`),
+      h('dt', '화면 중심 · 무대 조명'), h('dd', `${lxText(c.light.direct + c.light.spill)} lx (튄 빛 ${lxText(c.light.spill)})`),
+      h('dt', '흰색 : 검은색 (작업등 제외)'), h('dd', ratioText(contrastOf(c.lux, c.black, c.light))),
+    ];
+  }
   function drawStats() {
     const s = ui.sel;
     if (!stats || s?.kind !== 'projector' || !P(s.id)) { if (!s && ui.ws === 'proj') drawSceneSummary(); return; }
@@ -1200,7 +1249,8 @@ export async function openEditor(app, project, { readOnly = false }) {
         h('dt', '화면 휘도 (약)'), h('dd', `${fmtInt((info.avg * c.gain) / Math.PI)} nit${c.gain !== 1 ? ` (게인 ${fmt(c.gain, 2)})` : ''}`),
         h('dt', '최소 / 최대'), h('dd', `${fmtInt(info.min)} / ${fmtInt(info.max)} lx`),
         h('dt', '균일도 (최소/평균)'), h('dd', info.avg ? `${fmt((info.min / info.avg) * 100, 0)}%` : '–'),
-        (project.settings.ambient || 0) > 0 && h('dt', '명암비 (주변광 기준)'), (project.settings.ambient || 0) > 0 && h('dd', `약 ${fmtInt(info.avg / project.settings.ambient)}:1`),
+        c.light && realRows(c),
+        !c.light && (project.settings.ambient || 0) > 0 && h('dt', '명암비 (주변광 기준)'), !c.light && (project.settings.ambient || 0) > 0 && h('dd', `약 ${fmtInt(info.avg / project.settings.ambient)}:1`),
         info.depthMax > 0 && h('dt', '화면 안 거리 차'), info.depthMax > 0 && h('dd', `${fmt(info.depthMax - info.depthMin, 2)} m (${fmt(info.depthMin, 1)}–${fmt(info.depthMax, 1)} m)`),
         project.projectors.length > 1 && h('dt', '다른 프로젝터와 겹침'), project.projectors.length > 1 && h('dd', `화면의 약 ${fmt(info.overlap * 100, 0)}%`))
         : h('p.muted', '화면 중심이 표면에 닿지 않습니다. 방향을 조정해 주세요.'),
@@ -1283,7 +1333,7 @@ export async function openEditor(app, project, { readOnly = false }) {
       const m = MATERIALS[key], patch = { material: key || undefined, color: undefined };
       if (m && o.type !== 'ground') patch.gain = m.gain;
       if (!key) delete O(o.id).material;
-      delete O(o.id).color;
+      delete O(o.id).color; delete O(o.id).refl;
       setObj(o.id, patch, true); engine.invalidate();
     };
     const fallback = { ground: '#5d6068', box: '#a4a7ad', plane: '#d8d8d4', model: '#9a9da3' }[o.type];
@@ -1293,6 +1343,9 @@ export async function openEditor(app, project, { readOnly = false }) {
         groups.map((g) => h('optgroup', { label: g }, Object.entries(MATERIALS).filter(([, m]) => m.group === g).map(([k, m]) => h('option', { value: k, selected: k === o.material }, m.name)))))),
       h('div.field', h('span', '색'), h('input.colorin', { type: 'color', disabled: readOnly, value: o.color || M?.color || fallback, oninput: (e) => setObj(o.id, { color: e.target.value }), onchange: () => drawRight() }),
         !readOnly && o.color ? h('button.btn.sm', { title: '재질의 원래 색으로', onclick: () => { delete O(o.id).color; setObj(o.id, {}, true); } }, '원래 색') : h('em', '')),
+      !readOnly && h('div', field('반사율 (실제 밝기)', numInput(o.refl ? +(o.refl * 100).toFixed(1) : '', { min: 0.5, max: 100, step: 1, allowEmpty: true,
+        onInput: (v) => { const cur = O(o.id); if (v > 0) setObj(o.id, { refl: +clamp(v / 100, 0.005, 1).toFixed(4) }); else { delete cur.refl; setObj(o.id, {}); } engine.invalidate(); } }), '%'),
+        h('p.muted.small', '흰 종이는 약 80, 검은 바닥은 약 5입니다. 비우면 재질이나 색에서 정합니다. 바닥을 비춘 빛과 바닥에서 되비친 빛을 조도계로 재어 나눈 값을 넣으면 가장 정확합니다.')),
       h('p.muted.small', M
         ? `투사 영상·조명 반사 약 ${Math.round(M.reflect * 100)}%${o.type !== 'ground' ? `, 스크린 게인 ${fmt(M.gain, 2)}로 맞췄습니다` : ''}. 실제 재질을 받기 전에 쓰는 눈대중 값입니다.`
         : '무대디자이너에게 재질을 받기 전이면 임시 재질을 골라 두세요. 재질마다 영상과 조명이 비치는 정도가 다릅니다.'));
@@ -1303,6 +1356,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     elStats = h('div.stats');
     fill(elRight, 
       h('div.insp-head', h('b.title', '씬 분석')),
+      h('div.sec', h('div.sec-head', h('span', '켜진 프로젝터 조도')), elStats),
       h('div.sec', h('div.sec-head', h('span', '조도 스케일')),
         field('Absolute 최대', numInput(s.maxLux ?? '', { min: 1, step: 50, allowEmpty: true, onInput: (v) => setSettings({ maxLux: v > 0 ? v : null }, false) }), 'lx'),
         field('Deviation 목표', numInput(s.target ?? '', { min: 1, step: 50, allowEmpty: true, onInput: (v) => setSettings({ target: v > 0 ? v : null }, false) }), 'lx'),
@@ -1316,18 +1370,24 @@ export async function openEditor(app, project, { readOnly = false }) {
         h('label.check', h('input', { type: 'checkbox', checked: s.showFrustum !== false, onchange: (e) => { setSettings({ showFrustum: e.target.checked }, false); engine.invalidate(); } }), '프로젝터 투사 범위 선 표시')),
       h('div.sec', h('div.sec-head', h('span', '실제 밝기 보기')),
         h('label.check', h('input', { type: 'checkbox', checked: !!s.real, onchange: (e) => setSettings({ real: e.target.checked }) }), '투사 화면·무대 뷰를 실제 밝기로 그리기'),
-        field('기준 밝기', numInput(s.refLux || REF_LUX, { min: 10, max: 5000, step: 10, onInput: (v) => v >= 10 && setSettings({ refLux: v }, false) }), 'lx'),
-        h('p.muted.small', `흰 무광면이 이 조도를 받으면 화면에서 꽉 찬 흰색이 됩니다. 기본 ${REF_LUX} lx는 게인 1 스크린에서 약 ${Math.round(REF_LUX / Math.PI)} nit로, 영화관 표준 휘도(48 nit)에 해당합니다. 투사 영상·무대 조명·작업등(100% = 약 ${project.settings.workLux ?? WORK_LUX} lx, 조명 설정에서 바꿈)을 모두 이 기준으로 그리므로 광출력이 약하면 어둡게, 조명이 영상 위에 떨어지면 영상이 묻혀 보입니다. 기준의 절반보다 밝은 곳은 하얗게 잘리지 않게 부드럽게 눌러 기준의 약 8배에서 흰색이 됩니다. 기준은 자동으로 바뀌지 않으므로 프로젝터끼리의 밝기 차이가 그대로 보입니다. 조명이 밝은 장면에서 눈이 적응한 상태를 보려면 기준을 직접 높이세요.`)),
+        field('흰색 기준', numInput(s.whiteLux || WHITE_LUX, { min: 10, max: 20000, step: 10, onInput: (v) => v >= 10 && setSettings({ whiteLux: v }, false) }), 'lx'),
+        h('p.muted.small', `흰 무광면이 이 조도를 받으면 모니터의 흰색이 됩니다. 모니터의 흰색을 약 ${Math.round((s.whiteLux || WHITE_LUX) / Math.PI)} nit로 맞추고 방을 어둡게 하면 실제 휘도와 거의 같아집니다. 기준은 저절로 바뀌지 않으니, 배치안을 비교할 때는 같은 값으로 두세요.`),
+        h('label.check', h('input', { type: 'checkbox', checked: !!s.showClip, onchange: (e) => setSettings({ showClip: e.target.checked }, false) }), '기준을 넘어 하얗게 잘린 곳 표시 (분홍 빗금)'),
+        h('p.muted.small', `투사 영상, 무대 조명, 바닥과 벽에서 한 번 튄 조명, 주변광, 작업등(투사 화면에서만, 100% = 무대 바닥에서 약 ${s.workLux ?? WORK_LUX} lx)을 더한 뒤 재질의 반사율을 곱합니다. 재질 반사율과 프로젝터 명암비는 재기 전에는 가정값이므로 결과도 추정입니다. 프로젝터를 고르고 "현장 측정" 칸에 극장에서 잰 값을 넣으면 더 가까워집니다.`)),
       h('div.sec', h('div.sec-head', h('span', '엣지 블렌딩')),
         h('label.check', h('input', { type: 'checkbox', checked: !!s.blend, disabled: readOnly, onchange: (e) => { setSettings({ blend: e.target.checked }, false); engine.invalidate(); } }), '겹친 구간에 블렌딩 적용'),
         h('p.muted.small', '배치 모드에서 두 대 이상 겹치는 구간은 빗금으로 보입니다. 블렌딩을 켜면 겹친 구간의 밝기를 영상 가장자리 쪽으로 서서히 줄여 이음매가 고르게 되고, 조도 히트맵과 수치도 블렌딩 후 값으로 바뀝니다. 끄면 겹친 만큼 그대로 더해집니다.')),
-      h('div.sec', h('div.sec-head', h('span', '프로젝터 요약')), elStats),
       h('div.sec', h('p.muted.small', '조도는 정격 광출력을 기준으로 지점마다 거리(역제곱)와 입사각, 주변부 밝기 설정을 반영한 이론값입니다. 배치·테스트 패턴 모드에서도 먼 곳과 비스듬한 면이 어둡게 보입니다. 줌·화질 모드·광원 시간 손실은 프로젝터별 설정대로 반영하지만 렌즈별 실측값이 아닌 대표값이므로 실제 설치 시 10–25% 여유를 두세요.')));
     drawSceneSummary();
   }
   function drawSceneSummary() {
     if (!stats || ui.sel || ui.ws !== 'proj') return;
+    const zones = stats.zones || [], lit = zones.some((z) => z.light > 0), dot = (id) => h('i.dot', { title: P(id)?.name, style: { background: P(id)?.color } });
     fill(elStats, 
+      zones.length > 0 && h('table.sum.zones',
+        h('tr', h('th', '비추는 프로젝터'), h('th', '합계 lx'), lit && h('th', '무대 조명 lx')),
+        zones.map((z) => h('tr', h('td', z.parts.map((x) => h('span', dot(x.id), z.parts.length > 1 ? fmtLux(x.lux) : P(x.id)?.name))), h('td', fmtLux(z.lux)), lit && h('td', lxText(z.light))))),
+      zones.length > 0 && h('p.muted.small', `같은 프로젝터가 비추는 구간마다 한가운데 한 점의 값입니다. 꺼 둔 프로젝터, 무대 조명, 주변광은 합계에 넣지 않습니다.${project.settings.blend ? ' 엣지 블렌딩을 적용한 값입니다.' : ''}`),
       project.projectors.length ? h('table.sum',
         h('tr', h('th', ''), h('th', '거리'), h('th', '화면 폭'), h('th', '평균 lx')),
         project.projectors.map((p) => {
@@ -1336,9 +1396,9 @@ export async function openEditor(app, project, { readOnly = false }) {
             h('td', h('i.dot', { style: { background: p.color } }), p.name),
             h('td', info?.center ? `${fmt(info.center.distance, 1)} m` : '–'),
             h('td', info?.center ? `${fmt(info.center.width, 1)} m` : '–'),
-            h('td', info ? fmtInt(info.avg) : '–'));
+            h('td', info ? fmtInt(info.avg) : p.visible === false ? '꺼짐' : '–'));
         }),
-        h('tr.total', h('td', '전체 (중첩 포함)'), h('td', ''), h('td', ''), h('td', fmtInt(stats.avg))))
+        h('tr.total', h('td', { title: '겹친 곳은 더한 값, 주변광 포함' }, '전체 (중첩 포함)'), h('td', ''), h('td', ''), h('td', fmtInt(stats.avg))))
       : h('p.muted', '프로젝터를 추가하면 요약이 표시됩니다.'));
   }
 
@@ -1371,7 +1431,10 @@ export async function openEditor(app, project, { readOnly = false }) {
     const dens = project.settings.mode === 'density';
     fill(elTip, h('b', dens ? (hov.parts.length ? `${fmt(Math.min(...hov.parts.map((x) => x.px)), 1)} mm/px` : '–') : `${fmtInt(hov.total)} lx`),
       hov.parts.map((x) => { const p = P(x.id); return h('span', h('i.dot', { style: { background: p?.color } }), dens ? `${p?.name ?? ''} ${fmt(x.px, 1)} mm/px · ${fmt(x.dist, 1)} m · 입사각 ${fmt(x.angle, 0)}°` : `${p?.name ?? ''} ${fmtInt(x.lux)} lx · ${fmt(x.dist, 1)} m · 입사각 ${fmt(x.angle, 0)}°`); }),
-      !dens && hov.parts.length > 0 && h('span', `휘도 약 ${fmtInt((hov.total * hov.gain) / Math.PI)} nit${hov.gain !== 1 ? ` · 게인 ${fmt(hov.gain, 2)}, 정면 기준` : ''}`),
+      hov.light && h('span', `무대 조명 ${lxText(hov.light.direct + hov.light.spill)} lx (튄 빛 ${lxText(hov.light.spill)})`),
+      hov.light && hov.parts.length > 0 && h('span', `흰색 : 검은색 ${ratioText(contrastOf(hov.total - (project.settings.ambient || 0), hov.black, hov.light))} (작업등 제외)`),
+      hov.light && hov.parts.length > 0 && h('span', `흰 영상 휘도 약 ${fmtInt(hov.total * (hov.gain > 1 ? hov.gain : 1) * hov.rho / Math.PI)} nit`),
+      !dens && !hov.light && hov.parts.length > 0 && h('span', `휘도 약 ${fmtInt((hov.total * hov.gain) / Math.PI)} nit${hov.gain !== 1 ? ` · 게인 ${fmt(hov.gain, 2)}, 정면 기준` : ''}`),
       !hov.parts.length && h('span', '투사 영역 밖'));
   }
   function drawLensBar() {
@@ -1410,7 +1473,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   }
   function drawHint(text) {
     elHint.classList.toggle('top', (!!ui.lensId && !ui.lensExpanded) || !!ui.stage);   // 렌즈 미리보기가 왼쪽 아래를 쓰는 동안은 위로
-    const edit = readOnly ? '' : ' · W/E: 이동/회전 기즈모';
+    const edit = readOnly ? '' : ' · W/E/R: 이동/회전/크기 기즈모';
     elHint.textContent = text || (ui.stage ? '무대 뷰 · V/Esc: 끄기 · F: 정면 다시 맞추기 · P: 스크린샷' : ui.measure ? (engine.measure?.a ? '줄자: 두 번째 지점을 클릭하세요 · Esc: 끝내기' : '줄자: 표면이나 프로젝터를 클릭해 첫 지점을 찍으세요 · Esc: 끝내기')
       : ui.lensExpanded ? 'Esc: 렌즈 뷰 닫기'
       : TOUCH ? (ui.nav === 'unreal' ? `한 손가락: 둘러보기 · 두 손가락: 이동 · 핀치: 앞뒤 이동 · 탭: 선택${edit}` : `한 손가락: 회전 · 핀치: 줌 · 두 손가락 드래그: 이동 · 탭: 선택${edit}`)
@@ -1431,13 +1494,13 @@ export async function openEditor(app, project, { readOnly = false }) {
         h('p', '받는 사람에게는 무대 뷰와 씬·시점 버튼만 있는 관람 화면이 먼저 열립니다. “자세히 보기”를 누르면 모드를 바꾸고 렌즈 뷰와 조도를 확인할 수 있지만 편집은 할 수 없습니다. 입력 영상·평면도 이미지·가져온 3D 모델은 담기지 않습니다. 씬 데이터가 ' + (codeOnly ? '코드' : '링크') + ' 자체에 담기므로 서버 업로드가 없습니다.'),
         h('textarea.text.mono', { readOnly: true, rows: 3, value: codeOnly ? code : url, onfocus: (e) => e.target.select() }),
         h('div.btnrow',
-          !codeOnly && navigator.share && h('button.btn', { title: 'AirDrop·메시지·메일 등으로 보내기', onclick: () => navigator.share({ title: `${project.name} — One Simulation`, url }).catch(() => {}) }, icon(I.share), '보내기…'),
+          !codeOnly && navigator.share && h('button.btn', { title: 'AirDrop·메시지·메일 등으로 보내기', onclick: () => navigator.share({ title: `${project.name} — 루미음 Simulation`, url }).catch(() => {}) }, icon(I.share), '보내기…'),
           !codeOnly && h('button.btn.primary', { onclick: () => copy(url, '링크') }, '링크 복사'),
           h(`button.btn${codeOnly ? '.primary' : ''}`, { onclick: () => copy(code, '공유 코드') }, codeOnly ? '공유 코드 복사' : '코드만 복사'),
           !codeOnly && h('a.btn', { href: url, target: '_blank', rel: 'noopener' }, '새 탭에서 열기'),
           !EMBED && h('button.btn.ghost', { onclick: () => saveFile(true) }, DESKTOP ? '프로젝트 파일 내보내기' : '프로젝트 파일 저장'),
           !EMBED && h('button.btn.ghost', { title: '극장·스크린·프로젝터·조명을 언리얼 One Simulation 플러그인이 읽는 .glb 한 파일로', onclick: exportUnreal }, '언리얼로 내보내기 (.glb)')),
-        DESKTOP && h('p.muted.small', '받는 사람은 One Simulation 홈 화면의 “공유받은 씬 열기”에 이 코드를 붙여 넣으면 됩니다.'),
+        DESKTOP && h('p.muted.small', '받는 사람은 루미음 Simulation 홈 화면의 “공유받은 씬 열기”에 이 코드를 붙여 넣으면 됩니다.'),
         EMBED && h('p.muted.small', '이 미리보기 버전에서는 코드로 공유합니다. 직접 호스팅하면 주소 하나로 열리는 읽기 전용 링크가 만들어집니다.'),
         hasModel && h('p.warn', '가져온 3D 모델 파일은 링크에 포함되지 않습니다. 받는 사람에게는 기본 도형과 프로젝터만 보입니다.'),
         h('p.muted.small', '코드는 홈 화면의 “공유받은 씬 열기”에 붙여 넣어 열 수 있습니다.')));
@@ -1493,6 +1556,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     else if (e.ctrlKey || e.metaKey) return;
     else if (k === 'w' && !readOnly) setGizmo('translate');
     else if (k === 'e' && !readOnly) setGizmo('rotate');
+    else if (k === 'r' && !readOnly) setGizmo('scale');
     else if (k === 'f') { if (ui.stage) engine.frameStage(); else engine.frameSelection(); }
     else if (k === 'v') setStage(!ui.stage);
     else if (k === 'm' && !readOnly) setMeasure(!ui.measure);

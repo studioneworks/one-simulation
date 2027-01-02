@@ -5,7 +5,7 @@
   <key>CFBundleDevelopmentRegion</key>
   <string>ko</string>
   <key>CFBundleDisplayName</key>
-  <string>One Simulation</string>
+  <string>루미음 Simulation</string>
   <key>CFBundleExecutable</key>
   <string>$(EXECUTABLE_NAME)</string>
   <key>CFBundleIdentifier</key>
@@ -57,7 +57,7 @@
   <array>
     <dict>
       <key>CFBundleTypeName</key>
-      <string>One Simulation 프로젝트</string>
+      <string>루미음 Simulation 프로젝트</string>
       <key>CFBundleTypeRole</key>
       <string>Editor</string>
       <key>LSHandlerRank</key>
@@ -74,7 +74,7 @@
       <key>UTTypeIdentifier</key>
       <string>com.studioneworks.onesimulation.project</string>
       <key>UTTypeDescription</key>
-      <string>One Simulation 프로젝트</string>
+      <string>루미음 Simulation 프로젝트</string>
       <key>UTTypeConformsTo</key>
       <array>
         <string>public.data</string>

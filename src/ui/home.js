@@ -18,13 +18,13 @@ export function renderHome(app) {
       try {
         if (f.size > 600 * 1024 * 1024) throw new Error('too large');
         create(await importBundle(await f.text()));
-      } catch { toast('One Simulation 프로젝트 파일이 아니거나 읽을 수 없습니다.'); }
+      } catch { toast('루미음 Simulation 프로젝트 파일이 아니거나 읽을 수 없습니다.'); }
       e.target.value = '';
     } });
     const shareInput = h('input.text', { placeholder: '공유 링크 또는 코드 붙여넣기' });
     fill(root, 
       h('header.home-head',
-        h('div.brand', h('span.logo', { html: LOGO }), h('b', 'One Simulation'), h('span.tag', '프로젝션 맵핑 플래너')),
+        h('div.brand', h('span.logo', { html: LOGO }), h('b', '루미음 Simulation'), h('span.tag', '프로젝션 맵핑 플래너')),
         h('div.home-meta', `${BRANDS.length}개 브랜드 · ${MODELS.length}개 모델 내장`, DESKTOP && h('button.btn.sm', { onclick: () => checkForUpdate({ manual: true }) }, '업데이트 확인'))),
       h('main.home-main',
         h('section.hero',
@@ -102,4 +102,4 @@ async function openBackups(p, done) {
   document.body.append(dlg);
 }
 
-export const LOGO = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M7 12l10-6v12z" fill="currentColor" opacity=".35"/><rect x="17" y="4.5" width="2.4" height="15" rx="1.2" fill="currentColor"/><circle cx="6.5" cy="12" r="3.2" stroke="currentColor" stroke-width="1.6"/><circle cx="6.5" cy="12" r="1.1" fill="currentColor"/></svg>';
+export const LOGO = '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M8.2 10.6 17.9 5.5 13 18.4 8.2 13.4z" opacity=".45"/><path d="M17.9 4h3.4l-6 16h-3.4z"/><circle cx="5.4" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>';

@@ -2,6 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <!-- 앱 파일 이름은 LUMIEUM Simulation.app, 메뉴 막대 등 화면에 보이는 이름은 한국어 -->
+  <key>CFBundleName</key>
+  <string>루미음 Simulation</string>
+  <key>CFBundleDisplayName</key>
+  <string>루미음 Simulation</string>
   <!-- 앱이 한국어만 지원한다고 알려, macOS가 자동으로 넣는 메뉴 항목(모두 닫기, 이모지 및 기호, 받아쓰기 시작 등)도 한국어로 보이게 한다 -->
   <key>CFBundleDevelopmentRegion</key>
   <string>ko</string>

@@ -71,7 +71,7 @@ async function openFiles(paths) {
       await desk.flush(project.id);
       toast('프로젝트 폴더로 가져왔습니다.');
       go(`#/p/${project.id}`);
-    } catch { toast('One Simulation 프로젝트 파일이 아니거나 읽을 수 없습니다.'); }
+    } catch { toast('루미음 Simulation 프로젝트 파일이 아니거나 읽을 수 없습니다.'); }
   }
 }
 

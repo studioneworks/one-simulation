@@ -1,4 +1,4 @@
-//! One Simulation 데스크톱 셸.
+//! 루미음 Simulation(이전 이름 One Simulation) 데스크톱 셸.
 //! 프로젝트는 사용자가 고른 폴더(기본: 문서/One Simulation)에 `.onesim` 파일로 둔다.
 //! 웹뷰에는 파일 시스템 권한을 주지 않고, 아래 명령으로만 그 폴더를 읽고 쓴다.
 
@@ -89,6 +89,7 @@ fn load_config(app: &AppHandle) -> Config {
 fn library_dir(app: &AppHandle) -> R<PathBuf> {
     let dir = match load_config(app).library {
         Some(p) if !p.is_empty() => PathBuf::from(p),
+        // 폴더 이름은 예전 그대로: 바꾸면 기존 프로젝트가 목록에서 사라진다
         _ => app.path().document_dir().map_err(err)?.join("One Simulation"),
     };
     fs::create_dir_all(&dir).map_err(err)?;
@@ -191,7 +192,7 @@ fn list_projects(app: AppHandle, state: State<AppState>) -> R<Vec<Entry>> {
         let Some((v, id)) = project_id_of(&text) else {
             let why = match serde_json::from_str::<Value>(&text) {
                 Ok(v) if v["project"]["id"].is_string() => "프로젝트 id에 영문·숫자·_ 외의 글자가 있음",
-                Ok(_) => "One Simulation 프로젝트 파일이 아님",
+                Ok(_) => "루미음 Simulation 프로젝트 파일이 아님",
                 Err(_) => "파일이 깨졌거나 JSON이 아님",
             };
             skipped.push((fname(&path), why.into()));
@@ -498,7 +499,7 @@ async fn export_file(app: AppHandle, name: String, contents: String, ext: Option
     let (ext, title, label) = match ext.as_deref() {
         Some("csv") => ("csv", "장비 목록 내보내기", "CSV"),
         Some("png") => ("png", "스크린샷 저장", "PNG 이미지"),
-        _ => ("onesim", "프로젝트 내보내기", "One Simulation 프로젝트"),
+        _ => ("onesim", "프로젝트 내보내기", "루미음 Simulation 프로젝트"),
     };
     let Some(picked) = app
         .dialog()
@@ -608,22 +609,24 @@ fn quit_ready(app: AppHandle) {
 fn mac_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
     let info = app.package_info();
-    let about = AboutMetadata { name: Some(info.name.clone()), version: Some(info.version.to_string()), ..Default::default() };
-    let quit = MenuItem::with_id(app, "quit", format!("{} 종료", info.name), true, Some("CmdOrCtrl+Q"))?;
+    // 앱 파일 이름(productName)은 영어, 화면에 보이는 이름은 한국어
+    let name = "루미음 Simulation";
+    let about = AboutMetadata { name: Some(name.to_string()), version: Some(info.version.to_string()), ..Default::default() };
+    let quit = MenuItem::with_id(app, "quit", format!("{name} 종료"), true, Some("CmdOrCtrl+Q"))?;
     let item = |id: &str, text: &str, key: Option<&str>| MenuItem::with_id(app, id, text, true, key);
     Menu::with_items(
         app,
         &[
             &Submenu::with_items(
                 app,
-                info.name.clone(),
+                name,
                 true,
                 &[
-                    &PredefinedMenuItem::about(app, Some(&format!("{} 정보", info.name)), Some(about))?,
+                    &PredefinedMenuItem::about(app, Some(&format!("{name} 정보")), Some(about))?,
                     &PredefinedMenuItem::separator(app)?,
                     &PredefinedMenuItem::services(app, Some("서비스"))?,
                     &PredefinedMenuItem::separator(app)?,
-                    &PredefinedMenuItem::hide(app, Some(&format!("{} 가리기", info.name)))?,
+                    &PredefinedMenuItem::hide(app, Some(&format!("{name} 가리기")))?,
                     &PredefinedMenuItem::hide_others(app, Some("기타 가리기"))?,
                     &PredefinedMenuItem::show_all(app, Some("모두 보기"))?,
                     &PredefinedMenuItem::separator(app)?,
@@ -683,7 +686,7 @@ fn mac_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
 #[cfg(target_os = "macos")]
 fn open_from_menu(app: &AppHandle) {
     let handle = app.clone();
-    app.dialog().file().set_title("프로젝트 파일 열기").add_filter("One Simulation 프로젝트", &["onesim", "json"]).pick_file(move |picked| {
+    app.dialog().file().set_title("프로젝트 파일 열기").add_filter("루미음 Simulation 프로젝트", &["onesim", "json"]).pick_file(move |picked| {
         use tauri::Emitter;
         let Some(path) = picked.and_then(|p| p.into_path().ok()) else { return };
         if let Ok(mut pending) = handle.state::<AppState>().pending.lock() {
@@ -753,7 +756,7 @@ pub fn run() {
             syphon::syphon_connect
         ])
         .build(tauri::generate_context!())
-        .expect("failed to start One Simulation")
+        .expect("failed to start LUMIEUM Simulation")
         .run(|_app, _event| {
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             if let tauri::RunEvent::Opened { urls } = _event {

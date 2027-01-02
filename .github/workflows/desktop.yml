@@ -96,6 +96,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
+          # 캐시에서 되살아난 지난 빌드의 앱·dmg(예전 이름 포함)가 결과에 섞이지 않게 비운다
+          rm -rf src-tauri/target/universal-apple-darwin/release/bundle
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             npx tauri build --target universal-apple-darwin
           else
@@ -135,5 +137,5 @@ jobs:
         run: |
           TAG="v$(node -p "require('./package.json').version")"
           { cat RELEASE_NOTES.md; printf '\n맥 앱(Apple Silicon + Intel). 서명되지 않은 빌드라 처음 설치할 때는 README의 “맥 앱” 안내를 따라 주세요.\n'; } > notes.md
-          gh release create "$TAG" out/* --target "$GITHUB_SHA" --title "One Simulation $TAG" --notes-file notes.md \
+          gh release create "$TAG" out/* --target "$GITHUB_SHA" --title "루미음 Simulation $TAG" --notes-file notes.md \
             || { gh release upload "$TAG" out/* --clobber && gh release edit "$TAG" --notes-file notes.md; }

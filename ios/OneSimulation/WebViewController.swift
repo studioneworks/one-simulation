@@ -79,7 +79,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             arguments: ["text": text], in: nil, in: .page
         ) { [weak self] result in
             if case .success(let value) = result, (value as? Bool) == true { return }
-            self?.alert("One Simulation 프로젝트 파일이 아니거나 읽을 수 없습니다.")
+            self?.alert("루미음 Simulation 프로젝트 파일이 아니거나 읽을 수 없습니다.")
         }
     }
 
@@ -121,7 +121,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
     private func printPage() {
         let info = UIPrintInfo.printInfo()
-        info.jobName = "One Simulation"
+        info.jobName = "루미음 Simulation"
         info.outputType = .general
         let printer = UIPrintInteractionController.shared
         printer.printInfo = info

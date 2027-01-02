@@ -119,7 +119,7 @@ static NDIlib_find_instance_t gFinder = NULL;
         cfg.color_format = NDIlib_recv_color_format_UYVY_RGBA;
         cfg.bandwidth = NDIlib_recv_bandwidth_highest;
         cfg.allow_video_fields = false;
-        cfg.p_ndi_recv_name = "One Simulation iPad";
+        cfg.p_ndi_recv_name = "LUMIEUM Simulation iPad";
         NDIlib_recv_instance_t inst = NDIlib_recv_create_v3(&cfg);
         if (!inst) { r.dead = YES; return; }
         while (!r.stop) {
