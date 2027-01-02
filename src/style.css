@@ -2,7 +2,7 @@
   --bg: #111317; --panel: #181b20; --panel2: #1f2329; --line: #2a2f37; --line2: #363c46;
   --text: #e7e9ec; --dim: #99a0ab; --faint: #6b727d;
   --accent: #ffb020; --accent-ink: #1a1203; --danger: #ff5d5d; --ok: #6fd58a;
-  --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+  --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, 'Malgun Gothic', monospace;
   --sans: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
   color-scheme: dark;
 }

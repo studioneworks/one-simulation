@@ -72,28 +72,45 @@ const inEditor = () => page.evaluate(() => location.hash.startsWith('#/p/') && !
 ok('더블클릭한 파일이 열림', await until(inEditor, 60000), `${Date.now() - t0}ms`);
 const invoke = (cmd, args) => page.evaluate(([c, a]) => window.__TAURI__.core.invoke(c, a), [cmd, args]);
 
+/** 프레임을 웹뷰로 넘기는 속도. 내용 없는 왕복(empty)과 프레임 왕복을 나눠 재면 호출 자체와 픽셀 전달을 구분할 수 있다 */
+const measure = (w, h) => page.evaluate(async ([w, h]) => {
+  const call = window.__TAURI__.core.invoke, mid = (a) => +(a.sort((x, y) => x - y)[a.length >> 1] ?? 0).toFixed(1);
+  await call('ndi_quality', { maxW: w, maxH: h });
+  const id = await call('ndi_connect', { name: (await call('ndi_sources'))[0] });
+  await new Promise((r) => setTimeout(r, 300));
+  let seq = 0, bytes = 0;
+  const full = [], empty = [], t = performance.now();
+  while (performance.now() - t < 4000) {
+    const a = performance.now();
+    const b = new Uint8Array(await call('ndi_frame', { id, since: seq }));
+    const ms = performance.now() - a, d = new DataView(b.buffer, b.byteOffset, 16);
+    seq = d.getUint32(8, true);
+    if (d.getUint32(0, true)) { full.push(ms); bytes += b.length; } else { empty.push(ms); await new Promise((r) => setTimeout(r, 1)); }
+  }
+  const s = (performance.now() - t) / 1000;
+  await call('ndi_disconnect', { id });
+  await call('ndi_quality', { maxW: 1920, maxH: 1080 });
+  return { fps: +(full.length / s).toFixed(1), MBps: +(bytes / s / 1e6).toFixed(0), frameMs: mid(full), worstMs: +Math.max(0, ...full).toFixed(0), emptyMs: mid(empty) };
+}, [w, h]);
+
+// 2-1. 3D가 없는 홈 화면에서 전달 속도만. 맥보다 느릴 수 있는 곳이라 여기가 기준이다
+const openedHash = await page.evaluate(() => { const was = location.hash; location.hash = '#/'; return was; });
+ok('홈 화면으로 이동', await until(() => page.evaluate(() => !document.querySelector('canvas')), 20000));
+await sleep(1500);
+const home1080 = await measure(1920, 1080);
+ok('NDI 1080p 전달 속도(3D 없이, 30fps 이상)', home1080.fps >= 30, JSON.stringify(home1080));
+ok('참고: 720p 전달', true, JSON.stringify(await measure(1280, 720)));
+await page.evaluate((h) => { location.hash = h; }, openedHash);
+ok('편집 화면으로 돌아옴', await until(inEditor, 60000));
+
 // 3. 편집 화면, NDI(화면에서 고르기), 그림
 const gl = await page.evaluate(() => { const g = document.createElement('canvas').getContext('webgl2'); const x = g?.getExtension('WEBGL_debug_renderer_info'); return x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : null; });
 ok('WebGL2', gl, gl);
 for (const [name, v] of Object.entries(await tryEditor(page, { shot: (n) => shot(page, n) }))) ok(name, v.pass, v.info);
 
-// 4. 프레임을 웹뷰로 넘기는 속도. 맥보다 느릴 수 있는 곳이라 수치를 남긴다
-const speed = await page.evaluate(async () => {
-  const call = window.__TAURI__.core.invoke;
-  const id = await call('ndi_connect', { name: (await call('ndi_sources'))[0] });
-  let seq = 0, frames = 0, bytes = 0, worst = 0;
-  const t = performance.now();
-  while (performance.now() - t < 5000) {
-    const a = performance.now();
-    const b = new Uint8Array(await call('ndi_frame', { id, since: seq }));
-    const d = new DataView(b.buffer, b.byteOffset, 16);
-    seq = d.getUint32(8, true);
-    if (d.getUint32(0, true)) { frames++; bytes += b.length; worst = Math.max(worst, performance.now() - a); } else await new Promise((r) => setTimeout(r, 2));
-  }
-  await call('ndi_disconnect', { id });
-  return { fps: +(frames / 5).toFixed(1), MBps: +(bytes / 5e6).toFixed(0), worstMs: +worst.toFixed(0) };
-});
-ok('NDI 1080p 전달 속도(20fps 이상)', speed.fps >= 20, JSON.stringify(speed));
+// 4. 편집 화면에서의 전달 속도. 러너는 그래픽 카드가 없어 3D를 CPU로 그리느라 느리므로 기록만 한다
+const inEd = await measure(1920, 1080);
+ok('참고: 편집 화면(3D를 CPU로 그리는 중) 전달', true, JSON.stringify(inEd));
 
 // 5. 앱이 켜진 채로 다른 파일을 더블클릭: 창이 늘지 않고 그 파일이 열린다
 const before = await page.evaluate(() => location.hash);
