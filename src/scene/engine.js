@@ -20,6 +20,7 @@ import { idbGet } from '../store.js';
 import { inputQuality } from './sources.js';
 import { MATERIALS, materialTexture } from './materials.js';
 import { buildActor, LOOKS } from './actor.js';
+import { resizeKind, resizeBlocked, resized } from './resize.js';
 import { loadPerson, buildPerson, buildCrowd } from './people.js';
 import { screenProps } from './screens.js';
 import { MAX_LIGHTS, LIGHT_ROWS, LIGHT_SHADOW, LIGHT_NEAR, LIGHT_FAR, EXPOSURE, WHITE_LUX, WORK_LUX, CONTRAST, GOBO_INDEX, GOBO_PASS, candela, candelaTrue, coneOf, whiteScale, buildFixture, buildBeam } from './lights.js';
@@ -245,8 +246,13 @@ export class Engine {
       this.gizmo.addEventListener('dragging-changed', (e) => {
         this._syncNav(e.value);
         this.dragging = e.value;
-        if (!e.value) this.cb.onCommit?.();
+        if (e.value) this._resizeStart(); else { this._resizeEnd(); this.cb.onCommit?.(); }
       });
+      // 가운데 손잡이(전체 크기)는 끈 거리로 배율을 정하므로 포인터 위치를 기억한다. 기즈모보다 먼저 받도록 capture
+      this._ptr = [0, 0];
+      const ptr = (e) => { this._ptr = [e.clientX, e.clientY]; };
+      renderer.domElement.addEventListener('pointerdown', ptr, true);
+      renderer.domElement.addEventListener('pointermove', ptr, true);
       this.gizmo.addEventListener('objectChange', () => this._gizmoChanged());
     }
 
@@ -1208,18 +1214,64 @@ export class Engine {
     if (this.gizmo) {
       const target = sel ? (sel.kind === 'projector' ? this.rigs.get(sel.id)?.group : sel.kind === 'light' ? this.lamps.get(sel.id)?.group : this.objs.get(sel.id)) : null;
       if (target) this.gizmo.attach(target); else this.gizmo.detach();
+      this._applyGizmoMode();
     }
     this._rebuildLabels();
     if (!silent) this.cb.onSelect?.(sel);
   }
 
-  setGizmoMode(mode) { this.gizmo?.setMode(mode); this.requestRender(); }
+  setGizmoMode(mode) { this.gizmoPref = mode; this._applyGizmoMode(); this.requestRender(); }
+  /** 지금 보이는 기즈모. 크기 모드라도 크기를 바꿀 수 없는 것(프로젝터·조명·극장)을 고르면 이동으로 보인다 */
+  get gizmoMode() { return this.gizmo?.mode || 'translate'; }
+  _applyGizmoMode() {
+    if (!this.gizmo) return;
+    const sel = this.selection, o = sel?.kind === 'object' ? this.project.objects.find((x) => x.id === sel.id) : null;
+    const want = this.gizmoPref || 'translate', mode = want === 'scale' && sel && resizeBlocked(sel.kind, o) ? 'translate' : want;
+    const axes = (mode === 'scale' && resizeKind(o)?.axes) || 'XYZ';
+    this.gizmo.setMode(mode);
+    for (const a of 'XYZ') this.gizmo[`show${a}`] = axes.includes(a);
+  }
+
+  // 크기 기즈모: 끄는 동안에는 그룹 배율만 늘려 보여 주고(조도·그림자도 따라옴), 놓을 때 새 치수로 메시를 한 번 다시 만든다
+  _resizeStart() {
+    this._rs = null;
+    if (this.gizmo.mode !== 'scale' || this.selection?.kind !== 'object') return;
+    const o = this.project.objects.find((x) => x.id === this.selection.id);
+    if (!resizeKind(o)) return;
+    // 손잡이의 화면상 길이를 미터로(TransformControls가 그리는 크기와 같은 식)
+    const cam = this.camera, len = cam.position.distanceTo(this.objs.get(o.id).position) * Math.min(1.9 * Math.tan((cam.fov * D2R) / 2) / cam.zoom, 7) * this.gizmo.size / 8;
+    this._rs = { len, o, start: { type: o.type, look: o.look, scale: o.scale || 1, size: o.size && [...o.size] }, ptr: [...this._ptr], moved: false };
+  }
+  _resizeMove() {
+    const R = this._rs, g = this.objs.get(R.o.id), { start } = R, K = resizeKind(start), axis = this.gizmo.axis;
+    // three.js 기본 배율(끝 ÷ 잡은 지점)은 손잡이 안쪽을 잡으면 크게 튀어서 직접 계산한다.
+    // 축 손잡이: 손잡이 길이만큼 끌면 2배. 가운데 손잡이(전체): 오른쪽·위로 150px 끌 때마다 2배
+    let f;
+    if (axis === 'XYZ') f = Array(3).fill(2 ** ((this._ptr[0] - R.ptr[0] - this._ptr[1] + R.ptr[1]) / 150));
+    else {
+      const q = g.quaternion.clone().invert(), a = this.gizmo.pointStart.clone().applyQuaternion(q).toArray(), b = this.gizmo.pointEnd.clone().applyQuaternion(q).toArray();
+      f = a.map((v, i) => (axis.includes('XYZ'[i]) ? 1 + (b[i] - v) / (Math.sign(v || 1) * Math.max(Math.abs(v), R.len)) : 1));
+    }
+    const next = resized(start, f, axis, this.snapStep);
+    Object.assign(R.o, next);
+    R.moved = true;
+    if (next.size) {
+      g.scale.setScalar(start.scale);
+      [...K.axes].forEach((a, i) => { g.scale['xyz'['XYZ'.indexOf(a)]] *= next.size[i] / start.size[i]; });
+    } else g.scale.setScalar(next.scale);
+  }
+  _resizeEnd() {
+    const R = this._rs;
+    this._rs = null;
+    if (R?.moved) this.syncObject(R.o.id);
+  }
 
   _gizmoChanged() {
     const sel = this.selection;
     if (!sel) return;
     const r = (x) => +x.toFixed(3);
-    if (sel.kind === 'projector') {
+    if (this._rs) this._resizeMove();   // 크기만 바꾼다(위치·회전 값은 반올림으로도 건드리지 않는다)
+    else if (sel.kind === 'projector') {
       const p = this.project.projectors.find((x) => x.id === sel.id), g = this.rigs.get(sel.id).group;
       p.pos = g.position.toArray().map(r);
       p.rot = [g.rotation.x / D2R, g.rotation.y / D2R, g.rotation.z / D2R].map((x) => +x.toFixed(2));
@@ -1365,8 +1417,9 @@ export class Engine {
     this.camera.lookAt(this.orbit.target);
     this.orbit.update();
   }
-  /** 기즈모 스냅: 이동 step(m), 회전 5° (0이면 끔) */
+  /** 기즈모 스냅: 이동·크기 step(m), 회전 5° (0이면 끔) */
   setSnap(step) {
+    this.snapStep = step || 0;
     this.gizmo?.setTranslationSnap(step || null);
     this.gizmo?.setRotationSnap(step ? 5 * D2R : null);
   }

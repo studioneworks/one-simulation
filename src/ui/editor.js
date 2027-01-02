@@ -13,6 +13,7 @@ import { applyAt, dropKeys } from '../scene/show.js';
 import { MATERIALS } from '../scene/materials.js';
 import { WHITE_LUX, WORK_LUX, CONTRAST } from '../scene/lights.js';
 import { POSES, LOOKS } from '../scene/actor.js';
+import { resizeBlocked, actorHeight } from '../scene/resize.js';
 import { SCREENS } from '../scene/screens.js';
 import { saveProject, newProjector, uid, idbPut, idbDel, encodeShare, exportBundle, requestPersistence, EXTRA_EXT, MAX_EXTRAS, MAX_VARIANTS } from '../store.js';
 import { go } from '../main.js';
@@ -83,10 +84,10 @@ export async function openEditor(app, project, { readOnly = false }) {
     readOnly,
     onSelect: (sel) => {
       if (sel && show?.locked()) return engine.select(null, true);   // 재생·미리보기 중에는 고르지 않는다
-      ui.sel = sel; drawLeft(); drawRight(); if (ui.ws === 'show') show.drawDock();
+      ui.sel = sel; drawLeft(); drawRight(); if (shownGizmo !== engine.gizmoMode) drawTop(); if (ui.ws === 'show') show.drawDock();
     },
-    onGizmo: () => { if (!root.querySelector('.side.right :focus')) drawRight(); },
-    onCommit: () => save(),
+    onGizmo: (sel) => { if (engine.dragging && engine.gizmoMode === 'scale') drawHint(sizeHint(O(sel.id))); if (!root.querySelector('.side.right :focus')) drawRight(); },
+    onCommit: () => { save(); drawHint(); },
     onAimDone: () => drawHint(),
     onStats: (s, sc) => { stats = s; scale = sc; drawLegend(); drawStats(); },
     onHover: (hov) => drawTip(hov),
@@ -98,7 +99,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     },
     onSpeed: (v) => { drawHint(`이동 속도 ${fmt(v, 1)} m/s`); clearTimeout(speedTimer); speedTimer = setTimeout(() => drawHint(), 1200); },
   });
-  let speedTimer = null;
+  let speedTimer = null, shownGizmo = 'translate';
   const navPref = () => { try { return localStorage.getItem('onesim.nav'); } catch { return null; } };
   ui.nav = navPref() || (readOnly || TOUCH ? 'orbit' : 'unreal');   // 아이패드는 손가락 조작이 자연스러운 오빗이 기본
   engine.setNavMode(ui.nav);
@@ -128,7 +129,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   } });
   function drawFps() { fill(elFps, '프레임 ', h('b', String(ui.fps))); elFps.classList.toggle('on', ui.fps === 30); }
   drawFps();
-  const elSnap = h('button.navchip', { title: '기즈모로 옮길 때 일정 간격으로 맞춥니다 (이동 간격 · 회전 5°)', onclick: () => {
+  const elSnap = h('button.navchip', { title: '기즈모로 옮길 때 일정 간격으로 맞춥니다 (이동·크기 간격 · 회전 5°)', onclick: () => {
     const steps = [0, 0.1, 0.5, 1];
     ui.snap = steps[(steps.indexOf(ui.snap) + 1) % steps.length];
     try { localStorage.setItem('onesim.snap', String(ui.snap)); } catch { /* noop */ }
@@ -737,7 +738,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   // ── 단축키 안내 ──────────────────────────────────────
   function openKeys() {
     const rows = [
-      ['W / E', '이동 / 회전 기즈모'], ['F', '선택한 것 가까이 보기 (선택 없으면 전체)'], ['M', '줄자 켜기 / 끄기'], ['P', '스크린샷 (마지막에 고른 배율로 PNG 저장)'], ['V', '무대 뷰 켜기 / 끄기 (객석 정면, 무대와 영상만)'],
+      ['W / E / R', '이동 / 회전 / 크기 기즈모'], ['F', '선택한 것 가까이 보기 (선택 없으면 전체)'], ['M', '줄자 켜기 / 끄기'], ['P', '스크린샷 (마지막에 고른 배율로 PNG 저장)'], ['V', '무대 뷰 켜기 / 끄기 (객석 정면, 무대와 영상만)'],
       ['1 – 9', '저장한 시점으로 이동'], ['Ctrl/⌘ + Z', '실행 취소'], ['Ctrl/⌘ + Shift + Z · Ctrl + Y', '다시 실행'], ['Ctrl/⌘ + D', '복제'], ['Ctrl/⌘ + S', '저장'],
       ['스페이스', '다음 씬으로 넘어가기 (넘어가는 중이면 바로 도착)'], ['PageUp / PageDown', '앞 씬 / 다음 씬으로 바로'],
       ['Tab', '양옆 패널 접기 / 펼치기 (3D 뷰 가장자리의 ‹ › 로 한쪽씩)'], ['Delete', '선택한 것 삭제'], ['Esc', '선택 해제 · 렌즈 뷰 · 줄자 닫기'], ['?', '이 안내 열기'],
@@ -762,6 +763,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   function drawTopStatus(t) { elStatus.textContent = t; }
   function drawTop() {
     const mode = project.settings.mode;
+    shownGizmo = engine.gizmoMode;
     elStatus = h('span.status', readOnly ? '' : elStatus.textContent || '브라우저에 저장됨');
     drawModes();
     fill(elTop, 
@@ -777,8 +779,9 @@ export async function openEditor(app, project, { readOnly = false }) {
         h(`button${ui.ws === k ? '.on' : ''}`, { onclick: () => setWs(k), title: `${label} 작업 공간 — ${tip}` }, icon(ic, 15), label))),
       h('div.tb-right',
         !readOnly && h('div.seg',
-          h(`button${ui.gizmo === 'translate' ? '.on' : ''}`, { title: '이동 (W)', onclick: () => setGizmo('translate') }, icon(I.move)),
-          h(`button${ui.gizmo === 'rotate' ? '.on' : ''}`, { title: '회전 (E)', onclick: () => setGizmo('rotate') }, icon(I.rotate))),
+          h(`button${shownGizmo === 'translate' ? '.on' : ''}`, { title: '이동 (W)', onclick: () => setGizmo('translate') }, icon(I.move)),
+          h(`button${shownGizmo === 'rotate' ? '.on' : ''}`, { title: '회전 (E)', onclick: () => setGizmo('rotate') }, icon(I.rotate)),
+          h(`button${shownGizmo === 'scale' ? '.on' : ''}`, { title: '크기 (R)', onclick: () => setGizmo('scale') }, icon(I.resize))),
         !readOnly && h('button.iconbtn', { title: '실행 취소 (Ctrl/⌘+Z)', onclick: undo }, icon(I.undo)),
         !readOnly && h('button.iconbtn', { title: '다시 실행 (Ctrl/⌘+Shift+Z 또는 Ctrl+Y)', onclick: redo }, icon(I.redo)),
         !readOnly && h(`button.iconbtn${ui.measure ? '.accent' : ''}`, { title: '줄자 (M) — 두 지점을 클릭해 거리 재기', onclick: () => setMeasure(!ui.measure) }, icon(I.ruler)),
@@ -791,7 +794,19 @@ export async function openEditor(app, project, { readOnly = false }) {
         readOnly && h('button.btn', { title: ui.viewer ? '프로젝터 배치·밝기·조명까지 살펴보는 화면으로' : '무대와 영상만 크게 보는 화면으로', onclick: () => setViewer(!ui.viewer) }, ui.viewer ? '자세히 보기' : '관람 화면'),
         readOnly && !ui.viewer && h('button.btn', { onclick: () => go('#/') }, '내 프로젝트')));
   }
-  function setGizmo(m) { ui.gizmo = m; engine.setGizmoMode(m); drawTop(); }
+  function setGizmo(m) {
+    const why = m === 'scale' && ui.sel && resizeBlocked(ui.sel.kind, ui.sel.kind === 'object' ? O(ui.sel.id) : null);
+    if (why) return toast(why);
+    ui.gizmo = m; engine.setGizmoMode(m); drawTop();
+  }
+  /** 크기를 끄는 동안 아래 안내 줄에 보여 줄 지금 크기 */
+  function sizeHint(o) {
+    const sc = o.scale || 1;
+    if (o.size) return `크기 ${o.size.map((v) => fmt(v * sc)).join(' × ')} m`;
+    if (o.type === 'actor') return `키 ${Math.round(sc * actorHeight(o))} cm`;
+    const raw = engine.objs.get(o.id)?.userData.rawSize;
+    return `배율 ×${sc}${raw ? ` · ${raw.map((v) => fmt(v * sc)).join(' × ')} m` : ''}`;
+  }
   /** 3D 뷰 위의 보기 모드: 프로젝터 작업 공간에서는 히트맵까지, 그 밖에서는 배치·투사 화면만 */
   function drawModes() {
     const mode = project.settings.mode, list = ui.ws === 'proj' ? MODE_LIST : MODE_LIST.slice(0, 2);
@@ -1458,7 +1473,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   }
   function drawHint(text) {
     elHint.classList.toggle('top', (!!ui.lensId && !ui.lensExpanded) || !!ui.stage);   // 렌즈 미리보기가 왼쪽 아래를 쓰는 동안은 위로
-    const edit = readOnly ? '' : ' · W/E: 이동/회전 기즈모';
+    const edit = readOnly ? '' : ' · W/E/R: 이동/회전/크기 기즈모';
     elHint.textContent = text || (ui.stage ? '무대 뷰 · V/Esc: 끄기 · F: 정면 다시 맞추기 · P: 스크린샷' : ui.measure ? (engine.measure?.a ? '줄자: 두 번째 지점을 클릭하세요 · Esc: 끝내기' : '줄자: 표면이나 프로젝터를 클릭해 첫 지점을 찍으세요 · Esc: 끝내기')
       : ui.lensExpanded ? 'Esc: 렌즈 뷰 닫기'
       : TOUCH ? (ui.nav === 'unreal' ? `한 손가락: 둘러보기 · 두 손가락: 이동 · 핀치: 앞뒤 이동 · 탭: 선택${edit}` : `한 손가락: 회전 · 핀치: 줌 · 두 손가락 드래그: 이동 · 탭: 선택${edit}`)
@@ -1541,6 +1556,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     else if (e.ctrlKey || e.metaKey) return;
     else if (k === 'w' && !readOnly) setGizmo('translate');
     else if (k === 'e' && !readOnly) setGizmo('rotate');
+    else if (k === 'r' && !readOnly) setGizmo('scale');
     else if (k === 'f') { if (ui.stage) engine.frameStage(); else engine.frameSelection(); }
     else if (k === 'v') setStage(!ui.stage);
     else if (k === 'm' && !readOnly) setMeasure(!ui.measure);
