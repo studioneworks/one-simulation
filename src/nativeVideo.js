@@ -38,7 +38,9 @@ function sharedFrames(plain) {
   let token = 0;
   desk.ndiSharedClose().catch(() => {});   // 새로 고침 전에 쓰던 버퍼 정리
   view.addEventListener('sharedbufferreceived', (e) => {
-    const t = e.additionalData?.ndi, buf = e.getBuffer();
+    const t = e.additionalData?.ndi;
+    if (!(t <= token)) return;   // 여기서 부탁한 버퍼가 아니다(윈도우 시험이 따로 여는 것). 돌려주면 그쪽 버퍼가 끊긴다
+    const buf = e.getBuffer();
     const take = waiting.get(t);
     waiting.delete(t);
     if (take) take(buf); else view.releaseBuffer(buf);
