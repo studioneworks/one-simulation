@@ -1,6 +1,7 @@
-// 맥 앱 업데이트: GitHub Release에서 새 버전을 확인하고, 내려받아 설치한 뒤 다시 시작한다.
+// 맥·윈도우 앱 업데이트: GitHub Release에서 새 버전을 확인하고, 내려받아 설치한 뒤 다시 시작한다.
 import { h, toast } from './dom.js';
 import { desk } from '../desktop.js';
+import { WIN } from '../platform.js';
 
 const SKIP_KEY = 'onesim.update.skip';
 const RELEASES = 'github.com/studioneworks/one-simulation/releases';
@@ -10,8 +11,10 @@ let open = false;
 export async function checkForUpdate({ manual = false } = {}) {
   if (open) return;
   let info;
-  try { info = await desk.updateCheck(); } catch {
-    if (manual) toast('업데이트를 확인하지 못했습니다. 인터넷 연결을 확인해 주세요.');
+  try { info = await desk.updateCheck(); } catch (err) {
+    // 맥용이 먼저 올라가고 윈도우용이 아직 안 올라온 사이에는 이 컴퓨터용 파일이 없다는 오류가 온다
+    if (manual && /platform/i.test(String(err))) toast('이 컴퓨터용 새 버전이 아직 올라오지 않았습니다. 잠시 뒤 다시 확인해 주세요.');
+    else if (manual) toast('업데이트를 확인하지 못했습니다. 인터넷 연결을 확인해 주세요.');
     return;
   }
   if (!info.version) { if (manual) toast(`최신 버전입니다 (${info.current}).`); return; }
@@ -41,7 +44,7 @@ function show(info) {
     } catch (e) {
       busy = false; install.disabled = later.disabled = skip.disabled = false;
       bar.classList.remove('on');
-      status.textContent = `설치하지 못했습니다. 앱이 “응용 프로그램” 폴더에 있는지 확인하거나 ${RELEASES} 에서 직접 내려받아 주세요. (${String(e).slice(0, 160)})`;
+      status.textContent = `설치하지 못했습니다. ${WIN ? '인터넷 연결을 확인하거나' : '앱이 “응용 프로그램” 폴더에 있는지 확인하거나'} ${RELEASES} 에서 직접 내려받아 주세요. (${String(e).slice(0, 160)})`;
     }
   } }, '지금 설치하고 다시 시작');
   const later = h('button.btn', { onclick: close }, '나중에');

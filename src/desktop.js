@@ -1,4 +1,4 @@
-// 데스크톱(맥 앱) 전용 저장 계층.
+// 데스크톱(맥·윈도우 앱) 전용 저장 계층.
 // 프로젝트는 사용자가 고른 폴더에 `.onesim` 파일로 저장한다. 웹에서는 DESKTOP이 false라 아무 일도 하지 않는다.
 const T = typeof window !== 'undefined' ? window.__TAURI__ : null;
 export const DESKTOP = !!T?.core?.invoke;
@@ -61,6 +61,12 @@ export const desk = {
   on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
   onMenu(fn) { menuHandlers.add(fn); return () => menuHandlers.delete(fn); },
   onBeforeQuit(fn) { beforeQuit.add(fn); return () => beforeQuit.delete(fn); },
+
+  /** 메뉴 막대가 없는 윈도우: 단축키로 맥 메뉴와 같은 동작을 부른다 */
+  menu(id) {
+    if (id === 'open') { invoke('open_dialog').catch(() => {}); return; }
+    for (const fn of menuHandlers) { try { fn(id); } catch { /* 다음 처리기 */ } }
+  },
 
   async init({ onOpenFiles }) {
     invoke('ndi_reset').catch(() => {});   // 새로 고침 전에 열려 있던 NDI 수신기 정리
@@ -170,6 +176,10 @@ export const desk = {
   ndiFrame: (id, since) => invoke('ndi_frame', { id, since }),
   ndiQuality: (maxW, maxH) => invoke('ndi_quality', { maxW, maxH }),
   ndiDisconnect: (id) => invoke('ndi_disconnect', { id }),
+  // 윈도우 앱에만 있는 명령(src-tauri/src/ndi_shared.rs)
+  ndiSharedOpen: (id, bytes, token) => invoke('ndi_shared_open', { id, bytes, token }),
+  ndiSharedFrame: (id, since) => invoke('ndi_shared_frame', { id, since }),
+  ndiSharedClose: (id = null) => invoke('ndi_shared_close', { id }),
   syphonSources: () => invoke('syphon_sources'),
   syphonConnect: (id) => invoke('syphon_connect', { id }),
 };

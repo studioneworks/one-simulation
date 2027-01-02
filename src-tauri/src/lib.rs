@@ -3,6 +3,8 @@
 //! 웹뷰에는 파일 시스템 권한을 주지 않고, 아래 명령으로만 그 폴더를 읽고 쓴다.
 
 mod ndi;
+#[cfg(target_os = "windows")]
+mod ndi_shared;
 mod syphon;
 
 use std::{
@@ -108,7 +110,69 @@ fn safe_name(name: &str) -> String {
         .take(80)
         .collect();
     let s = s.trim().trim_start_matches('.').trim().to_string();
-    if s.is_empty() { "프로젝트".into() } else { s }
+    if s.is_empty() {
+        return "프로젝트".into();
+    }
+    // 윈도우는 CON, NUL, COM1 같은 이름의 파일을 만들 수 없다(확장자가 붙어도)
+    if cfg!(windows) && is_reserved_windows_name(&s) {
+        return format!("_{s}");
+    }
+    s
+}
+
+fn is_reserved_windows_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && matches!(stem.as_bytes()[3], b'1'..=b'9'))
+}
+
+/// 임시 파일을 제자리로 옮긴다(있던 파일은 덮어쓴다). 윈도우에서는 백신이나 Dropbox가 파일을 잠깐 열고 있으면
+/// 거부되므로 조금 기다렸다가 다시 해 본다(최대 약 1초).
+fn replace_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut wait = 20;
+    loop {
+        match fs::rename(from, to) {
+            // 5 = 액세스 거부, 32 = 다른 프로그램이 사용 중, 33 = 잠김
+            Err(e) if cfg!(windows) && wait <= 640 && matches!(e.raw_os_error(), Some(5 | 32 | 33)) => {
+                std::thread::sleep(Duration::from_millis(wait));
+                wait *= 2;
+            }
+            r => return r,
+        }
+    }
+}
+
+/// 라이브러리 안의 보관용 폴더(.backups, .models, .trash)를 만든다.
+/// 점으로 시작하는 이름은 맥에서만 숨겨지므로 윈도우에서는 숨김 속성을 따로 준다.
+fn create_hidden_dir(dir: &Path) -> std::io::Result<()> {
+    if dir.is_dir() {
+        return Ok(());
+    }
+    fs::create_dir_all(dir)?;
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn SetFileAttributesW(name: *const u16, attrs: u32) -> i32;
+        }
+        const FILE_ATTRIBUTE_HIDDEN: u32 = 2;
+        let wide: Vec<u16> = dir.as_os_str().encode_wide().chain([0]).collect();
+        unsafe { SetFileAttributesW(wide.as_ptr(), FILE_ATTRIBUTE_HIDDEN) };   // 실패해도 폴더가 보일 뿐이다
+    }
+    Ok(())
+}
+
+/// 윈도우: 실행 인자로 들어온 프로젝트 파일(탐색기에서 더블클릭한 파일)만 골라 낸다
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn project_args(args: impl IntoIterator<Item = std::ffi::OsString>, cwd: &Path) -> Vec<String> {
+    args.into_iter()
+        .skip(1)
+        .map(|a| cwd.join(a))
+        .filter(|p| p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("onesim")).unwrap_or(false) && p.is_file())
+        .take(8)
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect()
 }
 
 fn is_project_file(p: &Path) -> bool {
@@ -267,7 +331,7 @@ fn backup_before_write(dir: &Path, id: &str, current: &Path, force: bool) {
         return;
     }
     let bdir = backup_dir(dir, id);
-    if fs::create_dir_all(&bdir).is_err() {
+    if create_hidden_dir(&dir.join(".backups")).and_then(|_| fs::create_dir_all(&bdir)).is_err() {
         return;
     }
     let _ = fs::copy(current, bdir.join(format!("{now}.onesim")));
@@ -316,7 +380,7 @@ fn write_into_library_with(
         let _ = fs::remove_file(&tmp);
         return Err(err(e));
     }
-    fs::rename(&tmp, &target).map_err(err)?;
+    replace_file(&tmp, &target).map_err(err)?;
     if let Some(prev) = old {
         if prev != target {
             let _ = fs::remove_file(prev);
@@ -361,10 +425,10 @@ fn put_model(app: AppHandle, key: String, fragment: String) -> R<()> {
         return Err("bad fragment".into());
     }
     let dir = models_dir(&library_dir(&app)?);
-    fs::create_dir_all(&dir).map_err(err)?;
+    create_hidden_dir(&dir).map_err(err)?;
     let tmp = dir.join(format!(".{key}.tmp"));
     fs::write(&tmp, fragment).map_err(err)?;
-    fs::rename(&tmp, dir.join(format!("{key}.json"))).map_err(err)
+    replace_file(&tmp, &dir.join(format!("{key}.json"))).map_err(err)
 }
 
 /// `head`(…"models":{ 까지) + 받아 둔 모델 조각 + `}}`로 프로젝트 파일을 쓴다.
@@ -427,9 +491,9 @@ fn delete_project(app: AppHandle, state: State<AppState>, id: String) -> R<()> {
     let Some(path) = state.files.lock().map_err(err)?.remove(&id) else { return Ok(()) };
     // 바로 지우지 않고 라이브러리 안의 .trash 폴더로 옮긴다
     let trash = dir.join(".trash");
-    fs::create_dir_all(&trash).map_err(err)?;
+    create_hidden_dir(&trash).map_err(err)?;
     let name = path.file_stem().map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| id.clone());
-    fs::rename(&path, trash.join(format!("{name} {}.onesim", now_secs()))).map_err(err)
+    replace_file(&path, &trash.join(format!("{name} {}.onesim", now_secs()))).map_err(err)
 }
 
 #[tauri::command]
@@ -682,8 +746,13 @@ fn mac_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     )
 }
 
+/// 메뉴 막대가 없는 윈도우에서 Ctrl+O
+#[tauri::command(async)]
+fn open_dialog(app: AppHandle) {
+    open_from_menu(&app);
+}
+
 /// 메뉴의 "프로젝트 파일 열기…": 고른 파일은 Finder에서 연 파일과 같은 길(대기 목록 → read_external)로 연다
-#[cfg(target_os = "macos")]
 fn open_from_menu(app: &AppHandle) {
     let handle = app.clone();
     app.dialog().file().set_title("프로젝트 파일 열기").add_filter("루미음 Simulation 프로젝트", &["onesim", "json"]).pick_file(move |picked| {
@@ -699,6 +768,20 @@ fn open_from_menu(app: &AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
+    // 단일 실행은 다른 플러그인보다 먼저 등록해야 한다. 두 번째로 실행된 앱은 파일 경로만 넘기고 바로 끝난다
+    #[cfg(target_os = "windows")]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+        use tauri::Emitter;
+        let paths = project_args(argv.into_iter().map(Into::into), Path::new(&cwd));
+        if let Ok(mut pending) = app.state::<AppState>().pending.lock() {
+            pending.extend(paths);
+        }
+        let _ = app.emit("open-file", ());
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+        }
+    }));
     #[cfg(target_os = "macos")]
     let builder = builder.menu(mac_menu).on_menu_event(|app, ev| {
         use tauri::Emitter;
@@ -716,6 +799,13 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_window_state::Builder::default().build())   // 창 크기·위치 기억
         .manage(AppState::default())
+        .setup(|_app| {
+            #[cfg(target_os = "windows")]
+            if let (Ok(cwd), Ok(mut pending)) = (std::env::current_dir(), _app.state::<AppState>().pending.lock()) {
+                pending.extend(project_args(std::env::args_os(), &cwd));
+            }
+            Ok(())
+        })
         .on_window_event(|window, event| {
             // 빨간 닫기 단추·⌘W: 창이 하나뿐이라 닫으면 앱이 끝나므로 저장부터 한다
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -742,6 +832,7 @@ pub fn run() {
             read_external,
             take_pending,
             export_file,
+            open_dialog,
             print_page,
             update_check,
             update_install,
@@ -752,6 +843,12 @@ pub fn run() {
             ndi::ndi_quality,
             ndi::ndi_disconnect,
             ndi::ndi_reset,
+            #[cfg(target_os = "windows")]
+            ndi_shared::ndi_shared_open,
+            #[cfg(target_os = "windows")]
+            ndi_shared::ndi_shared_frame,
+            #[cfg(target_os = "windows")]
+            ndi_shared::ndi_shared_close,
             syphon::syphon_sources,
             syphon::syphon_connect
         ])
@@ -772,4 +869,64 @@ pub fn run() {
                 let _ = _app.emit("open-file", ());
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("onesim-시험-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn names_are_safe() {
+        assert_eq!(safe_name("보광: 1/2"), "보광_ 1_2");
+        assert_eq!(safe_name(" . "), "프로젝트");
+        assert!(is_reserved_windows_name("con") && is_reserved_windows_name("NUL.txt") && is_reserved_windows_name("lpt1"));
+        assert!(!is_reserved_windows_name("console") && !is_reserved_windows_name("COM10") && !is_reserved_windows_name("공연"));
+        assert_eq!(safe_name("con"), if cfg!(windows) { "_con" } else { "con" });
+    }
+
+    #[test]
+    fn replaces_existing_file_in_korean_path() {
+        let d = scratch("바꾸기");
+        let (a, b) = (d.join(".a.tmp"), d.join("보광 극장.onesim"));
+        fs::write(&a, "새것").unwrap();
+        fs::write(&b, "옛것").unwrap();
+        replace_file(&a, &b).unwrap();
+        assert_eq!(fs::read_to_string(&b).unwrap(), "새것");
+        assert!(!a.exists());
+        let _ = fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn hidden_dir_is_writable() {
+        let d = scratch("숨김");
+        let h = d.join(".backups");
+        create_hidden_dir(&h).unwrap();
+        create_hidden_dir(&h).unwrap();
+        fs::create_dir_all(h.join("p_1")).unwrap();
+        fs::write(h.join("p_1").join("1.onesim"), "x").unwrap();
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            assert_ne!(fs::metadata(&h).unwrap().file_attributes() & 2, 0);
+        }
+        let _ = fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn only_project_files_are_taken_from_args() {
+        let d = scratch("인자");
+        fs::write(d.join("서울 극장.ONESIM"), "{}").unwrap();
+        fs::write(d.join("메모.txt"), "x").unwrap();
+        let args = ["app.exe", "서울 극장.ONESIM", "메모.txt", "--flag", "없는 파일.onesim"].map(std::ffi::OsString::from);
+        let got = project_args(args, &d);
+        assert_eq!(got, vec![d.join("서울 극장.ONESIM").to_string_lossy().into_owned()]);
+        let _ = fs::remove_dir_all(d);
+    }
 }

@@ -18,7 +18,7 @@ use libloading::Library;
 static MAX_W: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1920);
 static MAX_H: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1080);
 /// 프레임 앞 머리글: [w u32][h u32][seq u32][형식 u32: 0 = RGBA, 1 = UYVY]
-const HEAD: usize = 16;
+pub(crate) const HEAD: usize = 16;
 /// UYVY_RGBA: 알파 없는 프레임은 압축을 푼 그대로의 UYVY(픽셀당 2바이트), 알파가 있으면 RGBA.
 /// UYVY는 RGB 변환을 건너뛰고 웹뷰로 넘기는 양도 절반이다. RGB 변환은 GPU(아틀라스 셰이더)에서 한다.
 const RECV_COLOR_UYVY_RGBA: i32 = 3;
@@ -135,6 +135,7 @@ fn receivers() -> &'static Mutex<HashMap<u32, Receiver>> {
     RECEIVERS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+#[cfg(not(target_os = "windows"))]
 fn candidates() -> Vec<String> {
     let mut v = Vec::new();
     for key in ["NDI_RUNTIME_DIR_V6", "NDI_RUNTIME_DIR_V5", "NDI_RUNTIME_DIR_V4"] {
@@ -191,11 +192,64 @@ fn candidates() -> Vec<String> {
     v
 }
 
+/// 윈도우: NDI Runtime·NDI Tools 설치 프로그램이 남긴 환경 변수와 기본 설치 폴더에서만 찾는다.
+/// 이름만으로 찾으면 현재 폴더에 놓인 엉뚱한 DLL이 실행될 수 있어 항상 전체 경로로 연다.
+/// 환경 변수는 앱을 다시 켜야 보이므로, 방금 설치한 경우를 위해 기본 폴더도 직접 본다.
+#[cfg(target_os = "windows")]
+fn candidates() -> Vec<String> {
+    use std::path::{Path, PathBuf};
+    const DLL: &str = "Processing.NDI.Lib.x64.dll";
+    let mut v: Vec<PathBuf> = Vec::new();
+    for key in ["NDI_RUNTIME_DIR_V6", "NDI_RUNTIME_DIR_V5", "NDI_RUNTIME_DIR_V4"] {
+        if let Some(dir) = std::env::var_os(key) {
+            v.push(Path::new(&dir).join(DLL));
+        }
+    }
+    let base = std::env::var_os("ProgramFiles").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Program Files")).join("NDI");
+    // 예: NDI\NDI 6 Runtime\v6, NDI\NDI 6 Tools\Runtime, NDI\NDI 6 SDK\Bin\x64. 버전이 높은 폴더부터, 세 단계까지만 본다
+    let mut level = vec![base];
+    for _ in 0..4 {
+        let mut next: Vec<PathBuf> = Vec::new();
+        for dir in &level {
+            let f = dir.join(DLL);
+            if f.is_file() {
+                v.push(f);
+            }
+            if let Ok(rd) = std::fs::read_dir(dir) {
+                next.extend(rd.flatten().filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false)).map(|e| e.path()).take(64));
+            }
+        }
+        next.sort();
+        next.reverse();
+        level = next;
+    }
+    v.retain(|p| p.is_absolute());
+    let mut seen = std::collections::HashSet::new();
+    v.into_iter().filter(|p| seen.insert(p.clone())).map(|p| p.to_string_lossy().into_owned()).collect()
+}
+
+#[cfg(target_os = "windows")]
+unsafe fn open_library(path: &str) -> Result<Library, libloading::Error> {
+    // 딸린 DLL은 그 DLL이 있는 폴더와 시스템 폴더에서만 찾는다
+    use libloading::os::windows::{Library as Win, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR};
+    Win::load_with_flags(path, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS).map(Library::from)
+}
+
+#[cfg(not(target_os = "windows"))]
+unsafe fn open_library(path: &str) -> Result<Library, libloading::Error> {
+    Library::new(path)
+}
+
+#[cfg(target_os = "windows")]
+const GET_RUNTIME: &str = "NDI 런타임을 찾지 못했습니다. NDI Tools(https://ndi.video/tools) 또는 NDI Runtime(https://ndi.link/NDIRedistV6)을 설치한 뒤 앱을 완전히 종료했다가 다시 열어 주세요.";
+#[cfg(not(target_os = "windows"))]
+const GET_RUNTIME: &str = "NDI 런타임을 찾지 못했습니다. NDI Tools와 NDI Runtime(https://ndi.link/NDIRedistV6Apple)을 설치한 뒤 앱을 완전히 종료했다가 다시 열어 주세요.";
+
 fn load() -> Result<Api, String> {
     // 파일은 있는데 열리지 않았을 때 원인을 보여 주려고 마지막 오류를 남긴다
     let mut last_err: Option<String> = None;
     for path in candidates() {
-        let lib = match unsafe { Library::new(&path) } {
+        let lib = match unsafe { open_library(&path) } {
             Ok(lib) => lib,
             Err(e) => {
                 if std::path::Path::new(&path).exists() {
@@ -228,7 +282,7 @@ fn load() -> Result<Api, String> {
     }
     match last_err {
         Some(e) => Err(format!("NDI 런타임을 열지 못했습니다({e}). NDI Runtime을 다시 설치한 뒤 앱을 다시 열어 주세요.")),
-        None => Err("NDI 런타임을 찾지 못했습니다. NDI Tools와 NDI Runtime(https://ndi.link/NDIRedistV6Apple)을 설치한 뒤 앱을 완전히 종료했다가 다시 열어 주세요.".into()),
+        None => Err(GET_RUNTIME.into()),
     }
 }
 
@@ -444,6 +498,36 @@ pub fn ndi_frame(id: u32, since: u32) -> Result<tauri::ipc::Response, String> {
     Ok(tauri::ipc::Response::new(out))
 }
 
+/// 윈도우 공유 버퍼용: 열려 있는 입력의 프레임 자리. 끊긴 입력은 정리하고 "closed"(ndi_frame과 같은 규칙)
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn frame_of(id: u32) -> Result<Arc<Mutex<Frame>>, String> {
+    let mut map = receivers().lock().map_err(|e| e.to_string())?;
+    if map.get(&id).map(|r| r.dead.load(Ordering::Relaxed)).unwrap_or(false) {
+        if let Some(r) = map.remove(&id) {
+            drop(map);
+            r.close();
+        }
+        return Err("closed".into());
+    }
+    Ok(map.get(&id).ok_or("closed")?.frame.clone())
+}
+
+/// 윈도우 공유 버퍼용: 픽셀이 `room` 바이트 안에 들어가는 새 프레임이면 가져간다(Ok: 번호, 머리글 포함 데이터).
+/// 새 프레임이 없으면 Err((번호, 0)), 자리가 모자라면 프레임을 그대로 두고 Err((번호, 필요한 바이트)).
+#[cfg(any(target_os = "windows", test))]
+#[allow(clippy::type_complexity)]
+pub(crate) fn take_newer(frame: &Mutex<Frame>, since: u32, room: usize) -> Result<Result<(u32, Vec<u8>), (u32, usize)>, String> {
+    let mut f = frame.lock().map_err(|e| e.to_string())?;
+    if f.seq == since || f.seq == 0 || f.data.len() <= HEAD {
+        return Ok(Err((f.seq, 0)));
+    }
+    let need = f.data.len() - HEAD;
+    if need > room {
+        return Ok(Err((f.seq, need)));
+    }
+    Ok(Ok((f.seq, std::mem::take(&mut f.data))))
+}
+
 #[tauri::command(async)]
 pub fn ndi_disconnect(id: u32) -> Result<(), String> {
     let r = receivers().lock().map_err(|e| e.to_string())?.remove(&id);
@@ -461,4 +545,42 @@ pub fn ndi_reset() -> Result<(), String> {
         r.close();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frame_is_kept_until_it_fits() {
+        let f = Mutex::new(Frame::default());
+        assert_eq!(take_newer(&f, 0, 100).unwrap(), Err((0, 0)));
+        put(&f, vec![7; HEAD + 50]);
+        assert_eq!(take_newer(&f, 0, 49).unwrap(), Err((1, 50)));   // 자리가 모자라면 그대로 남는다
+        assert_eq!(take_newer(&f, 1, 50).unwrap(), Err((1, 0)));    // 이미 본 프레임
+        assert_eq!(take_newer(&f, 0, 50).unwrap(), Ok((1, vec![7; HEAD + 50])));
+        assert_eq!(take_newer(&f, 0, 50).unwrap(), Err((1, 0)));    // 한 번만 가져간다
+        assert!(frame_of(u32::MAX).is_err());
+    }
+
+    /// 시험용 가짜 런타임(scripts/windows/fake-ndi.rs)이 있을 때만 돌린다: cargo test -- --ignored
+    #[test]
+    #[ignore]
+    fn receives_frames_from_fake_runtime() {
+        let names = tauri::async_runtime::block_on(ndi_sources()).unwrap();
+        assert_eq!(names, vec!["TEST-PC (시험 영상)".to_string()]);
+        let id = ndi_connect(names[0].clone()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        let map = receivers().lock().unwrap();
+        let r = map.get(&id).unwrap();
+        assert!(!r.dead.load(Ordering::Relaxed));
+        let f = r.frame.lock().unwrap();
+        assert!(f.seq > 3, "seq {}", f.seq);
+        assert_eq!(f.data.len(), HEAD + 1920 * 1080 * 2);
+        assert_eq!(u32::from_le_bytes(f.data[12..16].try_into().unwrap()), Fmt::Uyvy as u32);
+        drop(f);
+        drop(map);
+        ndi_disconnect(id).unwrap();
+        assert!(receivers().lock().unwrap().is_empty());
+    }
 }
