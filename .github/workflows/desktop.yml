@@ -96,6 +96,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
+          # 캐시에서 되살아난 지난 빌드의 앱·dmg(예전 이름 포함)가 결과에 섞이지 않게 비운다
+          rm -rf src-tauri/target/universal-apple-darwin/release/bundle
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             npx tauri build --target universal-apple-darwin
           else
