@@ -1,6 +1,6 @@
 {
-  "name": "One Simulation — 프로젝션 맵핑 플래너",
-  "short_name": "One Sim",
+  "name": "루미음 Simulation — 프로젝션 맵핑 플래너",
+  "short_name": "루미음 Simulation",
   "description": "3D 씬에서 프로젝터 배치, 커버리지, 조도를 검토하는 프로젝션 맵핑 플래너",
   "lang": "ko",
   "id": "./",

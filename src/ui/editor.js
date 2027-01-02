@@ -376,7 +376,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     const name = `${project.name.replace(/[\\/:*?"<>|]/g, '_')}.onesim`;
     try {
       if (window.showSaveFilePicker) {
-        if (!ui.fileHandle || saveAs) ui.fileHandle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: 'One Simulation 프로젝트', accept: { 'application/json': ['.onesim'] } }] });
+        if (!ui.fileHandle || saveAs) ui.fileHandle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: '루미음 Simulation 프로젝트', accept: { 'application/json': ['.onesim'] } }] });
         const w = await ui.fileHandle.createWritable();
         await w.write(blob); await w.close();
         toast(`${ui.fileHandle.name} 저장됨` + (missing ? ` (모델 ${missing}개 누락)` : ''));
@@ -767,7 +767,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     fill(elTop, 
       h('div.tb-left',
         readOnly
-          ? h('span.brand.small', h('span.logo', { html: LOGO }), h('b', 'One Simulation'))
+          ? h('span.brand.small', h('span.logo', { html: LOGO }), h('b', '루미음 Simulation'))
           : h('button.iconbtn', { title: '프로젝트 목록', onclick: () => go('#/') }, icon(I.back, 18)),
         readOnly
           ? h('span.pname', project.name)
@@ -1479,13 +1479,13 @@ export async function openEditor(app, project, { readOnly = false }) {
         h('p', '받는 사람에게는 무대 뷰와 씬·시점 버튼만 있는 관람 화면이 먼저 열립니다. “자세히 보기”를 누르면 모드를 바꾸고 렌즈 뷰와 조도를 확인할 수 있지만 편집은 할 수 없습니다. 입력 영상·평면도 이미지·가져온 3D 모델은 담기지 않습니다. 씬 데이터가 ' + (codeOnly ? '코드' : '링크') + ' 자체에 담기므로 서버 업로드가 없습니다.'),
         h('textarea.text.mono', { readOnly: true, rows: 3, value: codeOnly ? code : url, onfocus: (e) => e.target.select() }),
         h('div.btnrow',
-          !codeOnly && navigator.share && h('button.btn', { title: 'AirDrop·메시지·메일 등으로 보내기', onclick: () => navigator.share({ title: `${project.name} — One Simulation`, url }).catch(() => {}) }, icon(I.share), '보내기…'),
+          !codeOnly && navigator.share && h('button.btn', { title: 'AirDrop·메시지·메일 등으로 보내기', onclick: () => navigator.share({ title: `${project.name} — 루미음 Simulation`, url }).catch(() => {}) }, icon(I.share), '보내기…'),
           !codeOnly && h('button.btn.primary', { onclick: () => copy(url, '링크') }, '링크 복사'),
           h(`button.btn${codeOnly ? '.primary' : ''}`, { onclick: () => copy(code, '공유 코드') }, codeOnly ? '공유 코드 복사' : '코드만 복사'),
           !codeOnly && h('a.btn', { href: url, target: '_blank', rel: 'noopener' }, '새 탭에서 열기'),
           !EMBED && h('button.btn.ghost', { onclick: () => saveFile(true) }, DESKTOP ? '프로젝트 파일 내보내기' : '프로젝트 파일 저장'),
           !EMBED && h('button.btn.ghost', { title: '극장·스크린·프로젝터·조명을 언리얼 One Simulation 플러그인이 읽는 .glb 한 파일로', onclick: exportUnreal }, '언리얼로 내보내기 (.glb)')),
-        DESKTOP && h('p.muted.small', '받는 사람은 One Simulation 홈 화면의 “공유받은 씬 열기”에 이 코드를 붙여 넣으면 됩니다.'),
+        DESKTOP && h('p.muted.small', '받는 사람은 루미음 Simulation 홈 화면의 “공유받은 씬 열기”에 이 코드를 붙여 넣으면 됩니다.'),
         EMBED && h('p.muted.small', '이 미리보기 버전에서는 코드로 공유합니다. 직접 호스팅하면 주소 하나로 열리는 읽기 전용 링크가 만들어집니다.'),
         hasModel && h('p.warn', '가져온 3D 모델 파일은 링크에 포함되지 않습니다. 받는 사람에게는 기본 도형과 프로젝터만 보입니다.'),
         h('p.muted.small', '코드는 홈 화면의 “공유받은 씬 열기”에 붙여 넣어 열 수 있습니다.')));

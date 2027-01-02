@@ -46,7 +46,7 @@ small { color: var(--dim); }
 .shotmenu small { color: var(--dim); font-variant-numeric: tabular-nums; }
 .fatal { height: 100%; display: grid; place-content: center; gap: 12px; text-align: center; }
 .brand { display: inline-flex; align-items: center; gap: 8px; font-size: 17px; letter-spacing: -.01em; }
-.brand .logo { color: var(--accent); display: inline-flex; }
+.brand .logo { display: inline-flex; }
 .brand.small { font-size: 14px; }
 .badge { font-size: 11px; padding: 2px 8px; border-radius: 99px; background: #3a2c0c; color: var(--accent); border: 1px solid #5c4410; }
 
@@ -186,7 +186,7 @@ select, .num { height: 28px; background: var(--bg); border: 1px solid var(--line
 .paper { width: min(820px, calc(100% - 32px)); margin: 24px auto 60px; background: #fff; color: #16181c; padding: 44px 48px; border-radius: 4px; font-size: 12px; }
 .paper a { color: #7a5200; }
 .rp-head { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #16181c; padding-bottom: 10px; color: #555; }
-.rp-head .brand { color: #16181c; } .rp-head .logo { color: #c98200; }
+.rp-head .brand { color: #16181c; }
 .paper h1 { font-size: 24px; margin: 20px 0 14px; letter-spacing: -.02em; }
 .paper h2 { font-size: 13px; margin: 26px 0 8px; padding: 6px 10px; background: #16181c; color: #fff; border-radius: 3px; display: flex; align-items: center; }
 .paper h3 { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: #777; margin: 14px 0 4px; }

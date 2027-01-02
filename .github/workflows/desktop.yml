@@ -135,5 +135,5 @@ jobs:
         run: |
           TAG="v$(node -p "require('./package.json').version")"
           { cat RELEASE_NOTES.md; printf '\n맥 앱(Apple Silicon + Intel). 서명되지 않은 빌드라 처음 설치할 때는 README의 “맥 앱” 안내를 따라 주세요.\n'; } > notes.md
-          gh release create "$TAG" out/* --target "$GITHUB_SHA" --title "One Simulation $TAG" --notes-file notes.md \
+          gh release create "$TAG" out/* --target "$GITHUB_SHA" --title "루미음 Simulation $TAG" --notes-file notes.md \
             || { gh release upload "$TAG" out/* --clobber && gh release edit "$TAG" --notes-file notes.md; }

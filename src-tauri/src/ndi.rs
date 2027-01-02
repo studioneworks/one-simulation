@@ -383,7 +383,7 @@ pub fn ndi_connect(name: String) -> Result<u32, String> {
     thread::Builder::new()
         .name("ndi-recv".into())
         .spawn(move || unsafe {
-            let recv_name = CString::new("One Simulation").unwrap();
+            let recv_name = CString::new("LUMIEUM Simulation").unwrap();
             let cfg = RecvCreateV3 {
                 source_to_connect_to: Source { p_ndi_name: cname.as_ptr(), p_url_address: std::ptr::null() },
                 color_format: RECV_COLOR_UYVY_RGBA,
