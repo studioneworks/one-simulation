@@ -139,3 +139,13 @@ jobs:
           { cat RELEASE_NOTES.md; printf '\n맥 앱(Apple Silicon + Intel). 서명되지 않은 빌드라 처음 설치할 때는 README의 “맥 앱” 안내를 따라 주세요.\n'; } > notes.md
           gh release create "$TAG" out/* --target "$GITHUB_SHA" --title "루미음 Simulation $TAG" --notes-file notes.md \
             || { gh release upload "$TAG" out/* --clobber && gh release edit "$TAG" --notes-file notes.md; }
+
+  # 윈도우 설치 파일은 맥 릴리스가 올라간 뒤 같은 Release에 더한다. 여기서 실패해도 맥 릴리스는 그대로다
+  # (그럴 땐 실패한 작업만 다시 실행). 맥을 새로 올리지 않은 실행에서는 윈도우도 올리지 않는다.
+  windows:
+    needs: macos
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/windows.yml
+    with:
+      publish: true
+    secrets: inherit

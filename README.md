@@ -147,12 +147,24 @@ npm run build:single   # dist-single/index.html 단일 파일
 
 직접 빌드: Rust와 Xcode 명령줄 도구를 설치하고 `npm ci && npm run app:build` (개발 실행은 `npm run app:dev`). main에 푸시하면 GitHub Actions가 유니버설 `.dmg`를 빌드해 `package.json` 버전의 Release에 올립니다.
 
+## 윈도우 앱
+
+맥 앱과 같은 화면과 프로젝트 파일(.onesim)을 쓰는 64비트 윈도우 10·11용 앱입니다. Releases의 `One-Simulation-windows-x64-setup.exe`로 설치합니다(윈도우용을 처음 올린 버전부터 있습니다).
+
+- **설치** — 관리자 권한 없이 내 계정에만 설치됩니다. 화면을 그리는 WebView2가 없는 컴퓨터에서는 설치 중에 인터넷에서 받습니다(윈도우 11과 업데이트된 윈도우 10에는 이미 있습니다).
+- **처음 열 때** — 코드 서명이 없어 "Windows의 PC 보호" 창이 뜰 수 있습니다. 이 저장소의 Releases에서 받은 파일이 맞으면 **추가 정보 → 실행**을 누릅니다. 윈도우 11의 스마트 앱 컨트롤이 켜진 컴퓨터는 서명 없는 앱을 아예 막으며, 이 앱만 따로 허용하는 방법은 없습니다.
+- **NDI** — [NDI Tools](https://ndi.video/tools) 또는 [NDI Runtime](https://ndi.link/NDIRedistV6)을 따로 설치한 뒤 앱을 다시 엽니다. 방화벽이 물으면 허용합니다(관리자 암호가 필요할 수 있음).
+- **맥과 다른 점** — Syphon은 맥 전용이라 없고, 메뉴 막대 대신 Ctrl+N(새 프로젝트), Ctrl+Shift+N(극장에서 시작), Ctrl+O(열기), Ctrl+S, Ctrl+Shift+S(내보내기), Ctrl+/(단축키)를 씁니다.
+- **맥과 파일 주고받기** — `.onesim` 파일 하나에 3D 모델까지 들어 있어 그대로 옮기면 됩니다. 입력 영상(NDI 등) 연결은 파일에 들어가지 않습니다.
+
+직접 빌드: Rust(MSVC)와 Visual Studio C++ 빌드 도구를 설치하고 `npm ci && npm run app:build`. 자동 빌드(`.github/workflows/windows.yml`)는 설치 파일을 만들어 실제 윈도우에서 설치·실행·가짜 NDI 수신까지 시험합니다.
+
 ## 입력 영상
 
-프로젝터 인스펙터의 '입력 영상'에서 프로젝터마다 다른 소스를 물립니다: 영상·이미지 파일, 화면·창 캡처, 카메라, 그리고 맥 앱에서는 NDI(실험적).
+프로젝터 인스펙터의 '입력 영상'에서 프로젝터마다 다른 소스를 물립니다: 영상·이미지 파일, 화면·창 캡처, 카메라, 그리고 맥·윈도우 앱에서는 NDI(실험적).
 '투사 화면' 모드에서 퀵 코너·거리별 밝기와 함께 보이고, '사용 영역'으로 넓은 영상 하나를 여러 프로젝터가 나눠 쓸 수 있습니다. 입력은 실행 중에만 유지됩니다.
 
-NDI는 앱에 포함하지 않고 Mac에 설치된 NDI 런타임(`/usr/local/lib/libndi.dylib`)을 실행 중에 불러옵니다. [NDI Runtime](https://ndi.link/NDIRedistV6Apple)을 설치하세요(애프터 이펙트에서 보내려면 NDI Tools도 필요). 화면 캡처는 처음 쓸 때 시스템 설정 › 개인정보 보호 및 보안 › 화면 및 시스템 오디오 녹음에서 LUMIEUM Simulation을 허용해야 하고, 앱을 업데이트하면 다시 허용해야 할 수 있습니다. NDI®는 Vizrt NDI AB의 등록 상표입니다.
+NDI는 앱에 포함하지 않고 Mac에 설치된 NDI 런타임(`/usr/local/lib/libndi.dylib`)을 실행 중에 불러옵니다(윈도우는 위 “윈도우 앱” 참고). [NDI Runtime](https://ndi.link/NDIRedistV6Apple)을 설치하세요(애프터 이펙트에서 보내려면 NDI Tools도 필요). 화면 캡처는 처음 쓸 때 시스템 설정 › 개인정보 보호 및 보안 › 화면 및 시스템 오디오 녹음에서 LUMIEUM Simulation을 허용해야 하고, 앱을 업데이트하면 다시 허용해야 할 수 있습니다. NDI®는 Vizrt NDI AB의 등록 상표입니다.
 
 ## 라이선스
 

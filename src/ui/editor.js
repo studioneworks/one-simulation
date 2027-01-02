@@ -1,6 +1,6 @@
 import { h, icon, I, fmt, fmtInt, toast, download, armed, fill, EMBED, IOS_APP } from './dom.js';
 import { GFX, GFX_ORDER } from '../scene/post.js';
-import { accept, TOUCH, STANDALONE } from '../platform.js';
+import { accept, TOUCH, STANDALONE, WIN } from '../platform.js';
 import { Engine, optics, fmtLux, fmtLen, SAMPLE_UV, QC_DEFAULT, halfGainOf } from '../scene/engine.js';
 import { MAX_PROJECTORS } from '../scene/surfaceMaterial.js';
 import { BRANDS, MODELS, SOURCES, getModel, getLens, lensesFor, shiftRange, shiftCombo, SHIFT_COMBO_WARN, clamp, allModels, setCustomModels, CUSTOM_BRAND, PIC_MODES, PIC_MODE_DEFAULT, EDGE_DEFAULT, LIGHT_LIFE_H } from '../data/projectors.js';
@@ -788,7 +788,7 @@ export async function openEditor(app, project, { readOnly = false }) {
         !ui.viewer && h('button.iconbtn', { title: '전체 보기 (F)', onclick: () => engine.frameAll() }, icon(I.frame)),
         h('button.iconbtn', { title: '스크린샷 (P) — 지금 3D 화면을 PNG로 저장', onclick: openShotMenu }, icon(I.camera)),
         !ui.viewer && h('button.iconbtn', { title: '단축키 안내 (?)', onclick: openKeys }, icon(I.help)),
-        !readOnly && !EMBED && h('button.btn', { title: DESKTOP ? '프로젝트 폴더에 지금 저장 (⌘S) · 다른 곳으로 내보내기는 ⇧⌘S' : '프로젝트와 3D 모델을 파일 하나로 저장 (Ctrl+S)', onclick: (e) => saveFile(DESKTOP && e.shiftKey) }, icon(I.save), DESKTOP ? '저장' : '파일 저장'),
+        !readOnly && !EMBED && h('button.btn', { title: DESKTOP ? `프로젝트 폴더에 지금 저장 (${WIN ? 'Ctrl+S' : '⌘S'}) · 다른 곳으로 내보내기는 ${WIN ? 'Ctrl+Shift+S' : '⇧⌘S'}` : '프로젝트와 3D 모델을 파일 하나로 저장 (Ctrl+S)', onclick: (e) => saveFile(DESKTOP && e.shiftKey) }, icon(I.save), DESKTOP ? '저장' : '파일 저장'),
         !ui.viewer && h('button.btn', { onclick: () => openReport({ project, engine, variants: variantSummaries(), stats: engine.stats || stats, scale, readOnly, onChange: save }) }, icon(I.doc), '리포트'),
         !readOnly && h('button.btn.primary', { onclick: openShare }, icon(I.share), '공유'),
         readOnly && h('button.btn', { title: ui.viewer ? '프로젝터 배치·밝기·조명까지 살펴보는 화면으로' : '무대와 영상만 크게 보는 화면으로', onclick: () => setViewer(!ui.viewer) }, ui.viewer ? '자세히 보기' : '관람 화면'),
@@ -1071,6 +1071,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     const T = ndi
       ? { title: 'NDI 소스', note: IOS_NDI
           ? '같은 와이파이·유선 네트워크의 Mac에서 보내는 NDI를 받습니다(애프터 이펙트: 환경 설정 → 비디오 미리 보기 → Mercury Transmit → NDI). 처음에는 iPadOS가 로컬 네트워크 접근 허용을 묻습니다. 보내는 Mac에는 그림을 그리는 부담이 없어집니다.'
+          : WIN ? 'NDI Tools(ndi.video/tools) 또는 NDI Runtime이 이 컴퓨터에 설치되어 있어야 합니다. 처음에 윈도우 방화벽이 물으면 허용해 주세요. 소스가 안 보이면 두 컴퓨터가 같은 네트워크인지, 방화벽이 막고 있는지 확인해 주세요.'
           : 'NDI Tools(또는 NDI Runtime)가 이 Mac에 설치되어 있어야 합니다. 처음 실행하면 macOS가 로컬 네트워크 접근 허용을 묻습니다.',
         finding: 'NDI 소스를 찾는 중…', none: '보이는 NDI 소스가 없습니다. 보내는 쪽이 같은 네트워크에 있는지 확인하고 새로 고쳐 주세요.', fail: 'NDI 소스에 연결하지 못했습니다.' }
       : { title: 'Syphon 소스', note: '같은 Mac에서 Syphon으로 내보내는 앱(Resolume, MadMapper, Millumin, 애프터 이펙트 + Syphon 플러그인 등)의 화면을 받습니다. 네트워크를 거치지 않아 NDI보다 지연이 짧습니다.',
@@ -1135,7 +1136,7 @@ export async function openEditor(app, project, { readOnly = false }) {
         navigator.mediaDevices?.getDisplayMedia && h('option', { value: '+screen' }, '+ 화면·창 캡처…'),   // 아이패드 Safari에는 화면 캡처가 없다
         h('option', { value: '+camera' }, '+ 카메라…'),
         NDI && h('option', { value: '+ndi' }, '+ NDI 소스… (실험적)'),
-        DESKTOP && h('option', { value: '+syphon' }, '+ Syphon 소스… (실험적)'))),
+        DESKTOP && !WIN && h('option', { value: '+syphon' }, '+ Syphon 소스… (실험적)'))),
       qualityField(),
       cur && h('div.qcrow.four', h('span', '사용 영역 %'),
         ...['X', 'Y', '폭', '높이'].map((t, i) => h('label', h('small', t), numInput(+(crop[i] * 100).toFixed(1), { min: i < 2 ? 0 : 2, max: 100, step: 1, onInput: (v) => setCrop(i, v), onCommit: () => drawRight() })))),
@@ -1143,7 +1144,7 @@ export async function openEditor(app, project, { readOnly = false }) {
       h('p.muted.small', cur
         ? '“투사 화면” 모드에서 보입니다. 넓은 영상 하나를 여러 프로젝터가 나눠 쓰려면 사용 영역으로 잘라 주세요. 화면비가 다르면 레터박스로 맞춥니다.'
         : p.source ? '입력은 실행 중에만 유지됩니다. 소스를 다시 골라 주세요.'
-        : '프로젝터마다 다른 영상을 넣을 수 있습니다. 맥북 화면이나 특정 창을 그대로 받아 투사 결과를 미리 봅니다.'));
+        : '프로젝터마다 다른 영상을 넣을 수 있습니다. 컴퓨터 화면이나 특정 창을 그대로 받아 투사 결과를 미리 봅니다.'));
   }
 
   // ── 퀵 코너 (4점 코너 보정) ─────────────────────────────

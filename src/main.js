@@ -5,7 +5,7 @@ import { openEditor } from './ui/editor.js';
 import { loadProject, decodeShare, openFromLibrary, importBundle, saveProject, blankProject } from './store.js';
 import { DESKTOP, desk } from './desktop.js';
 import { h, toast, EMBED } from './ui/dom.js';
-import { markPlatform, registerServiceWorker } from './platform.js';
+import { markPlatform, registerServiceWorker, WIN } from './platform.js';
 
 const app = document.getElementById('app');
 markPlatform();
@@ -85,8 +85,26 @@ window.__onesimOpenText = async (text) => {
   } catch { return false; }
 };
 
+/**
+ * 윈도우 앱: 맥의 메뉴 막대에 있는 단축키를 직접 받고, 웹뷰(Edge)가 가진 브라우저 기능은 막는다.
+ * R은 크기 조절 키라 Ctrl+R을 잘못 누르기 쉬운데, 그대로 두면 화면이 새로 고쳐져 실행 취소 기록과 입력 영상이 사라진다.
+ */
+function windowsKeys() {
+  const BROWSER = new Set(['KeyR', 'KeyF', 'KeyG', 'KeyP', 'KeyJ', 'KeyU', 'KeyH']);
+  addEventListener('keydown', (e) => {
+    if (/^(F3|F5|F7)$/.test(e.code)) { e.preventDefault(); return; }
+    if (!e.ctrlKey || e.altKey || e.metaKey) return;
+    const id = e.code === 'KeyN' ? (e.shiftKey ? 'venues' : 'new') : e.code === 'KeyO' && !e.shiftKey ? 'open' : e.code === 'Slash' ? 'keys' : null;
+    if (id) { e.preventDefault(); if (!e.repeat && !document.querySelector('.modal')) desk.menu(id); return; }
+    if (BROWSER.has(e.code)) e.preventDefault();
+  }, true);
+  // 브라우저 우클릭 메뉴(새로 고침, 뒤로)는 글자를 다루는 곳에서만
+  addEventListener('contextmenu', (e) => { if (!e.target.closest?.('input, textarea, [contenteditable]') && !String(getSelection())) e.preventDefault(); });
+}
+
 if (DESKTOP) {
   document.documentElement.classList.add('desktop');
+  if (WIN) windowsKeys();
   desk.onMenu((id) => {
     if (id === 'new') { const p = blankProject(); saveProject(p); go(`#/p/${p.id}`); }
     else if (id === 'venues') openVenuePicker();

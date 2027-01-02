@@ -135,6 +135,7 @@ fn receivers() -> &'static Mutex<HashMap<u32, Receiver>> {
     RECEIVERS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+#[cfg(not(target_os = "windows"))]
 fn candidates() -> Vec<String> {
     let mut v = Vec::new();
     for key in ["NDI_RUNTIME_DIR_V6", "NDI_RUNTIME_DIR_V5", "NDI_RUNTIME_DIR_V4"] {
@@ -191,11 +192,64 @@ fn candidates() -> Vec<String> {
     v
 }
 
+/// 윈도우: NDI Runtime·NDI Tools 설치 프로그램이 남긴 환경 변수와 기본 설치 폴더에서만 찾는다.
+/// 이름만으로 찾으면 현재 폴더에 놓인 엉뚱한 DLL이 실행될 수 있어 항상 전체 경로로 연다.
+/// 환경 변수는 앱을 다시 켜야 보이므로, 방금 설치한 경우를 위해 기본 폴더도 직접 본다.
+#[cfg(target_os = "windows")]
+fn candidates() -> Vec<String> {
+    use std::path::{Path, PathBuf};
+    const DLL: &str = "Processing.NDI.Lib.x64.dll";
+    let mut v: Vec<PathBuf> = Vec::new();
+    for key in ["NDI_RUNTIME_DIR_V6", "NDI_RUNTIME_DIR_V5", "NDI_RUNTIME_DIR_V4"] {
+        if let Some(dir) = std::env::var_os(key) {
+            v.push(Path::new(&dir).join(DLL));
+        }
+    }
+    let base = std::env::var_os("ProgramFiles").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Program Files")).join("NDI");
+    // 예: NDI\NDI 6 Runtime\v6, NDI\NDI 6 Tools\Runtime, NDI\NDI 6 SDK\Bin\x64. 버전이 높은 폴더부터, 세 단계까지만 본다
+    let mut level = vec![base];
+    for _ in 0..4 {
+        let mut next: Vec<PathBuf> = Vec::new();
+        for dir in &level {
+            let f = dir.join(DLL);
+            if f.is_file() {
+                v.push(f);
+            }
+            if let Ok(rd) = std::fs::read_dir(dir) {
+                next.extend(rd.flatten().filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false)).map(|e| e.path()).take(64));
+            }
+        }
+        next.sort();
+        next.reverse();
+        level = next;
+    }
+    v.retain(|p| p.is_absolute());
+    let mut seen = std::collections::HashSet::new();
+    v.into_iter().filter(|p| seen.insert(p.clone())).map(|p| p.to_string_lossy().into_owned()).collect()
+}
+
+#[cfg(target_os = "windows")]
+unsafe fn open_library(path: &str) -> Result<Library, libloading::Error> {
+    // 딸린 DLL은 그 DLL이 있는 폴더와 시스템 폴더에서만 찾는다
+    use libloading::os::windows::{Library as Win, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR};
+    Win::load_with_flags(path, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS).map(Library::from)
+}
+
+#[cfg(not(target_os = "windows"))]
+unsafe fn open_library(path: &str) -> Result<Library, libloading::Error> {
+    Library::new(path)
+}
+
+#[cfg(target_os = "windows")]
+const GET_RUNTIME: &str = "NDI 런타임을 찾지 못했습니다. NDI Tools(https://ndi.video/tools) 또는 NDI Runtime(https://ndi.link/NDIRedistV6)을 설치한 뒤 앱을 완전히 종료했다가 다시 열어 주세요.";
+#[cfg(not(target_os = "windows"))]
+const GET_RUNTIME: &str = "NDI 런타임을 찾지 못했습니다. NDI Tools와 NDI Runtime(https://ndi.link/NDIRedistV6Apple)을 설치한 뒤 앱을 완전히 종료했다가 다시 열어 주세요.";
+
 fn load() -> Result<Api, String> {
     // 파일은 있는데 열리지 않았을 때 원인을 보여 주려고 마지막 오류를 남긴다
     let mut last_err: Option<String> = None;
     for path in candidates() {
-        let lib = match unsafe { Library::new(&path) } {
+        let lib = match unsafe { open_library(&path) } {
             Ok(lib) => lib,
             Err(e) => {
                 if std::path::Path::new(&path).exists() {
@@ -228,7 +282,7 @@ fn load() -> Result<Api, String> {
     }
     match last_err {
         Some(e) => Err(format!("NDI 런타임을 열지 못했습니다({e}). NDI Runtime을 다시 설치한 뒤 앱을 다시 열어 주세요.")),
-        None => Err("NDI 런타임을 찾지 못했습니다. NDI Tools와 NDI Runtime(https://ndi.link/NDIRedistV6Apple)을 설치한 뒤 앱을 완전히 종료했다가 다시 열어 주세요.".into()),
+        None => Err(GET_RUNTIME.into()),
     }
 }
 
@@ -461,4 +515,30 @@ pub fn ndi_reset() -> Result<(), String> {
         r.close();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 시험용 가짜 런타임(scripts/windows/fake-ndi.rs)이 있을 때만 돌린다: cargo test -- --ignored
+    #[test]
+    #[ignore]
+    fn receives_frames_from_fake_runtime() {
+        let names = tauri::async_runtime::block_on(ndi_sources()).unwrap();
+        assert_eq!(names, vec!["TEST-PC (시험 영상)".to_string()]);
+        let id = ndi_connect(names[0].clone()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        let map = receivers().lock().unwrap();
+        let r = map.get(&id).unwrap();
+        assert!(!r.dead.load(Ordering::Relaxed));
+        let f = r.frame.lock().unwrap();
+        assert!(f.seq > 3, "seq {}", f.seq);
+        assert_eq!(f.data.len(), HEAD + 1920 * 1080 * 2);
+        assert_eq!(u32::from_le_bytes(f.data[12..16].try_into().unwrap()), Fmt::Uyvy as u32);
+        drop(f);
+        drop(map);
+        ndi_disconnect(id).unwrap();
+        assert!(receivers().lock().unwrap().is_empty());
+    }
 }

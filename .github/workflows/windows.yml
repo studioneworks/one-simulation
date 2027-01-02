@@ -1,0 +1,100 @@
+name: Build Windows app
+
+# 윈도우 앱(설치 파일 .exe)을 빌드하고, 실제 윈도우에서 설치·실행·NDI 수신(가짜 런타임)을 시험한다.
+#  - PR(앱 셸이나 윈도우 시험을 고쳤을 때만)과 직접 실행(workflow_dispatch): 릴리스는 건드리지 않고 설치 파일과 화면을 Artifacts로만 올린다
+#  - desktop.yml이 맥 릴리스를 올린 뒤 publish: true로 부르면 같은 Release에 설치 파일을 더하고
+#    latest.json에 윈도우 항목만 추가한다(맥 항목은 그대로)
+# 저장소가 공개라 윈도우 러너도 무료다.
+on:
+  workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        default: false
+  workflow_dispatch:
+  pull_request:
+    paths: ['src-tauri/**', 'scripts/windows/**', '.github/workflows/windows.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+      - run: npm ci
+      - name: Fake NDI runtime (test only, not shipped)
+        run: |
+          mkdir -p "$RUNNER_TEMP/fake-ndi"
+          rustc --edition 2021 --crate-type cdylib -C opt-level=2 -o "$RUNNER_TEMP/fake-ndi/Processing.NDI.Lib.x64.dll" scripts/windows/fake-ndi.rs
+          echo "FAKE_NDI=$(cygpath -w "$RUNNER_TEMP/fake-ndi")" >> "$GITHUB_ENV"
+      - run: npm run build:desktop
+      - name: Rust tests
+        run: NDI_RUNTIME_DIR_V6="$FAKE_NDI" cargo test --manifest-path src-tauri/Cargo.toml --lib -- --include-ignored
+      - name: Build installer
+        env:
+          # 서명 키는 릴리스를 올릴 때만 쓴다
+          TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.publish && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.publish && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+        run: |
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            npx tauri build
+          else
+            echo "::notice::시험 빌드이거나 서명 키가 없어 업데이트 서명을 만들지 않습니다."
+            unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+            npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          fi
+          mkdir -p out
+          B=src-tauri/target/release/bundle/nsis
+          cp "$B"/*-setup.exe out/One-Simulation-windows-x64-setup.exe
+          if ls "$B"/*-setup.exe.sig >/dev/null 2>&1; then cp "$B"/*-setup.exe.sig out/One-Simulation-windows-x64-setup.exe.sig; fi
+          ls -la out
+      - name: Install and try the app
+        run: |
+          npm i --no-save --no-audit --no-fund playwright-core@1
+          node scripts/windows/smoke.mjs out/One-Simulation-windows-x64-setup.exe out-test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: One-Simulation-windows
+          path: |
+            out/*
+            out-test/*
+          retention-days: 7
+      - name: Publish to release
+        if: inputs.publish && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          TAG="v$VERSION"
+          gh release upload "$TAG" out/One-Simulation-windows-x64-setup.exe --clobber
+          if [ -f out/One-Simulation-windows-x64-setup.exe.sig ] && gh release download "$TAG" -p latest.json -O latest.json; then
+            VERSION="$VERSION" node scripts/windows/add-update-entry.mjs latest.json out/One-Simulation-windows-x64-setup.exe.sig
+            gh release upload "$TAG" latest.json --clobber
+          else
+            echo "::warning::latest.json이나 서명이 없어 윈도우 앱 안 업데이트 항목은 넣지 않았습니다."
+          fi
