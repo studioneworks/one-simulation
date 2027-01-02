@@ -101,7 +101,7 @@ export function blankProject(name = '새 프로젝트') {
     id: uid(), name, created: Date.now(), updated: Date.now(), version: 1,
     objects: [{ id: uid(), type: 'ground', name: '바닥', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, size: [80, 80], visible: true }],
     projectors: [],
-    settings: { mode: 'layout', maxLux: null, target: null, devRange: 50, ambient: 0, showPoints: true, falloff: true, real: true },
+    settings: { mode: 'layout', maxLux: null, target: null, devRange: 50, ambient: 0, showPoints: true, showLux: true, falloff: true, real: true },
   };
 }
 
@@ -593,7 +593,7 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
   out.settings = {
     mode: MODES.includes(st.mode) ? st.mode : 'layout',
     maxLux: optNum(st.maxLux, 1, 1e7), maxPx: optNum(st.maxPx, 0.1, 1000), target: optNum(st.target, 1, 1e7),
-    devRange: num(st.devRange, 50, 5, 200), ambient: num(st.ambient, 0, 0, 1e6), showPoints: st.showPoints !== false, falloff: st.falloff !== false, blend: st.blend === true, showDims: st.showDims !== false, showEdges: st.showEdges !== false, showFrustum: st.showFrustum !== false,
+    devRange: num(st.devRange, 50, 5, 200), ambient: num(st.ambient, 0, 0, 1e6), showPoints: st.showPoints !== false, showLux: st.showLux !== false, falloff: st.falloff !== false, blend: st.blend === true, showDims: st.showDims !== false, showEdges: st.showEdges !== false, showFrustum: st.showFrustum !== false,
     lighting: st.lighting !== false, work: num(st.work, 100, 0, 100), exposure: num(st.exposure, 800, 50, 20000),
     real: st.real === true, refLux: num(st.refLux, 150, 10, 5000), workLux: num(st.workLux, 200, 0, 5000),
     whiteLux: num(st.whiteLux, typeof st.refLux === 'number' && st.refLux !== 150 ? num(st.refLux, WHITE_LUX, 10, 5000) : WHITE_LUX, 10, 20000), spillK: num(st.spillK, 1, 0, 20), showClip: st.showClip === true,   // 실제 밝기: 흰색 기준, 튀는 빛 보정, 잘린 곳 표시

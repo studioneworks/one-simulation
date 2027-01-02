@@ -172,6 +172,9 @@ export async function openEditor(app, project, { readOnly = false }) {
     elStageBtn.classList.toggle('on', !!ui.stage);
     const on = ui.stage ? ui.stageEdges : project.settings.showEdges !== false;
     fill(elEdges, '테두리 선 ', h('b', on ? '켬' : '끔'));
+    fill(elLux, '합계 조도 ', h('b', project.settings.showLux !== false ? '켬' : '끔'));
+    elLux.classList.toggle('on', project.settings.showLux !== false);
+    elLux.hidden = !!ui.stage;
   }
   const elChips = h('div.chips', elStageBtn, elEdges, elFull, elNav, elGfx, elFps);
   elStage.append(elChips);
@@ -182,6 +185,8 @@ export async function openEditor(app, project, { readOnly = false }) {
   elChips.append(elFall);
   const elReal = h('button.navchip.real', { title: '투사 영상·조명·작업등을 같은 조도 기준(씬 분석 패널의 흰색 기준)으로 그립니다. 끄면 영상 내용을 확인하기 위한 상대 밝기라서 프로젝터 밝기나 조명의 영향을 비교할 수 없습니다', onclick: () => toggleReal() });
   elChips.append(elReal);
+  const elLux = h('button.navchip', { title: '켜진 모든 프로젝터를 더한 조도를 투사 화면 위에 표시합니다. 겹친 곳은 합계와 프로젝터별 값이 함께 나옵니다 (무대 조명과 주변광은 빼고)', onclick: () => setSettings({ showLux: project.settings.showLux === false }, false) });
+  elChips.append(elLux);
   function toggleReal() {
     const on = !project.settings.real;
     setSettings({ real: on });
@@ -1336,6 +1341,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     elStats = h('div.stats');
     fill(elRight, 
       h('div.insp-head', h('b.title', '씬 분석')),
+      h('div.sec', h('div.sec-head', h('span', '켜진 프로젝터 조도')), elStats),
       h('div.sec', h('div.sec-head', h('span', '조도 스케일')),
         field('Absolute 최대', numInput(s.maxLux ?? '', { min: 1, step: 50, allowEmpty: true, onInput: (v) => setSettings({ maxLux: v > 0 ? v : null }, false) }), 'lx'),
         field('Deviation 목표', numInput(s.target ?? '', { min: 1, step: 50, allowEmpty: true, onInput: (v) => setSettings({ target: v > 0 ? v : null }, false) }), 'lx'),
@@ -1356,13 +1362,17 @@ export async function openEditor(app, project, { readOnly = false }) {
       h('div.sec', h('div.sec-head', h('span', '엣지 블렌딩')),
         h('label.check', h('input', { type: 'checkbox', checked: !!s.blend, disabled: readOnly, onchange: (e) => { setSettings({ blend: e.target.checked }, false); engine.invalidate(); } }), '겹친 구간에 블렌딩 적용'),
         h('p.muted.small', '배치 모드에서 두 대 이상 겹치는 구간은 빗금으로 보입니다. 블렌딩을 켜면 겹친 구간의 밝기를 영상 가장자리 쪽으로 서서히 줄여 이음매가 고르게 되고, 조도 히트맵과 수치도 블렌딩 후 값으로 바뀝니다. 끄면 겹친 만큼 그대로 더해집니다.')),
-      h('div.sec', h('div.sec-head', h('span', '프로젝터 요약')), elStats),
       h('div.sec', h('p.muted.small', '조도는 정격 광출력을 기준으로 지점마다 거리(역제곱)와 입사각, 주변부 밝기 설정을 반영한 이론값입니다. 배치·테스트 패턴 모드에서도 먼 곳과 비스듬한 면이 어둡게 보입니다. 줌·화질 모드·광원 시간 손실은 프로젝터별 설정대로 반영하지만 렌즈별 실측값이 아닌 대표값이므로 실제 설치 시 10–25% 여유를 두세요.')));
     drawSceneSummary();
   }
   function drawSceneSummary() {
     if (!stats || ui.sel || ui.ws !== 'proj') return;
+    const zones = stats.zones || [], lit = zones.some((z) => z.light > 0), dot = (id) => h('i.dot', { title: P(id)?.name, style: { background: P(id)?.color } });
     fill(elStats, 
+      zones.length > 0 && h('table.sum.zones',
+        h('tr', h('th', '비추는 프로젝터'), h('th', '합계 lx'), lit && h('th', '무대 조명 lx')),
+        zones.map((z) => h('tr', h('td', z.parts.map((x) => h('span', dot(x.id), z.parts.length > 1 ? fmtLux(x.lux) : P(x.id)?.name))), h('td', fmtLux(z.lux)), lit && h('td', lxText(z.light))))),
+      zones.length > 0 && h('p.muted.small', `같은 프로젝터가 비추는 구간마다 한가운데 한 점의 값입니다. 꺼 둔 프로젝터, 무대 조명, 주변광은 합계에 넣지 않습니다.${project.settings.blend ? ' 엣지 블렌딩을 적용한 값입니다.' : ''}`),
       project.projectors.length ? h('table.sum',
         h('tr', h('th', ''), h('th', '거리'), h('th', '화면 폭'), h('th', '평균 lx')),
         project.projectors.map((p) => {
@@ -1371,9 +1381,9 @@ export async function openEditor(app, project, { readOnly = false }) {
             h('td', h('i.dot', { style: { background: p.color } }), p.name),
             h('td', info?.center ? `${fmt(info.center.distance, 1)} m` : '–'),
             h('td', info?.center ? `${fmt(info.center.width, 1)} m` : '–'),
-            h('td', info ? fmtInt(info.avg) : '–'));
+            h('td', info ? fmtInt(info.avg) : p.visible === false ? '꺼짐' : '–'));
         }),
-        h('tr.total', h('td', '전체 (중첩 포함)'), h('td', ''), h('td', ''), h('td', fmtInt(stats.avg))))
+        h('tr.total', h('td', { title: '겹친 곳은 더한 값, 주변광 포함' }, '전체 (중첩 포함)'), h('td', ''), h('td', ''), h('td', fmtInt(stats.avg))))
       : h('p.muted', '프로젝터를 추가하면 요약이 표시됩니다.'));
   }
 

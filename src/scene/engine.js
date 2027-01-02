@@ -976,7 +976,7 @@ export class Engine {
     if (!this.project) return;
     this.scene.updateMatrixWorld(true);
     const points = new Map();
-    const all = [], dense = [];
+    const all = [], dense = [], cellsOf = new Map();
     for (const rig of this.activeRigs()) {
       const list = SAMPLE_UV.map(([u, v]) => {
         const hit = this.castImagePoint(rig, u, v);
@@ -991,7 +991,13 @@ export class Engine {
         const hit = this.castImagePoint(rig, (a + 0.5) / 7, (b + 0.5) / 7);
         if (!hit) continue;
         const lx = this.luxAt(hit.point, hit.normal);
-        dense.push([lx.total, hit.depth ** 2 * rig.o.W * rig.o.H]);   // 값과 그 표본이 덮는 넓이
+        const area = hit.depth ** 2 * rig.o.W * rig.o.H;
+        dense.push([lx.total, area]);   // 값과 그 표본이 덮는 넓이
+        if (lx.parts.length) {
+          const key = `${lx.parts.map((x) => x.id).join(' ')}|${hit.objId}`;
+          if (!cellsOf.has(key)) cellsOf.set(key, []);
+          cellsOf.get(key).push({ point: hit.point, normal: hit.normal, parts: lx.parts, area });
+        }
         cells++; if (lx.parts.length > 1) shared++;
       }
       const center = this.castImagePoint(rig, 0.5, 0.5);
@@ -1015,7 +1021,7 @@ export class Engine {
       this._updateFrustum(rig, info);
     }
     this.stats = {
-      points,
+      points, zones: this._luxZones(cellsOf),
       max: all.length ? Math.max(...all) : 0,
       peak: areaPeak(dense),
       min: all.length ? Math.min(...all) : 0,
@@ -1026,6 +1032,28 @@ export class Engine {
     this._rebuildLabels();
     this.cb.onStats?.(this.stats, this.scale);
     this.requestRender();   // 히트맵 눈금·라벨이 바뀌었으니 한 번 더 그린다
+  }
+
+  /**
+   * 켜진 프로젝터를 모두 반영한 조도. 같은 프로젝터들이 비추는 구간마다 한가운데 표본 하나를 고른다
+   * (같은 조합이 스크린과 바닥에 나뉘어 맺히면 넓은 쪽). lux: 프로젝터 합계만, 주변광과 무대 조명은 넣지 않는다.
+   */
+  _luxZones(cellsOf) {
+    const best = new Map();
+    for (const [key, cells] of cellsOf) {
+      if (cells.length < 2) continue;                       // 가장자리에 걸린 표본 하나는 구간으로 보지 않는다
+      const set = key.slice(0, key.lastIndexOf('|')), area = cells.reduce((a, c) => a + c.area, 0);
+      if (!(best.get(set)?.area >= area)) best.set(set, { area, cells });
+    }
+    const real = !!this.project.settings.real;
+    return [...best.values()].map(({ area, cells }) => {
+      const mid = cells.reduce((a, c) => a.addScaledVector(c.point, c.area / area), new THREE.Vector3());
+      const c = cells.reduce((a, b) => (b.point.distanceToSquared(mid) < a.point.distanceToSquared(mid) - 1e-6 ? b : a));
+      const n = c.normal.clone(), from = this.rigs.get(c.parts[0].id).group.getWorldPosition(new THREE.Vector3());
+      if (n.dot(from.sub(c.point)) < 0) n.negate();
+      const L = real ? this.lightAt(c.point, n) : null;
+      return { point: c.point, parts: c.parts.map((x) => ({ id: x.id, lux: x.lux })), lux: c.parts.reduce((a, x) => a + x.lux, 0), light: L && L.direct + L.spill, area };
+    }).sort((a, b) => b.parts.length - a.parts.length || b.area - a.area);
   }
 
   // ── 스크린 빛 번짐 ────────────────────────────────────
@@ -1484,13 +1512,31 @@ export class Engine {
     }
     const id = this.selection?.kind === 'projector' ? this.selection.id : null;
     const info = id && this.stats.points.get(id);
+    const list13 = info && s.showPoints && ['absolute', 'norm', 'deviation'].includes(s.mode);
+    // 켜진 모든 프로젝터의 합계 조도(13점 숫자가 나오는 동안은 겹치지 않게 뺀다)
+    if (s.showLux !== false && !list13) for (const z of this.stats.zones || []) {
+      const el = document.createElement('div'), box = document.createElement('div'), b = document.createElement('b');
+      el.className = 'lux-label';
+      b.textContent = `${z.parts.length > 1 ? '합계 ' : ''}${fmtLux(z.lux)} lx`;
+      box.append(b);
+      const row = document.createElement('span');
+      for (const x of z.parts) {
+        const i = document.createElement('i');
+        i.style.background = this.project.projectors.find((p) => p.id === x.id)?.color || '#fff';
+        row.append(i, ...(z.parts.length > 1 ? [fmtLux(x.lux)] : []));
+      }
+      if (z.parts.length > 1) box.append(row); else box.prepend(...row.childNodes);
+      el.append(box);
+      this.labelLayer.appendChild(el);
+      this.labels.push({ el, point: z.point, main: true, lux: box });
+    }
     if (!info) return;
     // 선택한 프로젝터의 화면 크기·투사 거리
     if (s.showDims !== false && info.center) {
       const c = info.center;
       add('dim-label', `<b>${fmtLen(c.width)} × ${fmtLen(c.height)} · 거리 ${fmtLen(c.distance)}</b>`, c.point);
     }
-    if (!s.showPoints || !['absolute', 'norm', 'deviation'].includes(s.mode)) return;
+    if (!list13) return;
     info.list.forEach((pt, i) => {
       if (!pt) return;
       const el = document.createElement('div');
@@ -1504,6 +1550,7 @@ export class Engine {
 
   _placeLabels(cam, rect) {
     const w = this.container.clientWidth, h = this.container.clientHeight;
+    const taken = [];   // 이미 놓은 합계 조도 글상자: 멀리서 보아 겹침이 많은 구간부터 자리를 잡는다
     for (const l of this.labels) {
       _v.copy(l.point).project(cam);
       const ok = _v.z > -1 && _v.z < 1 && Math.abs(_v.x) <= 1 && Math.abs(_v.y) <= 1 && !(rect && l.main);
@@ -1511,6 +1558,15 @@ export class Engine {
       if (!ok) continue;
       const x = rect ? rect.x + ((_v.x + 1) / 2) * rect.w : ((_v.x + 1) / 2) * w;
       const y = rect ? rect.y + ((1 - _v.y) / 2) * rect.h : ((1 - _v.y) / 2) * h;
+      if (l.lux) {
+        l.w ||= l.lux.offsetWidth; l.h ||= l.lux.offsetHeight;   // 크기는 처음 한 번만 잰다
+        const clash = (yy) => taken.some((t) => Math.abs(t.x - x) < (t.w + l.w) / 2 + 2 && Math.abs(t.y - yy) < (t.h + l.h) / 2 + 2);
+        const at = [y, y - 32, y + 32].find((yy) => !clash(yy));   // 겹치면 위아래로 조금 비키고, 그래도 겹치면 숨긴다(값은 씬 분석 표에 남는다)
+        if (at === undefined) { l.el.style.display = 'none'; continue; }
+        taken.push({ x, y: at, w: l.w, h: l.h });
+        l.el.style.transform = `translate(${x.toFixed(1)}px, ${at.toFixed(1)}px)`;
+        continue;
+      }
       l.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     }
   }
