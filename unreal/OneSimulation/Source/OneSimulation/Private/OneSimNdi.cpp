@@ -196,7 +196,10 @@ FString FOneSimNdiReceiver::Status() const
 	default: St = S(TEXT("Connecting"), TEXT("연결 중")); break;
 	}
 	if (Frames && Idle > 2.0)
+	{
 		St = FString::Printf(TEXT("%s %.0f%s"), *S(TEXT("No signal for"), TEXT("신호 없음")), Idle, *S(TEXT(" s (showing last frame)"), TEXT("초째 (마지막 화면 유지)")));
+		if (State == 2) St += S(TEXT(" · reconnecting"), TEXT(" · 다시 연결 중"));
+	}
 	return Frames ? FString::Printf(TEXT("%s · %d×%d %s · %llu %s"), *St, W, H, bFrameYuv ? TEXT("UYVY") : TEXT("BGRA"), Frames, *S(TEXT("frames"), TEXT("프레임"))) : St;
 }
 
@@ -250,6 +253,7 @@ uint32 FOneSimNdiReceiver::Run()
 	double LastVideo = FPlatformTime::Seconds();
 	double RescueGap = 6.0;
 	double StreakStart = -1.0;   // 프레임이 1초 안 간격으로 이어지기 시작한 때. 일시정지한 송출은 다시 붙을 때마다 정지 화면 1장을 보내므로, 3초 넘게 이어질 때만 간격을 6초로 되돌린다
+	FString DeadUrl;   // 프레임이 끊긴 주소. 2초 주소 확인이 이 주소로 되돌려 붙지 않게 한다
 	TArray<uint8> Back;
 	while (!bStop)
 	{
@@ -257,7 +261,10 @@ uint32 FOneSimNdiReceiver::Run()
 		{
 			Api->RestartFinder(1000);
 			if (bStop) break;
-			const FString Now = Api->UrlFor(Source);
+			// 찾기가 방금 끊긴 주소를 또 주면(맥이 유선·와이파이 두 주소로 보일 때) 주소 없이 이름만 넘겨 NDI가 닿는 주소를 고르게 한다
+			FString Now = Api->UrlFor(Source);
+			if (Now == UrlStr) { DeadUrl = UrlStr; Now.Reset(); }
+			UE_LOG(LogOneSim, Log, TEXT("NDI 다시 연결: %s → %s"), *Source, Now.IsEmpty() ? TEXT("(이름으로 찾기)") : *Now);
 			if (void* R2 = Connect(Now))
 			{
 				Api->RecvDestroy(Recv);
@@ -279,7 +286,8 @@ uint32 FOneSimNdiReceiver::Run()
 		{
 			NextUrlCheck = FPlatformTime::Seconds() + 2.0;
 			const FString Now = Api->UrlFor(Source);
-			if (!Now.IsEmpty() && Now != UrlStr)
+			// 이름으로만 붙은 동안(UrlStr 비어 있음)은 NDI가 주소를 고르게 두고 건드리지 않는다
+			if (!UrlStr.IsEmpty() && !Now.IsEmpty() && Now != UrlStr && Now != DeadUrl)
 			{
 				if (void* R2 = Connect(Now))
 				{
@@ -312,6 +320,7 @@ uint32 FOneSimNdiReceiver::Run()
 			W = FW; H = FH; bFrameYuv = bYuv; bNew = true; ++Frames;
 			State = 4; LastFrameTime = FPlatformTime::Seconds();
 			const double T = LastFrameTime;
+			DeadUrl.Reset();
 			if (StreakStart < 0.0 || T - LastVideo > 1.0) StreakStart = T;
 			if (T - StreakStart > 3.0) RescueGap = 6.0;
 			LastVideo = T;
