@@ -60,6 +60,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.publish && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.publish && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         run: |
+          # 캐시에서 되살아난 지난 버전의 설치 파일이 섞이지 않게 비운다
+          rm -rf src-tauri/target/release/bundle
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             npx tauri build
           else
