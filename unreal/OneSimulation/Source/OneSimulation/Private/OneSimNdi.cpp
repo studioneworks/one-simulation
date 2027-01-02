@@ -249,6 +249,7 @@ uint32 FOneSimNdiReceiver::Run()
 	// 언리얼을 다시 켜기 전에는 돌아오지 않았다(2027-01-02 학교 PC). 송출이 그냥 꺼진 경우도 있으니 6초부터 30초까지 간격을 늘린다
 	double LastVideo = FPlatformTime::Seconds();
 	double RescueGap = 6.0;
+	double StreakStart = -1.0;   // 프레임이 1초 안 간격으로 이어지기 시작한 때. 일시정지한 송출은 다시 붙을 때마다 정지 화면 1장을 보내므로, 3초 넘게 이어질 때만 간격을 6초로 되돌린다
 	TArray<uint8> Back;
 	while (!bStop)
 	{
@@ -265,6 +266,7 @@ uint32 FOneSimNdiReceiver::Run()
 			}
 			LastVideo = FPlatformTime::Seconds();
 			RescueGap = FMath::Min(RescueGap * 2.0, 30.0);
+			StreakStart = -1.0;
 			NextUrlCheck = FPlatformTime::Seconds() + 2.0;
 			FScopeLock L(&Lock);
 			if (State == 4) State = 2;
@@ -309,7 +311,10 @@ uint32 FOneSimNdiReceiver::Run()
 			Swap(Back, Pixels);
 			W = FW; H = FH; bFrameYuv = bYuv; bNew = true; ++Frames;
 			State = 4; LastFrameTime = FPlatformTime::Seconds();
-			LastVideo = LastFrameTime; RescueGap = 6.0;
+			const double T = LastFrameTime;
+			if (StreakStart < 0.0 || T - LastVideo > 1.0) StreakStart = T;
+			if (T - StreakStart > 3.0) RescueGap = 6.0;
+			LastVideo = T;
 		}
 		Api->RecvFreeVideo(Recv, &F);
 	}
