@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="100 100 824 824">
+  <rect id="tile" x="100" y="100" width="824" height="824" rx="184" fill="#111113"/>
+  <g id="mark" transform="translate(512 512) scale(.96714) translate(-512 -512)">
+    <!-- 빛: 렌즈에서 기울어진 스크린으로 -->
+    <path d="M330 512 778.9 282 605.1 742Z" fill="#77777d"/>
+    <!-- 스크린: 루미음 앱 공통의 기울어진 막대 -->
+    <path d="M729 266H841L655 758H543Z" fill="#fafafa"/>
+    <!-- 렌즈 -->
+    <circle cx="318" cy="512" r="106" fill="#111113"/>
+    <circle cx="318" cy="512" r="80" fill="none" stroke="#fafafa" stroke-width="52"/>
+  </g>
+</svg>
