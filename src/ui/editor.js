@@ -11,7 +11,7 @@ import { createShow } from './show.js';
 import { VENUES } from '../scene/venues.js';
 import { applyAt, dropKeys } from '../scene/show.js';
 import { MATERIALS } from '../scene/materials.js';
-import { REF_LUX, WORK_LUX } from '../scene/lights.js';
+import { WHITE_LUX, WORK_LUX, CONTRAST } from '../scene/lights.js';
 import { POSES, LOOKS } from '../scene/actor.js';
 import { SCREENS } from '../scene/screens.js';
 import { saveProject, newProjector, uid, idbPut, idbDel, encodeShare, exportBundle, requestPersistence, EXTRA_EXT, MAX_EXTRAS, MAX_VARIANTS } from '../store.js';
@@ -180,7 +180,7 @@ export async function openEditor(app, project, { readOnly = false }) {
   chipsRO?.observe(elChips);
   const elFall = h('button.navchip.fall', { title: '배치·테스트 패턴 화면에 거리와 입사각에 따른 밝기 감소를 반영합니다 (히트맵 수치는 항상 반영)', onclick: () => setSettings({ falloff: project.settings.falloff === false }) });
   elChips.append(elFall);
-  const elReal = h('button.navchip.real', { title: '투사 영상·조명·작업등을 같은 조도 기준(장면 분석 패널의 기준 밝기)으로 그립니다. 끄면 가장 밝은 곳을 흰색에 맞춘 상대 밝기로 그립니다', onclick: () => toggleReal() });
+  const elReal = h('button.navchip.real', { title: '투사 영상·조명·작업등을 같은 조도 기준(씬 분석 패널의 흰색 기준)으로 그립니다. 끄면 영상 내용을 확인하기 위한 상대 밝기라서 프로젝터 밝기나 조명의 영향을 비교할 수 없습니다', onclick: () => toggleReal() });
   elChips.append(elReal);
   function toggleReal() {
     const on = !project.settings.real;
@@ -202,7 +202,7 @@ export async function openEditor(app, project, { readOnly = false }) {
     fill(elFall, '거리 밝기 ', h('b', s.falloff === false ? '끔' : '켬'));
     elReal.hidden = !ui.stage && s.mode !== 'pattern';
     elReal.classList.toggle('on', !!s.real);
-    fill(elReal, '실제 밝기 ', h('b', s.real ? '켬' : '끔'));
+    fill(elReal, '실제 밝기 ', h('b', s.real ? '켬' : '끔 (영상 확인용)'));
     if (s.real) elFall.hidden = true;   // 실제 밝기에는 거리·각도가 이미 들어 있다
   }
   drawFall();
@@ -931,7 +931,24 @@ export async function openEditor(app, project, { readOnly = false }) {
         onCommit: () => drawRight() }), 'lx'),
       h('p.muted.small', base
         ? `조도계로 이 프로젝터만 켜고 화면 한가운데를 잰 값을 넣으세요. 지금 계산값은 약 ${fmtInt(base)} lx(보정 전)입니다. 넣은 값과의 비율(줌·화질 모드·광원 시간·렌즈 차이를 모두 합친 값)을 광출력에 곱하고, 칸을 비우면 보정을 지웁니다.`
-        : '화면 중심이 어떤 면에도 닿지 않아 측정값을 맞출 수 없습니다.'));
+        : '화면 중심이 어떤 면에도 닿지 않아 측정값을 맞출 수 없습니다.'),
+      base > 0 && field('검은 화면 (화면 중심)', numInput(p.contrast ? +(own / p.contrast).toFixed(2) : '', { min: 0, step: 0.1, allowEmpty: true, disabled: readOnly,
+        onInput: (v) => { const cur = P(p.id); if (v > 0) setProj(p.id, { contrast: Math.round(clamp(own / v, 20, 1e6)) }, false); else { delete cur.contrast; setProj(p.id, {}, false); } },
+        onCommit: () => drawRight() }), 'lx'),
+      base > 0 && h('p.muted.small', `이 프로젝터로 검은 화면을 쏘고 같은 자리를 잰 값입니다(자동 명암은 끄고). 비우면 명암비 ${fmtInt(CONTRAST)} : 1로 가정합니다.`),
+      base > 0 && spillField(p));
+  }
+  /** 조명만 켜고 잰 스크린 조도로 튀는 빛의 세기를 맞춘다. 직접 닿는 빛은 계산대로 두고 나머지를 튄 빛으로 본다 */
+  function spillField(p) {
+    const s = project.settings, L = stats?.points.get(p.id)?.center?.light;
+    if (!L || !(project.lights || []).length) return null;
+    const k = s.spillK ?? 1, raw = k > 0 ? L.spill / k : 0, known = L.direct + (s.ambient || 0);
+    return h('div',
+      field('무대 조명만 (화면 중심)', numInput(k !== 1 ? +(known + L.spill).toFixed(1) : '', { min: 0, step: 1, allowEmpty: true, disabled: readOnly || (!raw && k > 0),
+        onInput: (v) => { if (v > 0 && !raw) return; setSettings({ spillK: v > 0 ? +clamp((v - known) / raw, 0, 20).toFixed(3) : 1 }, false); },
+        onCommit: () => setTimeout(drawRight, 150) }), 'lx'),
+      h('p.muted.small', `프로젝터를 끄고 지금 씬의 조명을 켠 채 잰 값입니다. 지금 계산값은 직접 닿는 빛 ${lxText(L.direct)} lx, 튄 빛 ${lxText(raw)} lx(보정 전)입니다. 넣으면 모든 조명의 튄 빛에 같은 배율을 곱합니다${k !== 1 ? ` (지금 ×${fmt(k, 2)})` : ''}.`),
+      (k >= 20 || k === 0) && h('p.muted.small', k ? '튄 빛은 20배까지만 키웁니다. 잰 값이 이보다 크면 씬에 빠진 조명이나 벽, 바닥이 없는지 확인해 주세요.' : '잰 값이 직접 닿는 빛의 계산값보다 작아 튄 빛을 0으로 두었습니다. 조명의 방향과 밝기를 확인해 주세요.'));
   }
   function drawProjector(p) {
     const model = getModel(p.modelId), lens = getLens(model, p.lensId), range = shiftRange(model, lens);
@@ -1183,6 +1200,18 @@ export async function openEditor(app, project, { readOnly = false }) {
       ceiling && h('p.muted.small', '프로젝터를 뒤집어 다는 설치입니다. 봉은 항상 수직이고 브라켓에서 틸트를 잡습니다. 본체가 뒤집히므로 렌즈 시프트·오프셋 방향이 반대로 적용됩니다(화면이 렌즈 아래쪽으로).'));
   }
 
+  const lxText = (v) => (v > 0 && v < 10 ? fmt(v, 1) : fmtInt(v));
+  /** 흰 영상과 검은 영상이 스크린에서 얼마나 차이 나는지: (흰 화면 + 다른 빛) ÷ (검은 화면 + 다른 빛). 작업등은 뺀 공연 상태 */
+  const contrastOf = (white, black, light) => { const o = (light ? light.direct + light.spill : 0) + (project.settings.ambient || 0); return (white + o) / Math.max(black + o, 1e-4); };
+  const ratioText = (r) => `약 ${r < 10 ? fmt(r, 1) : fmtInt(r)} : 1`;
+  function realRows(c) {
+    return [
+      h('dt', '화면 중심 · 흰 영상'), h('dd', `${lxText(c.lux)} lx`),
+      h('dt', '화면 중심 · 검은 영상'), h('dd', `${lxText(c.black)} lx`),
+      h('dt', '화면 중심 · 무대 조명'), h('dd', `${lxText(c.light.direct + c.light.spill)} lx (튄 빛 ${lxText(c.light.spill)})`),
+      h('dt', '흰색 : 검은색 (작업등 제외)'), h('dd', ratioText(contrastOf(c.lux, c.black, c.light))),
+    ];
+  }
   function drawStats() {
     const s = ui.sel;
     if (!stats || s?.kind !== 'projector' || !P(s.id)) { if (!s && ui.ws === 'proj') drawSceneSummary(); return; }
@@ -1200,7 +1229,8 @@ export async function openEditor(app, project, { readOnly = false }) {
         h('dt', '화면 휘도 (약)'), h('dd', `${fmtInt((info.avg * c.gain) / Math.PI)} nit${c.gain !== 1 ? ` (게인 ${fmt(c.gain, 2)})` : ''}`),
         h('dt', '최소 / 최대'), h('dd', `${fmtInt(info.min)} / ${fmtInt(info.max)} lx`),
         h('dt', '균일도 (최소/평균)'), h('dd', info.avg ? `${fmt((info.min / info.avg) * 100, 0)}%` : '–'),
-        (project.settings.ambient || 0) > 0 && h('dt', '명암비 (주변광 기준)'), (project.settings.ambient || 0) > 0 && h('dd', `약 ${fmtInt(info.avg / project.settings.ambient)}:1`),
+        c.light && realRows(c),
+        !c.light && (project.settings.ambient || 0) > 0 && h('dt', '명암비 (주변광 기준)'), !c.light && (project.settings.ambient || 0) > 0 && h('dd', `약 ${fmtInt(info.avg / project.settings.ambient)}:1`),
         info.depthMax > 0 && h('dt', '화면 안 거리 차'), info.depthMax > 0 && h('dd', `${fmt(info.depthMax - info.depthMin, 2)} m (${fmt(info.depthMin, 1)}–${fmt(info.depthMax, 1)} m)`),
         project.projectors.length > 1 && h('dt', '다른 프로젝터와 겹침'), project.projectors.length > 1 && h('dd', `화면의 약 ${fmt(info.overlap * 100, 0)}%`))
         : h('p.muted', '화면 중심이 표면에 닿지 않습니다. 방향을 조정해 주세요.'),
@@ -1283,7 +1313,7 @@ export async function openEditor(app, project, { readOnly = false }) {
       const m = MATERIALS[key], patch = { material: key || undefined, color: undefined };
       if (m && o.type !== 'ground') patch.gain = m.gain;
       if (!key) delete O(o.id).material;
-      delete O(o.id).color;
+      delete O(o.id).color; delete O(o.id).refl;
       setObj(o.id, patch, true); engine.invalidate();
     };
     const fallback = { ground: '#5d6068', box: '#a4a7ad', plane: '#d8d8d4', model: '#9a9da3' }[o.type];
@@ -1293,6 +1323,9 @@ export async function openEditor(app, project, { readOnly = false }) {
         groups.map((g) => h('optgroup', { label: g }, Object.entries(MATERIALS).filter(([, m]) => m.group === g).map(([k, m]) => h('option', { value: k, selected: k === o.material }, m.name)))))),
       h('div.field', h('span', '색'), h('input.colorin', { type: 'color', disabled: readOnly, value: o.color || M?.color || fallback, oninput: (e) => setObj(o.id, { color: e.target.value }), onchange: () => drawRight() }),
         !readOnly && o.color ? h('button.btn.sm', { title: '재질의 원래 색으로', onclick: () => { delete O(o.id).color; setObj(o.id, {}, true); } }, '원래 색') : h('em', '')),
+      !readOnly && h('div', field('반사율 (실제 밝기)', numInput(o.refl ? +(o.refl * 100).toFixed(1) : '', { min: 0.5, max: 100, step: 1, allowEmpty: true,
+        onInput: (v) => { const cur = O(o.id); if (v > 0) setObj(o.id, { refl: +clamp(v / 100, 0.005, 1).toFixed(4) }); else { delete cur.refl; setObj(o.id, {}); } engine.invalidate(); } }), '%'),
+        h('p.muted.small', '흰 종이는 약 80, 검은 바닥은 약 5입니다. 비우면 재질이나 색에서 정합니다. 바닥을 비춘 빛과 바닥에서 되비친 빛을 조도계로 재어 나눈 값을 넣으면 가장 정확합니다.')),
       h('p.muted.small', M
         ? `투사 영상·조명 반사 약 ${Math.round(M.reflect * 100)}%${o.type !== 'ground' ? `, 스크린 게인 ${fmt(M.gain, 2)}로 맞췄습니다` : ''}. 실제 재질을 받기 전에 쓰는 눈대중 값입니다.`
         : '무대디자이너에게 재질을 받기 전이면 임시 재질을 골라 두세요. 재질마다 영상과 조명이 비치는 정도가 다릅니다.'));
@@ -1316,8 +1349,10 @@ export async function openEditor(app, project, { readOnly = false }) {
         h('label.check', h('input', { type: 'checkbox', checked: s.showFrustum !== false, onchange: (e) => { setSettings({ showFrustum: e.target.checked }, false); engine.invalidate(); } }), '프로젝터 투사 범위 선 표시')),
       h('div.sec', h('div.sec-head', h('span', '실제 밝기 보기')),
         h('label.check', h('input', { type: 'checkbox', checked: !!s.real, onchange: (e) => setSettings({ real: e.target.checked }) }), '투사 화면·무대 뷰를 실제 밝기로 그리기'),
-        field('기준 밝기', numInput(s.refLux || REF_LUX, { min: 10, max: 5000, step: 10, onInput: (v) => v >= 10 && setSettings({ refLux: v }, false) }), 'lx'),
-        h('p.muted.small', `흰 무광면이 이 조도를 받으면 화면에서 꽉 찬 흰색이 됩니다. 기본 ${REF_LUX} lx는 게인 1 스크린에서 약 ${Math.round(REF_LUX / Math.PI)} nit로, 영화관 표준 휘도(48 nit)에 해당합니다. 투사 영상·무대 조명·작업등(100% = 약 ${project.settings.workLux ?? WORK_LUX} lx, 조명 설정에서 바꿈)을 모두 이 기준으로 그리므로 광출력이 약하면 어둡게, 조명이 영상 위에 떨어지면 영상이 묻혀 보입니다. 기준의 절반보다 밝은 곳은 하얗게 잘리지 않게 부드럽게 눌러 기준의 약 8배에서 흰색이 됩니다. 기준은 자동으로 바뀌지 않으므로 프로젝터끼리의 밝기 차이가 그대로 보입니다. 조명이 밝은 장면에서 눈이 적응한 상태를 보려면 기준을 직접 높이세요.`)),
+        field('흰색 기준', numInput(s.whiteLux || WHITE_LUX, { min: 10, max: 20000, step: 10, onInput: (v) => v >= 10 && setSettings({ whiteLux: v }, false) }), 'lx'),
+        h('p.muted.small', `흰 무광면이 이 조도를 받으면 모니터의 흰색이 됩니다. 모니터의 흰색을 약 ${Math.round((s.whiteLux || WHITE_LUX) / Math.PI)} nit로 맞추고 방을 어둡게 하면 실제 휘도와 거의 같아집니다. 기준은 저절로 바뀌지 않으니, 배치안을 비교할 때는 같은 값으로 두세요.`),
+        h('label.check', h('input', { type: 'checkbox', checked: !!s.showClip, onchange: (e) => setSettings({ showClip: e.target.checked }, false) }), '기준을 넘어 하얗게 잘린 곳 표시 (분홍 빗금)'),
+        h('p.muted.small', `투사 영상, 무대 조명, 바닥과 벽에서 한 번 튄 조명, 주변광, 작업등(투사 화면에서만, 100% = 무대 바닥에서 약 ${s.workLux ?? WORK_LUX} lx)을 더한 뒤 재질의 반사율을 곱합니다. 재질 반사율과 프로젝터 명암비는 재기 전에는 가정값이므로 결과도 추정입니다. 프로젝터를 고르고 "현장 측정" 칸에 극장에서 잰 값을 넣으면 더 가까워집니다.`)),
       h('div.sec', h('div.sec-head', h('span', '엣지 블렌딩')),
         h('label.check', h('input', { type: 'checkbox', checked: !!s.blend, disabled: readOnly, onchange: (e) => { setSettings({ blend: e.target.checked }, false); engine.invalidate(); } }), '겹친 구간에 블렌딩 적용'),
         h('p.muted.small', '배치 모드에서 두 대 이상 겹치는 구간은 빗금으로 보입니다. 블렌딩을 켜면 겹친 구간의 밝기를 영상 가장자리 쪽으로 서서히 줄여 이음매가 고르게 되고, 조도 히트맵과 수치도 블렌딩 후 값으로 바뀝니다. 끄면 겹친 만큼 그대로 더해집니다.')),
@@ -1371,7 +1406,10 @@ export async function openEditor(app, project, { readOnly = false }) {
     const dens = project.settings.mode === 'density';
     fill(elTip, h('b', dens ? (hov.parts.length ? `${fmt(Math.min(...hov.parts.map((x) => x.px)), 1)} mm/px` : '–') : `${fmtInt(hov.total)} lx`),
       hov.parts.map((x) => { const p = P(x.id); return h('span', h('i.dot', { style: { background: p?.color } }), dens ? `${p?.name ?? ''} ${fmt(x.px, 1)} mm/px · ${fmt(x.dist, 1)} m · 입사각 ${fmt(x.angle, 0)}°` : `${p?.name ?? ''} ${fmtInt(x.lux)} lx · ${fmt(x.dist, 1)} m · 입사각 ${fmt(x.angle, 0)}°`); }),
-      !dens && hov.parts.length > 0 && h('span', `휘도 약 ${fmtInt((hov.total * hov.gain) / Math.PI)} nit${hov.gain !== 1 ? ` · 게인 ${fmt(hov.gain, 2)}, 정면 기준` : ''}`),
+      hov.light && h('span', `무대 조명 ${lxText(hov.light.direct + hov.light.spill)} lx (튄 빛 ${lxText(hov.light.spill)})`),
+      hov.light && hov.parts.length > 0 && h('span', `흰색 : 검은색 ${ratioText(contrastOf(hov.total - (project.settings.ambient || 0), hov.black, hov.light))} (작업등 제외)`),
+      hov.light && hov.parts.length > 0 && h('span', `흰 영상 휘도 약 ${fmtInt(hov.total * (hov.gain > 1 ? hov.gain : 1) * hov.rho / Math.PI)} nit`),
+      !dens && !hov.light && hov.parts.length > 0 && h('span', `휘도 약 ${fmtInt((hov.total * hov.gain) / Math.PI)} nit${hov.gain !== 1 ? ` · 게인 ${fmt(hov.gain, 2)}, 정면 기준` : ''}`),
       !hov.parts.length && h('span', '투사 영역 밖'));
   }
   function drawLensBar() {

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { h, icon, I, fill, toast, armed } from './dom.js';
-import { LIGHT_TYPES, MAX_LIGHTS, GOBOS, EXPOSURE, WORK_LUX, candela, kelvinToHex } from '../scene/lights.js';
+import { LIGHT_TYPES, MAX_LIGHTS, GOBOS, EXPOSURE, WORK_LUX, candela, candelaTrue, kelvinToHex } from '../scene/lights.js';
 import { newLight, uid } from '../store.js';
 import { dropKeys } from '../scene/show.js';
 
@@ -110,9 +110,9 @@ export function createLighting(c) {
 
   const elPhoto = h('p.muted.small');
   function drawPhoto(l) {
-    const cd = candela(l), d = engine.lightThrow?.(l.id);
+    const real = !!project.settings.real, cd = real ? candelaTrue(l) : candela(l), d = engine.lightThrow?.(l.id);
     const f = (v) => Math.round(v).toLocaleString('ko-KR');
-    fill(elPhoto, `중심 광도 약 ${f(cd)} cd`, d ? ` · 빛이 닿는 곳까지 ${d.toFixed(1)} m, 그곳 조도 약 ${f(cd / (d * d))} lx` : '', ` (노출 기준 ${f(project.settings.exposure || EXPOSURE)} lx)`);
+    fill(elPhoto, `중심 광도 약 ${f(cd)} cd`, d ? ` · 빛이 닿는 곳까지 ${d.toFixed(1)} m, 그곳 조도 약 ${f(cd / (d * d))} lx` : '', real ? '' : ` (노출 기준 ${f(project.settings.exposure || EXPOSURE)} lx)`);
   }
   function draw(l) {
     const t = LIGHT_TYPES[l.type];
@@ -162,14 +162,14 @@ export function createLighting(c) {
         h('label.check', h('input', { type: 'checkbox', checked: s.lighting !== false, onchange: (e) => c.setSettings({ lighting: e.target.checked }, false) }), '조명 반영'),
         c.slider('작업등 (전체 밝기)', s.work ?? 100, { min: 0, max: 100, step: 1, unit: '%', onInput: (v) => c.setSettings({ work: v }, false) }),
         c.slider('노출 (흰 면이 꽉 차는 조도)', s.exposure || EXPOSURE, { min: 100, max: 5000, step: 50, unit: 'lx', onInput: (v) => c.setSettings({ exposure: v }, false) }),
-        h('p.muted.small', '카메라 노출과 같습니다. 조명이 전부 하얗게 날아가면 올리고, 어두우면 내리세요. 조명에만 적용되고 프로젝터 화면에는 영향이 없습니다. 실제 밝기 보기에서는 노출 대신 장면 분석의 기준 밝기를 씁니다.'),
+        h('p.muted.small', '카메라 노출과 같습니다. 조명이 전부 하얗게 날아가면 올리고, 어두우면 내리세요. 조명에만 적용되고 프로젝터 화면에는 영향이 없습니다. 실제 밝기 보기에서는 노출 대신 씬 분석의 흰색 기준을 씁니다.'),
         c.slider('작업등 100%의 조도 (실제 밝기 보기)', s.workLux ?? WORK_LUX, { min: 0, max: 2000, step: 10, unit: 'lx', onInput: (v) => c.setSettings({ workLux: v }, false) }),
-        h('p.muted.small', `실제 밝기 보기에서 작업등이 흰 면에 주는 조도입니다. 기본 ${WORK_LUX} lx는 대표값이니 현장에서 작업등만 켜고 조도계로 잰 값을 넣으세요.`),
+        h('p.muted.small', `실제 밝기 보기에서 작업등이 무대 바닥에 주는 조도입니다. 세로로 선 스크린은 이보다 적게 받습니다. 기본 ${WORK_LUX} lx는 대표값이니 현장에서 작업등만 켜고 바닥에서 조도계를 위로 향해 잰 값을 넣으세요.`),
         h('p.muted.small', '작업등은 무대 전체를 고르게 밝히는 편집용 빛입니다. 낮출수록 넣은 조명만 남아 공연 상태에 가까워집니다. 무대 뷰(V)에서는 작업등이 꺼지고, 조명을 하나라도 넣으면 그 조명만으로 무대를 비춥니다.')),
       h('div.sec', h('div.sec-head', h('span', '지금 상태')),
         h('dl.spec', h('dt', '조명'), h('dd', `${n} / ${MAX_LIGHTS}대`), h('dt', '그림자 조명'), h('dd', `${shadows}대`)),
         h('p.muted.small', `조명마다 그림자 지도를 한 장씩 그립니다. 조명 ${MAX_LIGHTS}대와 프로젝터 8대를 모두 켜면 씬이 바뀔 때마다 16장을 다시 그리므로, 씬 재생이 끊기면 그림자를 몇 대 끄세요.`)),
-      h('div.sec', h('p.muted.small', '한계: 빛이 벽에 튀어 주변을 밝히는 간접광, 프리즘·아이리스, DMX 콘솔 연결은 없습니다. 광속이 빔 안에 고르게 퍼진다고 보는 계산이라 실제 기구의 배광과는 차이가 있습니다. 빛기둥은 연무를 흉내 낸 반투명 원뿔이라 물체에 가려 잘리지 않습니다.')));
+      h('div.sec', h('p.muted.small', '조명이 바닥과 벽에서 한 번 튀어 스크린을 덮는 빛은 실제 밝기 보기에서만 더합니다. 무대 장치에 가려지는 것과 두 번 이상 튀는 빛은 계산하지 않습니다. 한계: 프리즘·아이리스, DMX 콘솔 연결은 없습니다. 광속이 빔 안에 고르게 퍼진다고 보는 계산이라 실제 기구의 배광과는 차이가 있습니다. 빛기둥은 연무를 흉내 낸 반투명 원뿔이라 물체에 가려 잘리지 않습니다.')));
   }
 
   return { secLights, draw, drawSettings, duplicate, remove, setLight, get: L };

@@ -5,7 +5,7 @@ import { VENUES } from './scene/venues.js';
 import { MATERIALS } from './scene/materials.js';
 import { POSES, LOOKS } from './scene/actor.js';
 import { SCREENS } from './scene/screens.js';
-import { LIGHT_TYPES, MAX_LIGHTS, GOBOS } from './scene/lights.js';
+import { LIGHT_TYPES, MAX_LIGHTS, GOBOS, WHITE_LUX, CONTRAST } from './scene/lights.js';
 
 const INDEX_KEY = 'beamplot.index';
 const P_KEY = (id) => `beamplot.p.${id}`;
@@ -101,7 +101,7 @@ export function blankProject(name = '새 프로젝트') {
     id: uid(), name, created: Date.now(), updated: Date.now(), version: 1,
     objects: [{ id: uid(), type: 'ground', name: '바닥', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, size: [80, 80], visible: true }],
     projectors: [],
-    settings: { mode: 'layout', maxLux: null, target: null, devRange: 50, ambient: 0, showPoints: true, falloff: true },
+    settings: { mode: 'layout', maxLux: null, target: null, devRange: 50, ambient: 0, showPoints: true, falloff: true, real: true },
   };
 }
 
@@ -434,6 +434,7 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
     if (FILE_TYPES.includes(o.type)) c.modelKey = o.modelKey;
     if (o.type === 'image') c.size = vec(o.size, 2, [20, 15], 0.1, 2000);
     if (o.type !== 'ground' && typeof o.gain === 'number') c.gain = num(o.gain, 1, 0.1, 5);
+    if (typeof o.refl === 'number' && o.refl > 0) c.refl = num(o.refl, 0.5, 0.005, 1);   // 직접 넣은 반사율(0..1). 없으면 재질·색에서
     if (o.type !== 'ground' && typeof o.halfGain === 'number' && o.halfGain > 0) c.halfGain = num(o.halfGain, 30, 5, 85);   // 반게인 각도(°), 제조사 값
     if (['plane', 'box', 'model'].includes(o.type) && Object.prototype.hasOwnProperty.call(SCREENS, o.screen)) { c.screen = o.screen; if (SCREENS[o.screen].adjustable && typeof o.trans === 'number') c.trans = num(o.trans, SCREENS[o.screen].trans, 0, 0.95); }
     const col = color(o.color, null); if (col) c.color = col;
@@ -478,6 +479,7 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
       picMode: PIC_MODES[p.picMode] ? p.picMode : PIC_MODE_DEFAULT,
       hours: num(p.hours, 0, 0, 100000),
       ...(typeof p.calib === 'number' && p.calib > 0 && p.calib !== 1 ? { calib: num(p.calib, 1, 0.1, 5) } : {}),   // 현장 측정 조도에 맞춘 보정 배율
+      ...(typeof p.contrast === 'number' && p.contrast > 0 ? { contrast: num(p.contrast, CONTRAST, 20, 1e6) } : {}),   // 한 장면 안의 명암비(없으면 가정값)
       color: color(p.color, PROJECTOR_COLORS[into.length % PROJECTOR_COLORS.length]),
       visible: p.visible !== false,
     };
@@ -594,6 +596,7 @@ export function sanitizeProject(raw, { keepId = false, dropModels = false } = {}
     devRange: num(st.devRange, 50, 5, 200), ambient: num(st.ambient, 0, 0, 1e6), showPoints: st.showPoints !== false, falloff: st.falloff !== false, blend: st.blend === true, showDims: st.showDims !== false, showEdges: st.showEdges !== false, showFrustum: st.showFrustum !== false,
     lighting: st.lighting !== false, work: num(st.work, 100, 0, 100), exposure: num(st.exposure, 800, 50, 20000),
     real: st.real === true, refLux: num(st.refLux, 150, 10, 5000), workLux: num(st.workLux, 200, 0, 5000),
+    whiteLux: num(st.whiteLux, typeof st.refLux === 'number' && st.refLux !== 150 ? num(st.refLux, WHITE_LUX, 10, 5000) : WHITE_LUX, 10, 20000), spillK: num(st.spillK, 1, 0, 20), showClip: st.showClip === true,   // 실제 밝기: 흰색 기준, 튀는 빛 보정, 잘린 곳 표시
   };
   if (!out.objects.some((o) => o.type === 'ground')) out.objects.unshift({ id: uid(), type: 'ground', name: '바닥', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, size: [80, 80], visible: true });
   return out;

@@ -5,6 +5,7 @@ const CELL = `vec2(0.25, ${(1 / LIGHT_ROWS).toFixed(4)})`;
 
 export const MAX_PROJECTORS = 8;
 export const MAX_BOUNCE = 16;   // 스크린 빛 번짐 조각 수(모든 프로젝터 합)
+export const MAX_LBOUNCE = 32;  // 조명이 바닥·벽에서 튀는 빛 조각 수(모든 조명 합)
 export const MODES = { layout: 0, pattern: 1, absolute: 2, norm: 3, deviation: 4, density: 5 };
 
 const unroll = (fn) => Array.from({ length: MAX_PROJECTORS }, (_, i) => fn(i)).join('\n');
@@ -51,6 +52,10 @@ uniform float uAmbient;
 uniform float uBlend;     // 1: 겹친 구간을 화면 가장자리 거리 비율로 나눠 합이 일정하게(엣지 블렌딩)
 uniform float uFalloff;   // 1: 배치·테스트 패턴에 거리·각도 밝기 반영
 uniform vec4 uReal;       // 실제 밝기 보기: x 켬(1), y 기준 조도(lx, 흰 무광면이 꽉 찬 흰색), z 조명 배율(노출 ÷ 기준), w 작업등 100%의 조도 ÷ 기준
+uniform float uRealAmb;   // 실제 밝기: 주변광 조도 ÷ 기준
+uniform float uClip;      // 1: 기준을 넘어 하얗게 잘린 곳을 빗금으로 표시
+uniform float uPBlack[${MAX_PROJECTORS}];   // 검은 화면 밝기 ÷ 흰 화면 밝기(1 ÷ 명암비)
+uniform float uRho;       // 실제 밝기: 표면색에 곱해 실제 반사율로 만드는 배율(영상·조명·작업등이 모두 같은 반사율을 쓴다)
 uniform float uEdges;     // 1: 투사 화면 테두리 선 표시
 uniform vec4 uStage;      // 무대 뷰 조명: xyz = 객석 위쪽에서 무대를 비추는 방향(표면 → 조명), w = 무대 바닥 높이
 uniform vec3 uBase;
@@ -103,6 +108,11 @@ uniform float uBounce;                  // 세기(0이면 끔)
 uniform vec3 uBPos[${MAX_BOUNCE}];
 uniform vec4 uBNrm[${MAX_BOUNCE}];      // xyz: 빛을 내는 쪽 법선, w: 조각 넓이(m²)
 uniform vec3 uBCol[${MAX_BOUNCE}];      // 조각의 평균 화면 밝기(색)
+// 조명이 닿은 바닥·벽·배우를 작은 면광원으로 보고 스크린 등 주변에 되비치는 빛을 더한다(실제 밝기에서만, 한 번 튄 빛, 가림 계산 없음)
+uniform int uLBN;
+uniform vec3 uLBPos[${MAX_LBOUNCE}];
+uniform vec4 uLBNrm[${MAX_LBOUNCE}];    // xyz: 빛을 내는 쪽 법선, w: 조각 넓이(m²)
+uniform vec3 uLBCol[${MAX_LBOUNCE}];    // 받은 조도 × 반사율 ÷ 노출
 // 광택 면에 비치는 스크린: 프로젝터별 화면 사각형(중심, 가로·세로 반쪽 벡터, 법선)
 uniform vec4 uRC[${MAX_PROJECTORS}];    // xyz: 중심, w: 화면 밝기 배율(0이면 없음)
 uniform vec3 uRU[${MAX_PROJECTORS}];
@@ -261,6 +271,27 @@ vec3 screenBounce(vec3 P, vec3 Nr) {
   return sum;
 }
 
+/** 실제 밝기: 점 P(법선 Nr)가 영상 조각과 조명 조각에서 받는 조도(기준 조도에 대한 비). CPU의 engine.bounceAt과 같은 식 */
+vec3 realBounce(vec3 P, vec3 Nr) {
+  vec3 sum = vec3(0.0);
+  for (int i = 0; i < ${MAX_BOUNCE}; i++) {
+    if (i >= uBN) break;
+    vec3 d = uBPos[i] - P; float d2 = dot(d, d), A = uBNrm[i].w; vec3 l = d * inversesqrt(max(d2, 1e-6));
+    sum += uBCol[i] * (A * max(dot(uBNrm[i].xyz, -l), 0.0) * max(dot(Nr, l), 0.0) / (3.14159 * d2 + A));
+  }
+  vec3 ls = vec3(0.0);
+  for (int i = 0; i < ${MAX_LBOUNCE}; i++) {
+    if (i >= uLBN) break;
+    vec3 d = uLBPos[i] - P; float d2 = dot(d, d), A = uLBNrm[i].w; vec3 l = d * inversesqrt(max(d2, 1e-6));
+    ls += uLBCol[i] * (A * max(dot(uLBNrm[i].xyz, -l), 0.0) * max(dot(Nr, l), 0.0) / (3.14159 * d2 + A));
+  }
+  return sum + ls * uReal.z;
+}
+/** 고게인 스크린: 정반사 방향에서 밝고 옆에서 어둡다. L: 빛 쪽, V: 눈 쪽 */
+float gainAt(vec3 N, vec3 L, vec3 V) {
+  return uGain.x > 1.0 ? max(0.05, uGain.x * pow(max(dot(reflect(-L, N), V), 0.0), uGain.y)) : 1.0;
+}
+
 // 반사 방향이 스크린 사각형에 닿으면 그 자리의 영상을 돌려준다. 매끈한 면은 영상을 그대로, 거친 면은 조각 평균색(크게 흐린 영상)
 vec3 screenReflect(vec3 P, vec3 R, float rough) {
   vec3 sum = vec3(0.0);
@@ -331,6 +362,9 @@ void main() {
   float sumW = 0.0;
   float cover = 0.0;
   float px = 1e9;
+  bool real = uReal.x > 0.5 && (uMode == 1 || uMode == 6);
+  float blk = 0.0;      // 프로젝터의 검은 화면이 새는 빛(lx)
+  vec3 eye = normalize(cameraPosition - vWorld);
   for (int i = 0; i < ${MAX_PROJECTORS}; i++) { eArr[i] = 0.0; wArr[i] = 0.0; pArr[i] = vec3(0.0); }
 
 ${unroll((i) => `
@@ -343,11 +377,12 @@ ${unroll((i) => `
         float vis0 = visibility(uDepth[${i}], uv, clip.w, uPInfo[${i}].z, uPInfo[${i}].w);
         vec3 hq = uPWarp[${i}] * vec3(uv, 1.0);
         vec2 iuv = hq.xy / hq.z;                                                   // 코너 보정 후 영상 좌표
+        float thru = 1.0;
         float vis = vis0 * step(0.0, min(min(iuv.x, iuv.y), min(1.0 - iuv.x, 1.0 - iuv.y)));
         if (uScrimOn > 0.5) {                                                      // 샤막·천 뒤에 있으면 투과율만큼만 받는다
           vec4 sc = texture(uScrim, (vec2(${i % 4}.0, ${Math.floor(i / 4)}.0) + clamp(uv, 0.002, 0.998)) * vec2(0.25, 0.5));
           float sd = dot(sc.rgb, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0)) * uPInfo[${i}].w;
-          if (clip.w > sd + max(0.05, sd * 0.01)) vis *= sc.a;
+          if (clip.w > sd + max(0.05, sd * 0.01)) { vis *= sc.a; thru = sc.a; }
         }
         vec3 toP = uPPos[${i}] - vWorld;
         float side = dot(N, toP) * dot(N, cameraPosition - vWorld) >= 0.0 ? uScr.x : uScr.y;   // 보는 쪽이 프로젝터와 같은 편인가
@@ -358,14 +393,15 @@ ${unroll((i) => `
         float r2 = q.x * uPEdge[${i}].y + q.y * (1.0 - uPEdge[${i}].y);          // 시프트 0일 때 화면 중심 0 → 모서리 1
         float k = 1.0 - uPEdge[${i}].x;
         float fall = max(0.2, 1.0 - k * r2) / (1.0 - k / 3.0);                     // 시프트 0이면 총 광속 유지
-        float e = uPInfo[${i}].x / (uPInfo[${i}].y * clip.w * clip.w) * cosSurf / max(cosAxis, 1e-4) * fall * vis;
+        float e0 = uPInfo[${i}].x / (uPInfo[${i}].y * clip.w * clip.w) * cosSurf / max(cosAxis, 1e-4) * fall, e = e0 * vis;
         vec2 bw = min(iuv, 1.0 - iuv);
         eArr[${i}] = e;
         wArr[${i}] = max(min(bw.x, bw.y), 0.0) * vis + 1e-5 * vis;                 // 영상 가장자리까지의 거리 = 블렌딩 가중치
         pArr[${i}] = texture(uPattern, (vec2(${i % 4}.0, ${Math.floor(i / 4)}.0) + clamp(iuv, 0.001, 0.999)) * vec2(0.25, 0.5)).rgb * vis * side;
-        if (uReal.x > 0.5 && uGain.x > 1.0) {                                     // 고게인 스크린: 정반사 방향에서 밝고 옆에서 어둡다
-          float cg = max(dot(reflect(-toP / dist, N), normalize(cameraPosition - vWorld)), 0.0);
-          pArr[${i}] *= max(0.05, uGain.x * pow(cg, uGain.y));
+        if (real) {                                                                // 가림·투과율은 조도(e)에 이미 들어 있다
+          float gs = side * gainAt(N, toP / dist, eye);
+          pArr[${i}] = texture(uPattern, (vec2(${i % 4}.0, ${Math.floor(i / 4)}.0) + clamp(iuv, 0.001, 0.999)) * vec2(0.25, 0.5)).rgb * gs * (1.0 - uPBlack[${i}]);
+          blk += e0 * vis0 * thru * gs * uPBlack[${i}];                            // 코너 보정으로 비운 자리에서도 검은 화면은 샌다
         }
         sumW += wArr[${i}];
         cover += step(0.5, vis);
@@ -386,8 +422,8 @@ ${unroll((i) => `
     float e = eArr[i] * f;
     lux += e;
     float g = mix(0.8, max(0.10, pow(clamp(eArr[i] / max(uMaxLux, 1e-3), 0.0, 1.0), 0.5)), uFalloff);   // 거리·각도에 따른 상대 밝기
-    // 실제 밝기: 조도를 고정된 기준 조도로 나눈 선형 값(가장 밝은 곳에 맞추지 않으므로 광출력이 그대로 보인다)
-    pattern += pArr[i] * f * (uReal.x > 0.5 ? eArr[i] / max(uReal.y, 1e-3) : g * 1.25);
+    // 실제 밝기: 조도를 고정된 기준 조도로 나눈 값(가장 밝은 곳에 맞추지 않으므로 광출력이 그대로 보인다)
+    pattern += pArr[i] * f * (real ? eArr[i] / max(uReal.y, 1e-3) : g * 1.25);
     tint += uPColor[i] * clamp(wArr[i] * 1e5, 0.0, 1.0) * (0.25 + 0.95 * g) * mix(1.0, f, uBlend);
   }
 
@@ -402,11 +438,14 @@ ${unroll((i) => `
   if (uCut > 0.0 && mtex.a < uCut) discard;
   vec3 albedo = uBase * mix(vec3(1.0), mtex.rgb, uUseMap);
   float alpha = uOpacity * mix(1.0, mtex.a, uUseMap * step(uCut, 0.0));
-  pattern *= uReflect;
+  vec3 rho = clamp(albedo * uRho, 0.0, 1.0);
+  if (real) pattern = (pattern + blk / max(uReal.y, 1e-3)) * rho; else pattern *= uReflect;
   bool pbr = uPbr > 0.5 && (uMode < 2 || uMode == 6);
   vec3 base = albedo * shade;
   vec3 diff = albedo, F0 = vec3(0.04), V = vec3(0.0), Np = N;
-  float rough = 1.0;
+  float rough = 1.0, sunV = 1.0;
+  vec3 workS = vec3(0.0);
+  if (real && dot(Np, eye) < 0.0) Np = -Np;
   vec3 glow = vec3(0.0);   // 스크린에서 되비친 빛(번짐 + 광택 면의 반사)
   if (pbr) {
     V = normalize(cameraPosition - vWorld);
@@ -424,7 +463,9 @@ ${unroll((i) => `
     vec3 Fr = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - NoV, 5.0);
     vec3 spec = envColor(reflect(-V, Np), rough) * Fr * (0.6 + 0.4 * sun) + ggx(Np, V, L, rough, F0) * 0.7 * sun;
     base = diff * (irr + 0.72 * max(dot(Np, L), 0.0) * sun) + spec;
-    if (uBounce > 0.0 && uBN > 0) {
+    sunV = sun; workS = spec;
+    if (real) { rho *= 1.0 - 0.5 * metal; if (uBN > 0) glow = screenReflect(vWorld, reflect(-V, Np), rough) * Fr * pow(1.0 - rough, 1.5); }
+    else if (uBounce > 0.0 && uBN > 0) {
       glow = diff * screenBounce(vWorld, Np) * uBounce
            + screenReflect(vWorld, reflect(-V, Np), rough) * Fr * pow(1.0 - rough, 1.5) * min(uBounce, 1.0);   // 거친 면일수록 반사가 퍼져 약해진다
     }
@@ -443,12 +484,17 @@ ${unroll((i) => `
       if (spot <= 0.0) continue;
       float sh = uLCone[i].z > 0.5 ? lightShadow(i, vWorld) : 1.0;
       vec3 rad = uLColor[i] * spot * sh / max(d * d, 0.09);          // 역제곱 감쇠: E = I / d²
-      if (pbr) { lit += rad * (0.08 + 0.92 * max(dot(Np, l), 0.0)); litS += rad * ggx(Np, V, l, rough, F0); }
+      if (real) {
+        // 눈과 같은 쪽에서 온 빛은 반사, 반대쪽에서 온 빛은 천·샤막·리어 스크린만 비쳐 보인다
+        float nl = dot(Np, l), thr = uScr.y < 0.99 ? uScr.y : 0.0;
+        lit += rad * (nl >= 0.0 ? nl * min(uScr.x, 1.0) * gainAt(Np, l, eye) : -nl * thr);
+        if (pbr) litS += rad * ggx(Np, V, l, rough, F0);
+      } else if (pbr) { lit += rad * (0.08 + 0.92 * max(dot(Np, l), 0.0)); litS += rad * ggx(Np, V, l, rough, F0); }
       else lit += rad * (0.25 + 0.75 * abs(dot(N, l)));
     }
   }
   float amb = mix(1.0, uWork, uLit);
-  if (uReal.x > 0.5) { lit *= uReal.z; litS *= uReal.z; }   // 실제 밝기: 조명도 같은 기준 조도로
+  if (real) { lit *= uReal.z; litS *= uReal.z; }   // 실제 밝기: 조명도 같은 기준 조도로
   vec3 lightCol = diff * lit * mix(0.25, 1.0, uReflect) + lit * 0.012 + litS;
   vec3 base0 = albedo * shade;     // 측정 화면(히트맵 등)은 항상 예전 음영
   vec3 col;
@@ -459,17 +505,30 @@ ${unroll((i) => `
       float s = step(0.5, fract((vWorld.x + vWorld.y * 1.3 + vWorld.z) * 2.5));
       col = mix(col, vec3(1.0), 0.10 + 0.14 * s);
     }
+  } else if (real) {
+    // 실제 밝기: 모든 빛을 조도로 더한 뒤 반사율을 한 번만 곱한다. 작업등은 무대 바닥이 받는 조도를 1로 보고 면 방향에 따라 줄인다
+    vec3 E = vec3(uRealAmb) + lit + realBounce(vWorld, Np);
+    if (uMode == 1) {
+      float wk = uReal.w * amb / 1.05;
+      E += wk * (mix(0.20, 0.44, Np.y * 0.5 + 0.5) + 0.72 * max(dot(Np, L), 0.0) * sunV);
+      glow += workS * wk;
+    }
+    col = rho * E + pattern + litS + glow;
+    float pk = max(col.r, max(col.g, col.b));
+    if (pk > 1.0) {                                                              // 모니터로 나타낼 수 없는 밝기: 색조를 지키고 자른다
+      col /= pk;
+      if (uClip > 0.5) col = mix(col, vec3(1.0, 0.0, 0.45), 0.75 * step(0.5, fract((gl_FragCoord.x + gl_FragCoord.y) / 12.0)));
+    }
   } else if (uMode == 1) {
     // 영상이 맺힌 곳은 표면 자체의 밝기를 낮춘다(흰 막에서 영상의 어두운 부분이 회색으로 뜨지 않게)
-    if (uReal.x > 0.5) col = base * 0.85 * uReal.w * amb + lightCol + pattern + glow;   // 작업등이 영상 위에도 그대로 더해져 영상이 묻힌다
-    else col = base * mix(0.30, 0.05, min(cover, 1.0)) * amb + lightCol + pattern * (0.55 + 0.45 * shade) + glow;
+    col = base * mix(0.30, 0.05, min(cover, 1.0)) * amb + lightCol + pattern * (0.55 + 0.45 * shade) + glow;
   } else if (uMode == 6) {
     // 무대 뷰: 객석 조명을 끈 공연 상태. 표면 고유색은 거의 꺼지고 투사 영상과 무대 앞쪽 조명(배우 높이까지)만 남는다
     // 조명을 하나라도 넣었으면 기본 정면 조명 대신 그 조명만 쓴다
     float key = max(dot(N, uStage.xyz), 0.0) * (1.0 - smoothstep(2.2, 3.4, vWorld.y - uStage.w));
-    float ps = uReal.x > 0.5 ? 1.0 : 0.7 + 0.3 * shade;
+    float ps = 0.7 + 0.3 * shade;
     if (uLit > 0.5 && uLCount > 0) col = albedo * 0.015 + lightCol + pattern * ps;
-    else col = albedo * (0.02 + 0.38 * key * (uReal.x > 0.5 ? uReal.z : 1.0)) * mix(1.0, 0.12, min(cover, 1.0)) + pattern * ps;
+    else col = albedo * (0.02 + 0.38 * key) * mix(1.0, 0.12, min(cover, 1.0)) + pattern * ps;
     col += glow;
   } else if (uMode == 5) {
     col = px > 1e8 ? base0 * 0.28 : pow(turbo(px / max(uMaxPx, 1e-3)), vec3(2.2)) * (0.72 + 0.28 * shade);
@@ -485,12 +544,6 @@ ${unroll((i) => `
       float t = total / max(uMaxLux, 1e-3);
       col = pow(turbo(t), vec3(2.2)) * (0.72 + 0.28 * shade);
     }
-  }
-  if (uReal.x > 0.5 && (uMode == 1 || uMode == 6)) {
-    // 실제 밝기: 기준의 0.5배까지는 그대로, 그 위는 로그 어깨로 눌러 기준의 약 8배(150 lx 기준 1,200 lx)에서 흰색.
-    // 밝은 프로젝터도 하얗게 뭉치지 않고, 기준을 자동으로 바꾸지 않으므로 광출력 차이는 그대로 남는다
-    float pk = max(col.r, max(col.g, col.b));
-    if (pk > 0.5) col *= (0.5 + 0.12 * log(1.0 + (pk - 0.5) / 0.12)) / pk;
   }
   col = mix(col, vec3(1.0), edge * 0.35 * uEdges);
   if (pbr) col += uEmis * mix(vec3(1.0), texture(uEmisMap, muv).rgb, uUseEmis);
@@ -518,7 +571,12 @@ export function createSharedUniforms() {
     uPattern: { value: null },
     uMode: { value: 0 },
     uFalloff: { value: 1 },
-    uReal: { value: new THREE.Vector4(0, 150, 1, 1) },
+    uReal: { value: new THREE.Vector4(0, 300, 1, 1) }, uRealAmb: { value: 0 }, uClip: { value: 0 },
+    uPBlack: { value: new Array(MAX_PROJECTORS).fill(0) },
+    uLBN: { value: 0 },
+    uLBPos: { value: Array.from({ length: MAX_LBOUNCE }, () => new THREE.Vector3()) },
+    uLBNrm: { value: Array.from({ length: MAX_LBOUNCE }, () => new THREE.Vector4(0, 0, 1, 0)) },
+    uLBCol: { value: Array.from({ length: MAX_LBOUNCE }, () => new THREE.Vector3()) },
     uBlend: { value: 0 },
     uSelected: { value: -1 },
     uEdges: { value: 1 },
@@ -569,7 +627,7 @@ export function createSurfaceMaterial(shared, color = 0x8f949c, map = null, opt 
   const opacity = opt.opacity ?? 1;
   const uniforms = {
     uBase: { value: new THREE.Color(color) }, uMap: { value: map || WHITE }, uUseMap: { value: map ? 1 : 0 },
-    uReflect: { value: opt.reflect ?? 1 }, uGain: { value: new THREE.Vector2(1, 0) }, uTri: { value: opt.tri || 0 }, uCut: { value: opt.cut || 0 },
+    uReflect: { value: opt.reflect ?? 1 }, uRho: { value: 1 }, uGain: { value: new THREE.Vector2(1, 0) }, uTri: { value: opt.tri || 0 }, uCut: { value: opt.cut || 0 },
     uOpacity: { value: opacity }, uUvT: { value: uvT }, uScr: { value: new THREE.Vector2(1, 1) },
     uRough: { value: opt.rough ?? 0.8 }, uMetal: { value: opt.metal ?? 0 },
     uEmis: { value: new THREE.Color(opt.emissive ?? 0x000000) },

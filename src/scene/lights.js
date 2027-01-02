@@ -8,8 +8,9 @@ export const LIGHT_ROWS = MAX_LIGHTS / 4;
 export const LIGHT_SHADOW = 1024;   // 조명 한 대의 그림자 지도 한 변(픽셀). 16대가 4×4 한 장에 들어간다
 export const EXPOSURE = 800;        // 기본 노출: 흰 무광면이 화면에서 꽉 찬 흰색이 되는 조도(lx)
 // 실제 밝기 보기: 투사 영상·조명·작업등을 모두 같은 조도 기준으로 그린다.
-// 기준 150 lx = 흰 무광면(게인 1) 약 48 nit = 영화관 표준 휘도(SMPTE 14 fL). 어두운 극장에서 눈이 적응한 상태로 본다
-export const REF_LUX = 150;
+export const REF_LUX = 150;         // (0.19까지의 기준. 예전 파일의 refLux 값으로만 남아 있다)
+export const WHITE_LUX = 300;       // 실제 밝기: 흰 무광면이 이 조도를 받으면 화면의 흰색. 300 lx ÷ π ≈ 95 nit
+export const CONTRAST = 1500;       // 프로젝터 한 장면 안의 명암비(흰 화면 ÷ 검은 화면) 가정값. 제조사의 수백만:1은 자동 명암을 켠 값이라 쓰지 않는다
 export const WORK_LUX = 200;        // 작업등 100%일 때 흰 면이 받는 조도(lx). 리허설 작업등 대표값
 
 /** 빔 전체 각도(°)의 입체각(sr) */
@@ -17,9 +18,36 @@ export const beamSolidAngle = (angle) => 2 * Math.PI * (1 - Math.cos((Math.max(1
 /** 빔 중심 광도(cd): 디머(%)를 반영한 광속을 빔 입체각으로 나눈다 */
 export const candela = (l) => ((l.lm ?? LIGHT_TYPES[l.type]?.lm ?? 6000) * (l.intensity ?? 100) / 100) / beamSolidAngle(l.angle);
 
+/** 빔 가장자리(바깥 cos, 안쪽 cos). 셰이더와 CPU 측광이 같이 쓴다 */
+export function coneOf(l) {
+  const half = (l.angle / 2) * Math.PI / 180, outer = Math.cos(half);
+  return [outer, Math.max(outer + 0.0015, Math.cos(half * (1 - 0.92 * l.soft)))];
+}
+/** 실제 밝기용 중심 광도(cd): 부드러운 가장자리까지 더한 광속이 적힌 루멘과 같아지게 한다(candela()는 가장자리에서 줄어든 만큼 어두웠다) */
+export function candelaTrue(l) {
+  const [o, i] = coneOf(l);
+  return candela(l) / Math.max(0.2, 1 - Math.min(1, (i - o) / (1 - o)) / 2);
+}
+const srgb = (hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16) / 255);
+const linear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+/**
+ * 실제 밝기용 색 배율. 전구색·주광색 같은 "흰빛"은 색이 노래져도 적힌 루멘을 그대로 낸다.
+ * 진한 색은 필터로 보고 그 색만큼 어두워지게 둔다(실제 필터 투과율은 기종·번호마다 다르다)
+ */
+export function whiteScale(hex) {
+  const c = srgb(hex), Y = 0.2126 * linear(c[0]) + 0.7152 * linear(c[1]) + 0.0722 * linear(c[2]);
+  let d = 9;
+  for (let k = 2000; k <= 12000; k += 250) { const w = srgb(kelvinToHex(k)); d = Math.min(d, Math.hypot(c[0] - w[0], c[1] - w[1], c[2] - w[2])); }
+  const t = Math.min(1, Math.max(0, (d - 0.05) / 0.2));
+  return 1 + (1 / Math.max(Y, 0.05) - 1) * (1 - t * t * (3 - 2 * t));
+}
+
 // 고보(무늬판). 셰이더가 번호로 그린다
 export const GOBOS = { none: '없음', window: '창문', breakup: '나뭇잎 (브레이크업)', blinds: '블라인드', rays: '방사', dots: '점' };
 export const GOBO_INDEX = Object.fromEntries(Object.keys(GOBOS).map((k, i) => [k, i]));
+
+/** 고보가 통과시키는 빛의 평균 비율(셰이더 무늬를 수치로 적분한 값). 튀는 빛과 숫자 계산에 쓴다 */
+export const GOBO_PASS = { none: 1, window: 0.56, breakup: 0.49, blinds: 0.51, rays: 0.54, dots: 0.21 };
 
 /** 색온도(K) → 색 (Tanner Helland 근사, 1000–15000K) */
 export function kelvinToHex(k) {

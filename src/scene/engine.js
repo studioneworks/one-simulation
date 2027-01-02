@@ -10,7 +10,7 @@ import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
-import { MAX_PROJECTORS, MAX_BOUNCE, MODES, createSharedUniforms, createSurfaceMaterial, createPatternTexture } from './surfaceMaterial.js';
+import { MAX_PROJECTORS, MAX_BOUNCE, MAX_LBOUNCE, MODES, createSharedUniforms, createSurfaceMaterial, createPatternTexture } from './surfaceMaterial.js';
 import { buildSampleBuilding } from './sample.js';
 import { buildVenue, buildVenuePeople } from './venues.js';
 import { buildSpider, buildHang, bodyDims } from './mount.js';
@@ -22,7 +22,7 @@ import { MATERIALS, materialTexture } from './materials.js';
 import { buildActor, LOOKS } from './actor.js';
 import { loadPerson, buildPerson, buildCrowd } from './people.js';
 import { screenProps } from './screens.js';
-import { MAX_LIGHTS, LIGHT_ROWS, LIGHT_SHADOW, LIGHT_NEAR, LIGHT_FAR, EXPOSURE, REF_LUX, WORK_LUX, GOBO_INDEX, candela, buildFixture, buildBeam } from './lights.js';
+import { MAX_LIGHTS, LIGHT_ROWS, LIGHT_SHADOW, LIGHT_NEAR, LIGHT_FAR, EXPOSURE, WHITE_LUX, WORK_LUX, CONTRAST, GOBO_INDEX, GOBO_PASS, candela, candelaTrue, coneOf, whiteScale, buildFixture, buildBeam } from './lights.js';
 
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
@@ -35,6 +35,30 @@ const FRAME_MS = 1000 / 60, LIVE_FPS = 30, BOUNCE_MS = 130;
 // 아무 변화가 없으면 rAF 자체를 멈추고(잠듦) 1/4초마다 가볍게 확인만 한다. 마지막 변화 뒤 SETTLE_MS 동안은
 // 비동기로 늦게 끝나는 일(텍스처·모형 로딩 등)을 받아 주려고 1초에 한 번 확인 삼아 그린다
 const SETTLE_MS = 8000, SAFETY_MS = 1000, POLL_MS = 250;
+const lumOf = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+/** 텍스처의 평균색(선형). 재질 반사율을 무늬와 상관없이 정한 값으로 맞추고, 튀는 빛의 색을 구할 때 쓴다 */
+function texAvg(t) {
+  if (!t?.image) return null;
+  if (t.userData.avg) return t.userData.avg;
+  const avg = new THREE.Color(0.5, 0.5, 0.5);
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 16;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(t.image, 0, 0, 16, 16);
+    const d = g.getImageData(0, 0, 16, 16).data, px = new THREE.Color(); let n = 0; avg.setRGB(0, 0, 0);
+    for (let i = 0; i < d.length; i += 4) { const a = d[i + 3] / 255; if (!a) continue; px.setRGB(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255, THREE.SRGBColorSpace); avg.r += px.r * a; avg.g += px.g * a; avg.b += px.b * a; n += a; }
+    if (n) avg.multiplyScalar(1 / n); else avg.setRGB(0.5, 0.5, 0.5);
+  } catch { avg.setRGB(0.5, 0.5, 0.5); }
+  return (t.userData.avg = avg);
+}
+/** 표면의 평균 반사색(0..1). 셰이더의 rho와 같은 값(무늬는 평균으로) */
+export function rhoOf(mt) {
+  const u = mt?.uniforms; if (!u?.uRho) return new THREE.Color(0.5, 0.5, 0.5);
+  const c = u.uBase.value.clone(), a = u.uUseMap.value ? texAvg(u.uMap.value) : null;
+  if (a) c.multiply(a);
+  c.multiplyScalar(u.uRho.value * (1 - 0.5 * u.uMetal.value));
+  return c.setRGB(Math.min(1, c.r), Math.min(1, c.g), Math.min(1, c.b));
+}
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _m = new THREE.Matrix4(), _n3 = new THREE.Matrix3();
 
 /** 13점 측정 위치(화면 정규좌표, v는 위쪽이 1): 3×3 구역 중심 9점 + 모서리 4점 */
@@ -79,6 +103,17 @@ export function gainExponent(o) {
 }
 export const halfGainOf = (o) => { const n = gainExponent(o); return n > 0 ? Math.acos(0.5 ** (1 / n)) / D2R : 90; };
 
+/**
+ * 눈금용 최대값: 빛을 받은 넓이의 2%보다 작은 밝은 점(렌즈 바로 앞 막 아랫단 등)은 빼고 고른다. samples = [조도, 넓이][]
+ * 그 점 때문에 눈금이 수십 배로 뛰면 정작 봐야 할 스크린이 전부 어두운 색이 된다
+ */
+export function areaPeak(samples) {
+  const s = [...samples].sort((a, b) => b[0] - a[0]), sum = s.reduce((a, x) => a + x[1], 0);
+  let acc = 0;
+  for (const [v, w] of s) { acc += w; if (acc > sum * 0.02) return v; }
+  return s[0]?.[0] || 0;
+}
+
 export function optics(p) {
   const model = getModel(p.modelId);
   const lens = getLens(model, p.lensId);
@@ -89,7 +124,7 @@ export function optics(p) {
   const calib = p.calib > 0 ? p.calib : 1;   // 현장에서 잰 조도에 맞춘 보정(없으면 1)
   const flux = model.lumens * (p.brightness / 100) * loss.zoom * loss.mode * loss.age * calib;
   const cx = (p.shiftH / 100) * W, cy = flip * (p.shiftV / 100) * H;
-  return { model, lens, aspect, W, H, cx, cy, ax: -2 * cx / W, ay: -2 * cy / H, flux, loss, calib, warp: warpOf(p.qc), edge: (p.edge ?? EDGE_DEFAULT) / 100, wx: (aspect * aspect) / (1 + aspect * aspect) };
+  return { model, lens, aspect, W, H, cx, cy, ax: -2 * cx / W, ay: -2 * cy / H, flux, loss, calib, warp: warpOf(p.qc), black: 1 / (p.contrast > 0 ? p.contrast : CONTRAST), edge: (p.edge ?? EDGE_DEFAULT) / 100, wx: (aspect * aspect) / (1 + aspect * aspect) };
 }
 
 /**
@@ -265,7 +300,8 @@ export class Engine {
   _draw() {
     const r = this.renderer, g = GFX[this.gfx], m = this.shared.uMode.value;
     const fx = g.pbr && (m < 2 || m === 6);
-    const tone = fx ? TONE : THREE.NoToneMapping;
+    // 실제 밝기는 밝은 곳을 누르지 않는다(누르면 밝기 비율이 틀어진다)
+    const tone = fx && !this.shared.uReal.value.x ? TONE : THREE.NoToneMapping;
     if (r.toneMapping !== tone) r.toneMapping = tone;
     if (fx && g.post && this.post) {
       const w = this.container.clientWidth || 1, h = this.container.clientHeight || 1;
@@ -307,6 +343,7 @@ export class Engine {
         if (!mt.uniforms?.uScr) continue;
         mt.uniforms.uScr.value.set(sp.front, sp.back);
         mt.uniforms.uGain.value.set(o.gain ?? 1, gainExponent(o));
+        this._setRho(o, mt);
         if (mt.userData.op0 == null) mt.userData.op0 = mt.uniforms.uOpacity.value;
         const op = mt.userData.op0 * (1 - 0.85 * sp.see), blend = op < 1;
         mt.uniforms.uOpacity.value = op;
@@ -315,6 +352,21 @@ export class Engine {
     });
     if (g.userData.tri) g.traverse((m) => { if (m.isMesh) for (const mt of [].concat(m.material)) mt.uniforms.uTri.value = g.userData.tri; });
     this.invalidate();
+  }
+
+  /**
+   * 실제 밝기의 반사율 배율. 우선순위: 직접 넣은 반사율 → 임시 재질의 값 → 1 이하 게인 → 표면색 그대로.
+   * 재질에서 색을 따로 골랐으면 재질 기본색과의 밝기 차이만큼 반사율도 달라진다.
+   */
+  _setRho(o, mt) {
+    const u = mt.uniforms, M = o.material ? MATERIALS[o.material] : null, avg = u.uUseMap.value ? texAvg(u.uMap.value) : null;
+    const base = u.uBase.value.clone(); if (avg) base.multiply(avg);
+    const own = Math.max(lumOf(base), 1e-3), ownGain = typeof o.gain === 'number' && o.gain <= 1 && o.gain !== M?.gain;
+    let k = 1;
+    if (o.refl > 0) k = o.refl / own;
+    else if (ownGain) k = ['plane', 'box'].includes(o.type) ? o.gain / own : o.gain;
+    else if (M) k = M.reflect / Math.max(lumOf(new THREE.Color(M.color)) * (avg ? lumOf(avg) : 1), 1e-3);
+    u.uRho.value = k;
   }
 
   async _buildObject(o, g) {
@@ -596,7 +648,7 @@ export class Engine {
     // 렌더 타깃의 칸은 타깃 자체의 viewport로 잡는다(renderer.setViewport는 화면 배율을 곱하므로 레티나에서 칸이 어긋난다)
     const lt = this.lightTarget;
     // 칸마다 따로 지우고 그린다: 그 조명이나 표면이 움직이지 않았으면 칸을 그대로 둔다(밝기·색만 바꿀 때 그림자 지도를 다시 그리지 않음)
-    const expo = this.project.settings.exposure || EXPOSURE;
+    const expo = this.project.settings.exposure || EXPOSURE, real = !!this.project.settings.real;
     list.forEach(({ l, lamp }, i) => {
       const cam = lamp.cam;
       // 팔로우: 고른 배우(또는 오브젝트)의 가슴 높이를 계속 조준한다. 저장된 방향 값은 건드리지 않는다
@@ -620,9 +672,9 @@ export class Engine {
       sh.uLPV.value[i].multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
       lamp.group.getWorldPosition(sh.uLPos.value[i]);
       const dir = sh.uLDir.value[i].set(0, 0, -1).transformDirection(lamp.group.matrixWorld);
-      const half = (l.angle / 2) * D2R, outer = Math.cos(half);
-      sh.uLCone.value[i].set(outer, Math.max(outer + 0.0015, Math.cos(half * (1 - 0.92 * l.soft))), l.shadow ? 1 : 0, Math.tan((cam.fov / 2) * D2R) / Math.tan(half));
-      sh.uLColor.value[i].set(l.color).multiplyScalar(candela(l) / expo);
+      const half = (l.angle / 2) * D2R, [outer, inner] = coneOf(l);
+      sh.uLCone.value[i].set(outer, inner, l.shadow ? 1 : 0, Math.tan((cam.fov / 2) * D2R) / Math.tan(half));
+      sh.uLColor.value[i].set(l.color).multiplyScalar(real ? candelaTrue(l) * whiteScale(l.color) / expo : candela(l) / expo);
       const c = l.cut || [0, 0, 0, 0], open = (v) => (v > 0 ? 1 - 2 * v : 9);     // 0이면 그 변은 자르지 않는다
       sh.uLCut.value[i].set(-open(c[0]), open(c[1]), -open(c[2]), open(c[3]));
       sh.uLGobo.value[i].set(GOBO_INDEX[l.gobo] || 0, (l.goboRot || 0) * D2R, l.soft, 0);
@@ -641,6 +693,64 @@ export class Engine {
     if (lt) { lt.scissorTest = false; lt.viewport.set(0, 0, LIGHT_SHADOW * 4, LIGHT_SHADOW * LIGHT_ROWS); }
     sh.uLCount.value = list.length;
     sh.uLShadow.value = this.lightTarget ? this.lightTarget.depthTexture : sh._blankDepth;
+    this._updateSpill(list, expo);
+  }
+
+  /**
+   * 조명이 바닥·벽·배우에서 튀는 빛: 빔마다 몇 가닥을 쏘아 닿은 자리를 작은 면광원으로 둔다(실제 밝기에서만).
+   * 조명이나 표면이 바뀔 때만 다시 구하고, 가려짐과 두 번 이상 튄 빛은 계산하지 않는다.
+   */
+  _updateSpill(list = this.activeLamps(), expo = this.project.settings.exposure || EXPOSURE) {
+    const sh = this.shared; let n = 0;
+    if (this.project.settings.real && this.project.settings.lighting !== false && list.length) {
+      const N = Math.min(8, Math.floor(MAX_LBOUNCE / list.length)), dir = new THREE.Vector3(), nrm = new THREE.Vector3();
+      list.forEach(({ l, lamp }, i) => {
+        const from = sh.uLPos.value[i], [outer, inner] = coneOf(l), om = 2 * Math.PI * (1 - outer), tan = Math.tan((l.angle / 2) * D2R);
+        const c = sh.uLCut.value[i], lc = sh.uLColor.value[i], pass = GOBO_PASS[l.gobo] ?? 1;
+        for (let k = 0; k < N; k++) {
+          const cs = 1 - (1 - outer) * (k + 0.5) / N, sn = Math.sqrt(1 - cs * cs), ph = k * 2.39996 + i;   // 같은 입체각으로 나눈 나선
+          const x = sn * Math.cos(ph), y = sn * Math.sin(ph), px = x / cs / tan, py = y / cs / tan;
+          if (px < c.x || px > c.y || py < c.z || py > c.w) continue;
+          const h = this._hit(from, dir.set(x, y, -cs).transformDirection(lamp.group.matrixWorld).clone(), LIGHT_FAR);
+          if (!h) continue;
+          nrm.copy(h.face.normal).applyNormalMatrix(_n3.getNormalMatrix(h.object.matrixWorld)).normalize();
+          if (nrm.dot(dir) > 0) nrm.negate();
+          const ci = -nrm.dot(dir); if (ci < 0.02) continue;
+          const d2 = h.distance ** 2, rho = rhoOf([].concat(h.object.material)[0]);
+          const E = smooth(outer, inner, cs) * pass * ci / d2;                     // × uLColor = 그 자리의 조도 ÷ 노출
+          sh.uLBPos.value[n].copy(h.point).addScaledVector(nrm, 0.02);
+          sh.uLBNrm.value[n].set(nrm.x, nrm.y, nrm.z, (om / N) * d2 / ci);
+          sh.uLBCol.value[n].set(E * lc.r * rho.r, E * lc.g * rho.g, E * lc.b * rho.b);
+          n++;
+        }
+      });
+      const k = this.project.settings.spillK ?? 1;
+      if (k !== 1) for (let i = 0; i < n; i++) sh.uLBCol.value[i].multiplyScalar(k);
+    }
+    sh.uLBN.value = n;
+  }
+
+  /** 한 점이 무대 조명에서 받는 조도(lx): 직접 닿는 빛과 한 번 튄 빛. 셰이더와 같은 식(고보는 평균 투과율로) */
+  lightAt(point, normal) {
+    let direct = 0, spill = 0;
+    const s = this.project.settings, sh = this.shared, expo = s.exposure || EXPOSURE;
+    if (s.lighting === false) return { direct, spill };
+    for (const { l, lamp } of this.activeLamps()) {
+      const from = lamp.group.getWorldPosition(new THREE.Vector3()), toL = from.clone().sub(point), d = toL.length(); toL.divideScalar(d);
+      const nl = normal.dot(toL); if (nl <= 0) continue;
+      const loc = point.clone().applyMatrix4(_m.copy(lamp.group.matrixWorld).invert()), [outer, inner] = coneOf(l);
+      const spot = smooth(outer, inner, -loc.z / d); if (spot <= 0) continue;
+      const tan = Math.tan((l.angle / 2) * D2R), px = loc.x / -loc.z / tan, py = loc.y / -loc.z / tan, c = l.cut || [0, 0, 0, 0], op = (v) => (v > 0 ? 1 - 2 * v : 9);
+      if (px < -op(c[0]) || px > op(c[1]) || py < -op(c[2]) || py > op(c[3])) continue;
+      if (l.shadow && this._hit(point.clone().addScaledVector(toL, 0.03), toL.clone(), d - 0.06)) continue;
+      direct += candelaTrue(l) * lumOf(new THREE.Color(l.color)) * whiteScale(l.color) * (GOBO_PASS[l.gobo] ?? 1) * spot * nl / (d * d);
+    }
+    for (let i = 0; i < sh.uLBN.value; i++) {
+      const q = sh.uLBNrm.value[i], v = sh.uLBPos.value[i].clone().sub(point), d2 = v.lengthSq(); v.normalize();
+      const cs = Math.max(0, -(q.x * v.x + q.y * v.y + q.z * v.z)), cr = Math.max(0, normal.dot(v)), c = sh.uLBCol.value[i];
+      spill += (0.2126 * c.x + 0.7152 * c.y + 0.0722 * c.z) * expo * q.w * cs * cr / (Math.PI * d2 + q.w);
+    }
+    return { direct, spill };
   }
 
   /** 작업등 그림자 지도(사실적 화면에서만). 표면 전체를 덮는 직교 카메라로 한 장 그린다 */
@@ -684,7 +794,12 @@ export class Engine {
     this.shared.uEdges.value = (this.stage ? this.stage.edges : s.showEdges !== false) ? 1 : 0;
     this.scene.background.set(this.stage ? 0x000000 : 0x15171b);
     this.shared.uFalloff.value = s.falloff === false ? 0 : 1;
-    const ref = s.refLux || REF_LUX;
+    const ref = s.whiteLux || WHITE_LUX;
+    const lk = `${!!s.real}|${s.exposure}|${s.lighting !== false}|${s.spillK ?? 1}`;   // 조명 유니폼(색 배율·튀는 빛)이 기대는 값
+    if (this._realKey !== undefined && lk !== this._realKey) { this._realKey = lk; this.invalidate(); }
+    this._realKey = lk;
+    this.shared.uRealAmb.value = (s.ambient || 0) / ref;
+    this.shared.uClip.value = s.showClip ? 1 : 0;
     this.shared.uReal.value.set(s.real ? 1 : 0, ref, (s.exposure || EXPOSURE) / ref, (s.workLux ?? WORK_LUX) / ref);
     this.shared.uBlend.value = s.blend ? 1 : 0;
     this.shared.uBounce.value = 1;
@@ -697,7 +812,7 @@ export class Engine {
 
   _applyScale() {
     const s = this.project.settings, st = this.stats;
-    const peak = Math.max(st.peak || 0, st.max);
+    const peak = st.peak || st.max;
     const autoMax = niceCeil(Math.max(peak * 1.05, 10));
     this.scale = {
       max: s.mode === 'norm' ? Math.max(peak, 1) : (s.maxLux || autoMax),
@@ -803,7 +918,7 @@ export class Engine {
   }
 
   /** 월드 좌표 한 점의 조도(lx). parts: 프로젝터별 기여 */
-  luxAt(point, normal) {
+  luxAt(point, normal, blend = this.project.settings.blend) {
     const parts = [];
     let total = 0;
     for (const rig of this.activeRigs()) {
@@ -828,12 +943,17 @@ export class Engine {
       parts.push({ id: rig.id, px: (o.W * z * 1000) / o.model.res[0] / Math.max(cosSurf, 0.2), lux: e, dist, angle: Math.acos(Math.min(1, cosSurf)) / D2R, w: Math.max(0, Math.min(iu, 1 - iu, iv, 1 - iv)) + 1e-5 });
     }
     // 엣지 블렌딩: 겹친 프로젝터끼리 영상 가장자리 거리 비율로 밝기를 나눈다(셰이더와 같은 식)
-    if (this.project.settings.blend && parts.length > 1) {
+    if (blend && parts.length > 1) {
       const sum = parts.reduce((a, x) => a + x.w, 0);
       for (const x of parts) x.lux *= x.w / sum;
     }
     for (const x of parts) total += x.lux;
     return { total: total + (this.project.settings.ambient || 0), parts };
+  }
+
+  /** 모든 프로젝터가 검은 화면을 쏠 때 새는 빛(lx). 블렌딩으로는 줄지 않는다 */
+  blackAt(point, normal) {
+    return this.luxAt(point, normal, false).parts.reduce((a, x) => a + x.lux * (this.rigs.get(x.id)?.o.black || 0), 0);
   }
 
   rayFor(rig, u, v) {
@@ -849,7 +969,7 @@ export class Engine {
     const h = this._hit(origin, dir);
     if (!h) return null;
     const normal = h.face.normal.clone().applyNormalMatrix(_n3.getNormalMatrix(h.object.matrixWorld)).normalize();
-    return { point: h.point.clone(), normal, objId: h.object.userData.objId, distance: h.distance, depth: -_v.copy(h.point).applyMatrix4(_m.copy(rig.group.matrixWorld).invert()).z };
+    return { point: h.point.clone(), normal, mat: h.object.material, objId: h.object.userData.objId, distance: h.distance, depth: -_v.copy(h.point).applyMatrix4(_m.copy(rig.group.matrixWorld).invert()).z };
   }
 
   _computeStats() {
@@ -871,17 +991,18 @@ export class Engine {
         const hit = this.castImagePoint(rig, (a + 0.5) / 7, (b + 0.5) / 7);
         if (!hit) continue;
         const lx = this.luxAt(hit.point, hit.normal);
-        dense.push(lx.total);
+        dense.push([lx.total, hit.depth ** 2 * rig.o.W * rig.o.H]);   // 값과 그 표본이 덮는 넓이
         cells++; if (lx.parts.length > 1) shared++;
       }
       const center = this.castImagePoint(rig, 0.5, 0.5);
       const o = rig.o;
+      if (center && center.normal.dot(rig.group.getWorldPosition(new THREE.Vector3()).sub(center.point)) < 0) center.normal.negate();
       const info = { list, center: null, overlap: cells ? shared / cells : 0 };
       if (center) {
         // 중심 광선이 닿는 지점의 광축 방향 깊이 기준 화면 크기
         const local = center.point.clone().applyMatrix4(_m.copy(rig.group.matrixWorld).invert());
         const depth = -local.z;
-        info.center = { gain: this.project.objects.find((x) => x.id === center.objId)?.gain ?? 1, point: center.point, distance: center.distance, depth, width: o.W * depth, height: o.H * depth, pxMm: (o.W * depth * 1000) / o.model.res[0] };
+        info.center = { lux: this.luxAt(center.point, center.normal).total - (this.project.settings.ambient || 0), gain: this.project.objects.find((x) => x.id === center.objId)?.gain ?? 1, light: this.project.settings.real ? this.lightAt(center.point, center.normal) : null, black: this.blackAt(center.point, center.normal), rho: lumOf(rhoOf([].concat(center.mat)[0])), point: center.point, distance: center.distance, depth, width: o.W * depth, height: o.H * depth, pxMm: (o.W * depth * 1000) / o.model.res[0] };
       }
       const vals = list.filter(Boolean).map((x) => x.lux);
       info.avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
@@ -896,7 +1017,7 @@ export class Engine {
     this.stats = {
       points,
       max: all.length ? Math.max(...all) : 0,
-      peak: dense.length ? Math.max(...dense) : 0,
+      peak: areaPeak(dense),
       min: all.length ? Math.min(...all) : 0,
       avg: all.length ? all.reduce((a, b) => a + b, 0) / all.length : 0,
     };
@@ -917,7 +1038,7 @@ export class Engine {
     const per = rigs.length ? Math.floor(MAX_BOUNCE / rigs.length) : 0;
     const [gx, gy] = per >= 8 ? [4, 2] : per >= 4 ? [2, 2] : per >= 2 ? [2, 1] : [1, 1];
     const fallOn = this.project?.settings.falloff !== false, maxLux = Math.max(this.scale?.max || 1, 1e-3);
-    const real = !!this.project?.settings.real, ref = this.project?.settings.refLux || REF_LUX;
+    const real = !!this.project?.settings.real, ref = this.project?.settings.whiteLux || WHITE_LUX;
     const patches = [];
     const cast = (rig, u, v) => {
       let pu = u, pv = v;
@@ -935,7 +1056,7 @@ export class Engine {
       const o = rig.o, inv = _m.copy(rig.group.matrixWorld).invert().clone();
       let gSum = 0, gN = 0, emitN = null;
       for (let b = 0; b < gy; b++) for (let a = 0; a < gx; a++) {
-        const slot = { rig: ri, cell: [a, b], grid: [gx, gy], area: 0, pos: new THREE.Vector3(), nrm: new THREE.Vector3(0, 0, 1), k: 0 };
+        const slot = { rig: ri, cell: [a, b], grid: [gx, gy], area: 0, rho: null, pos: new THREE.Vector3(), nrm: new THREE.Vector3(0, 0, 1), k: 0 };
         patches[base + a + b * gx] = slot;
         const c = cast(rig, (a + 0.5) / gx, (b + 0.5) / gy);
         if (!c) continue;
@@ -954,8 +1075,9 @@ export class Engine {
         slot.area = (o.W * depth / gx) * (o.H * depth / gy) / cosS;
         slot.pos.copy(c.point).addScaledVector(n, 0.02);
         slot.nrm.copy(n);
-        slot.k = g * 1.25 * reflect * side * (lx > 0 ? 1 : 0);
-        gSum += slot.k; gN++;
+        slot.k = g * 1.25 * (real ? 1 : reflect) * side * (lx > 0 ? 1 : 0);
+        if (real) slot.rho = rhoOf([].concat(c.h.object.material)[0]);
+        gSum += slot.k * (slot.rho ? lumOf(slot.rho) : 1); gN++;
         emitN ||= n;
       }
       // 광택 면 반사용 화면 사각형: 화면 한가운데가 닿은 평면 위에서 영상 네 귀퉁이를 구한다(영상이 스크린 밖으로 넘친 부분도 같은 평면에 있다고 본다)
@@ -1033,7 +1155,8 @@ export class Engine {
       let R = 0, G = 0, Bl = 0;
       for (let y = y0; y < y0 + hh; y++) for (let x = x0; x < x0 + w; x++) { const i = (y * B * 4 + x) * 4; R += buf[i]; G += buf[i + 1]; Bl += buf[i + 2]; }
       const k = p.k / (255 * w * hh);
-      col[n].lerp(_v.set(R * k, G * k, Bl * k), ease);
+      if (p.rho) _v.set(R * k * p.rho.r, G * k * p.rho.g, Bl * k * p.rho.b); else _v.set(R * k, G * k, Bl * k);
+      col[n].lerp(_v, ease);
     });
   }
 
@@ -1185,14 +1308,19 @@ export class Engine {
   _hoverAt(e, p) {
     if (this.stage) return this.cb.onHover?.(null);
     const mode = this.project?.settings.mode;
-    if (this.lens.expanded || !['absolute', 'norm', 'deviation', 'density'].includes(mode)) return this.cb.onHover?.(null);
+    if (this.lens.expanded || !(!['absolute', 'norm', 'deviation', 'density'].includes(mode) && !(mode === 'pattern' && this.project.settings.real))) return this.cb.onHover?.(null);
     const rc = this.raycaster;
     rc.setFromCamera(p, this.camera);
     rc.near = 0.05; rc.far = 2000;
     const h = rc.intersectObject(this.surfaceRoot, true).find((x) => isShown(x.object));
     if (!h) return this.cb.onHover?.(null);
     const normal = h.face.normal.clone().applyNormalMatrix(_n3.getNormalMatrix(h.object.matrixWorld)).normalize();
-    const lux = this.luxAt(h.point, normal);
+    const lux = this.luxAt(h.point, normal), real = mode === 'pattern';
+    if (real) {
+      if (normal.dot(rc.ray.direction) > 0) normal.negate();
+      lux.light = this.lightAt(h.point, normal); lux.black = this.blackAt(h.point, normal);
+      lux.rho = lumOf(rhoOf([].concat(h.object.material)[0]));
+    }
     const r = this.renderer.domElement.getBoundingClientRect();
     this.cb.onHover?.({ x: e.clientX - r.left, y: e.clientY - r.top, gain: this.project.objects.find((x) => x.id === h.object.userData.objId)?.gain ?? 1, ...lux });
   }
@@ -1471,6 +1599,7 @@ export class Engine {
       rig.group.getWorldPosition(sh.uPPos.value[i]);
       sh.uPInfo.value[i].set(rig.o.flux, rig.o.W * rig.o.H, NEAR, FAR);
       sh.uPEdge.value[i].set(rig.o.edge, rig.o.wx, rig.o.ax, rig.o.ay);
+      sh.uPBlack.value[i] = rig.o.black;
       sh.uPPx.value[i] = (rig.o.W * 1000) / rig.o.model.res[0];
       if (rig.o.warp) sh.uPWarp.value[i].copy(rig.o.warp.inv); else sh.uPWarp.value[i].identity();
       sh.uPColor.value[i].set(this.project.projectors.find((p) => p.id === rig.id).color);
@@ -1570,7 +1699,7 @@ export class Engine {
       if (liveNew) { this._liveSig = sig; this._liveAt = now; }
     }
     if (this.atlasDirty || liveNew) { this._updateAtlas(); this._bounceWant = true; draw = true; }
-    if (this._bounceWant && GFX[this.gfx]?.pbr && now - (this._bounceAt || 0) >= BOUNCE_MS) this._readBounce(now);
+    if (this._bounceWant && (GFX[this.gfx]?.pbr || this.shared.uReal.value.x) && now - (this._bounceAt || 0) >= BOUNCE_MS) this._readBounce(now);
     const sel = this.selection?.kind === 'projector' ? (this.activeIds || []).indexOf(this.selection.id) : -1;
     if (this.shared.uSelected.value !== sel) { this.shared.uSelected.value = sel; draw = true; }
     // 카메라가 코드로 옮겨진 경우(시점 불러오기·맞추기 등)도 잡는다
