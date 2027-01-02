@@ -90,15 +90,56 @@ const measure = (w, h) => page.evaluate(async ([w, h]) => {
   const s = (performance.now() - t) / 1000;
   await call('ndi_disconnect', { id });
   await call('ndi_quality', { maxW: 1920, maxH: 1080 });
-  return { fps: +(full.length / s).toFixed(1), MBps: +(bytes / s / 1e6).toFixed(0), frameMs: mid(full), worstMs: +Math.max(0, ...full).toFixed(0), emptyMs: mid(empty) };
+  return { fps: +(full.length / s).toFixed(1), MBps: +(bytes / s / 1e6).toFixed(0), frameMs: mid(full), worstMs: +Math.max(0, ...full).toFixed(0), emptyMs: empty.length ? mid(empty) : null };
 }, [w, h]);
+
+/** 앱이 실제로 쓰는 길: 공유 메모리. 프레임마다 픽셀을 전부 한 번 읽어 보고(복사), 내용이 가짜 영상과 맞는지도 본다 */
+const measureShared = () => page.evaluate(async () => {
+  const call = window.__TAURI__.core.invoke, view = window.chrome.webview, mid = (a) => +(a.sort((x, y) => x - y)[a.length >> 1] ?? 0).toFixed(1);
+  const id = await call('ndi_connect', { name: (await call('ndi_sources'))[0] });
+  let buf = null, seq = 0, opened = 0, wrong = 0, copy = null;
+  const full = [], empty = [], token = 900001;
+  const open = async (bytes) => {
+    const got = new Promise((ok, no) => {
+      view.addEventListener('sharedbufferreceived', function on(e) { if (e.additionalData?.ndi !== token) return; view.removeEventListener('sharedbufferreceived', on); ok(e.getBuffer()); });
+      setTimeout(() => no(new Error('버퍼가 오지 않음')), 5000);
+    });
+    await call('ndi_shared_open', { id, bytes, token }); buf = await got; opened++;
+  };
+  let t = performance.now();
+  const run = async (ms) => {
+    full.length = empty.length = 0; t = performance.now();
+    while (performance.now() - t < ms) {
+      const a = performance.now();
+      const [w, h, s, fmt, at, need] = await call('ndi_shared_frame', { id, since: seq });
+      if (need) { await open(need); continue; }
+      seq = s;
+      if (!w) { empty.push(performance.now() - a); await new Promise((r) => setTimeout(r, 1)); continue; }
+      const px = new Uint8Array(buf, at, w * h * 2);
+      if (copy?.length !== px.length) copy = new Uint8Array(px.length);
+      copy.set(px);
+      full.push(performance.now() - a);
+      // 가짜 영상: 색차는 128, 밝기는 60 또는 235, 막대는 폭 120
+      let bar = 0;
+      for (let x = 0; x < w; x++) { const y = copy[x * 2 + 1]; if (copy[x * 2] !== 128 || (y !== 60 && y !== 235)) { bar = -1; break; } if (y === 235) bar++; }
+      if (w !== 1920 || h !== 1080 || fmt !== 1 || bar < 1 || bar > 120) wrong++;
+    }
+  };
+  await run(500); await run(4000);
+  const s = (performance.now() - t) / 1000;
+  await call('ndi_shared_close', { id }); await call('ndi_disconnect', { id }); view.releaseBuffer(buf);
+  return { fps: +(full.length / s).toFixed(1), frameMs: mid(full), worstMs: +Math.max(0, ...full).toFixed(0), emptyMs: empty.length ? mid(empty) : null, opened, wrong };
+});
 
 // 2-1. 3D가 없는 홈 화면에서 전달 속도만. 맥보다 느릴 수 있는 곳이라 여기가 기준이다
 const openedHash = await page.evaluate(() => { const was = location.hash; location.hash = '#/'; return was; });
 ok('홈 화면으로 이동', await until(() => page.evaluate(() => !document.querySelector('canvas')), 20000));
 await sleep(1500);
 const home1080 = await measure(1920, 1080);
-ok('NDI 1080p 전달 속도(3D 없이, 30fps 이상)', home1080.fps >= 30, JSON.stringify(home1080));
+ok('참고: 1080p 일반 방식(예전)', true, JSON.stringify(home1080));
+const shared1080 = await measureShared().catch((e) => ({ fps: 0, error: String(e).slice(0, 400) }));
+ok('NDI 1080p 공유 메모리 전달(3D 없이, 30fps 이상)', shared1080.fps >= 30, JSON.stringify(shared1080));
+ok('공유 메모리로 받은 그림이 맞음', shared1080.opened === 1 && shared1080.wrong === 0);
 ok('참고: 720p 전달', true, JSON.stringify(await measure(1280, 720)));
 await page.evaluate((h) => { location.hash = h; }, openedHash);
 ok('편집 화면으로 돌아옴', await until(inEditor, 60000));
@@ -109,8 +150,9 @@ ok('WebGL2', gl, gl);
 for (const [name, v] of Object.entries(await tryEditor(page, { shot: (n) => shot(page, n) }))) ok(name, v.pass, v.info);
 
 // 4. 편집 화면에서의 전달 속도. 러너는 그래픽 카드가 없어 3D를 CPU로 그리느라 느리므로 기록만 한다
-const inEd = await measure(1920, 1080);
+const inEd = await measureShared().catch((e) => ({ error: String(e).slice(0, 400) }));
 ok('참고: 편집 화면(3D를 CPU로 그리는 중) 전달', true, JSON.stringify(inEd));
+ok('앱도 공유 메모리를 씀', !logs.some((l) => l.includes('공유 메모리를 쓸 수 없어')));
 
 // 5. 앱이 켜진 채로 다른 파일을 더블클릭: 창이 늘지 않고 그 파일이 열린다
 const before = await page.evaluate(() => location.hash);

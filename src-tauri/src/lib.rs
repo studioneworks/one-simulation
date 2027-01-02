@@ -3,6 +3,8 @@
 //! 웹뷰에는 파일 시스템 권한을 주지 않고, 아래 명령으로만 그 폴더를 읽고 쓴다.
 
 mod ndi;
+#[cfg(target_os = "windows")]
+mod ndi_shared;
 mod syphon;
 
 use std::{
@@ -841,6 +843,12 @@ pub fn run() {
             ndi::ndi_quality,
             ndi::ndi_disconnect,
             ndi::ndi_reset,
+            #[cfg(target_os = "windows")]
+            ndi_shared::ndi_shared_open,
+            #[cfg(target_os = "windows")]
+            ndi_shared::ndi_shared_frame,
+            #[cfg(target_os = "windows")]
+            ndi_shared::ndi_shared_close,
             syphon::syphon_sources,
             syphon::syphon_connect
         ])

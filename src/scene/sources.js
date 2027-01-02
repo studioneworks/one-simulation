@@ -129,6 +129,13 @@ export async function openSyphon(id, label) {
 let liveFps = 60;
 export function setLiveFps(n) { liveFps = n === 30 ? 30 : 60; }
 
+/** 머리글 [w][h][seq][형식](u32 넷) + 픽셀 */
+function unpack(raw) {
+  const buf = new Uint8Array(raw);
+  const dv = new DataView(buf.buffer, buf.byteOffset, 16);
+  return { w: dv.getUint32(0, true), h: dv.getUint32(4, true), seq: dv.getUint32(8, true), fmt: dv.getUint32(12, true), data: buf.subarray(16) };
+}
+
 function nativeSource(kind, name, rid) {
   const texture = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
   texture.colorSpace = THREE.NoColorSpace;
@@ -148,13 +155,11 @@ function nativeSource(kind, name, rid) {
     try {
       const raw = await NDI.frame(rid, seq);
       if (my !== ticket || !alive) return;   // 늦게 온 답: 이미 다음 요청이 돌고 있다
-      const buf = new Uint8Array(raw);
-      const dv = new DataView(buf.buffer, buf.byteOffset, 16);
-      const w = dv.getUint32(0, true), h = dv.getUint32(4, true), fmt = dv.getUint32(12, true);
-      seq = dv.getUint32(8, true);
+      const { w, h, fmt, seq: got, data: px } = 'w' in raw ? raw : unpack(raw);   // 윈도우 공유 메모리는 이미 나뉘어 온다
+      seq = got;
       const tw = fmt === 1 ? w / 2 : w;   // UYVY는 텍셀 하나에 두 픽셀
-      if (w && h && Number.isInteger(tw) && buf.length >= 16 + tw * h * 4) {
-        const data = buf.subarray(16, 16 + tw * h * 4);
+      if (w && h && Number.isInteger(tw) && px.length >= tw * h * 4) {
+        const data = px.subarray(0, tw * h * 4);
         if (texture.image.width !== tw || texture.image.height !== h) { texture.dispose(); texture.image = { data, width: tw, height: h }; } else texture.image.data = data;
         // UYVY는 짝·홀 픽셀을 셰이더에서 골라야 해 가까운 텍셀만 읽는다
         const filter = fmt === 1 ? THREE.NearestFilter : THREE.LinearFilter;

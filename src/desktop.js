@@ -176,6 +176,10 @@ export const desk = {
   ndiFrame: (id, since) => invoke('ndi_frame', { id, since }),
   ndiQuality: (maxW, maxH) => invoke('ndi_quality', { maxW, maxH }),
   ndiDisconnect: (id) => invoke('ndi_disconnect', { id }),
+  // 윈도우 앱에만 있는 명령(src-tauri/src/ndi_shared.rs)
+  ndiSharedOpen: (id, bytes, token) => invoke('ndi_shared_open', { id, bytes, token }),
+  ndiSharedFrame: (id, since) => invoke('ndi_shared_frame', { id, since }),
+  ndiSharedClose: (id = null) => invoke('ndi_shared_close', { id }),
   syphonSources: () => invoke('syphon_sources'),
   syphonConnect: (id) => invoke('syphon_connect', { id }),
 };

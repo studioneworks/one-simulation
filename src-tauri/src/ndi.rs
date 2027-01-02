@@ -18,7 +18,7 @@ use libloading::Library;
 static MAX_W: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1920);
 static MAX_H: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1080);
 /// 프레임 앞 머리글: [w u32][h u32][seq u32][형식 u32: 0 = RGBA, 1 = UYVY]
-const HEAD: usize = 16;
+pub(crate) const HEAD: usize = 16;
 /// UYVY_RGBA: 알파 없는 프레임은 압축을 푼 그대로의 UYVY(픽셀당 2바이트), 알파가 있으면 RGBA.
 /// UYVY는 RGB 변환을 건너뛰고 웹뷰로 넘기는 양도 절반이다. RGB 변환은 GPU(아틀라스 셰이더)에서 한다.
 const RECV_COLOR_UYVY_RGBA: i32 = 3;
@@ -498,6 +498,36 @@ pub fn ndi_frame(id: u32, since: u32) -> Result<tauri::ipc::Response, String> {
     Ok(tauri::ipc::Response::new(out))
 }
 
+/// 윈도우 공유 버퍼용: 열려 있는 입력의 프레임 자리. 끊긴 입력은 정리하고 "closed"(ndi_frame과 같은 규칙)
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn frame_of(id: u32) -> Result<Arc<Mutex<Frame>>, String> {
+    let mut map = receivers().lock().map_err(|e| e.to_string())?;
+    if map.get(&id).map(|r| r.dead.load(Ordering::Relaxed)).unwrap_or(false) {
+        if let Some(r) = map.remove(&id) {
+            drop(map);
+            r.close();
+        }
+        return Err("closed".into());
+    }
+    Ok(map.get(&id).ok_or("closed")?.frame.clone())
+}
+
+/// 윈도우 공유 버퍼용: 픽셀이 `room` 바이트 안에 들어가는 새 프레임이면 가져간다(Ok: 번호, 머리글 포함 데이터).
+/// 새 프레임이 없으면 Err((번호, 0)), 자리가 모자라면 프레임을 그대로 두고 Err((번호, 필요한 바이트)).
+#[cfg(any(target_os = "windows", test))]
+#[allow(clippy::type_complexity)]
+pub(crate) fn take_newer(frame: &Mutex<Frame>, since: u32, room: usize) -> Result<Result<(u32, Vec<u8>), (u32, usize)>, String> {
+    let mut f = frame.lock().map_err(|e| e.to_string())?;
+    if f.seq == since || f.seq == 0 || f.data.len() <= HEAD {
+        return Ok(Err((f.seq, 0)));
+    }
+    let need = f.data.len() - HEAD;
+    if need > room {
+        return Ok(Err((f.seq, need)));
+    }
+    Ok(Ok((f.seq, std::mem::take(&mut f.data))))
+}
+
 #[tauri::command(async)]
 pub fn ndi_disconnect(id: u32) -> Result<(), String> {
     let r = receivers().lock().map_err(|e| e.to_string())?.remove(&id);
@@ -520,6 +550,18 @@ pub fn ndi_reset() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_is_kept_until_it_fits() {
+        let f = Mutex::new(Frame::default());
+        assert_eq!(take_newer(&f, 0, 100).unwrap(), Err((0, 0)));
+        put(&f, vec![7; HEAD + 50]);
+        assert_eq!(take_newer(&f, 0, 49).unwrap(), Err((1, 50)));   // 자리가 모자라면 그대로 남는다
+        assert_eq!(take_newer(&f, 1, 50).unwrap(), Err((1, 0)));    // 이미 본 프레임
+        assert_eq!(take_newer(&f, 0, 50).unwrap(), Ok((1, vec![7; HEAD + 50])));
+        assert_eq!(take_newer(&f, 0, 50).unwrap(), Err((1, 0)));    // 한 번만 가져간다
+        assert!(frame_of(u32::MAX).is_err());
+    }
 
     /// 시험용 가짜 런타임(scripts/windows/fake-ndi.rs)이 있을 때만 돌린다: cargo test -- --ignored
     #[test]
